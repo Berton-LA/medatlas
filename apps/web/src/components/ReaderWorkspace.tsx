@@ -1,0 +1,1283 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  PenTool,
+  Highlighter,
+  Eraser,
+  Undo2,
+  Redo2,
+  Move,
+  PlusSquare,
+  EyeOff,
+  Download,
+  RotateCw,
+  ZoomIn,
+  ZoomOut,
+  Lock,
+  Unlock,
+  Bookmark,
+  Video,
+  Bot,
+  FileText,
+  Upload,
+  ChevronLeft,
+  ChevronRight,
+  GitCompare,
+  Play,
+} from 'lucide-react';
+import * as pdfjsLib from 'pdfjs-dist';
+import type {
+  AppSettings,
+  BookmarkTag,
+  InkLayer,
+  InkStroke,
+  KnowledgePoint,
+  Material,
+  MaterialVersion,
+  OcclusionMask,
+  PendingTutorQuestion,
+  VideoAsset,
+  VideoBookmark,
+} from '../types/models';
+import {
+  buildRevisionAlignmentPreview,
+  canvasToNormalizedPdf,
+  exportAnnotatedPdfBytes,
+  generateSampleMedicalPdfBytes,
+  migrateInkLayersToNewVersion,
+  normalizedPdfToCanvas,
+  type PageRotation,
+} from '../engines/inkCoords';
+import {
+  computeBookmarkReplayStartSec,
+  createQuickBookmark,
+  formatTimestamp,
+  parseAuthorizedVttOrSrt,
+  parseTimestampToSeconds,
+} from '../engines/videoBookmarkEngine';
+import {
+  auditCloudAiEgress,
+  runGroundedOfflineTutor,
+  type TutorAction,
+  type TutorResponse,
+} from '../engines/aiTutorEngine';
+import { generateEventId } from '../engines/syncEngine';
+
+// Configure PDF.js worker gracefully for both HTTPS PWA and standalone offline file:// builds
+try {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
+    'pdfjs-dist/build/pdf.worker.min.mjs',
+    import.meta.url
+  ).toString();
+} catch {
+  // Fallback when bundled inline
+}
+
+interface Props {
+  materials: Material[];
+  versions: MaterialVersion[];
+  knowledgePoints: KnowledgePoint[];
+  inkLayers: InkLayer[];
+  videos: VideoAsset[];
+  bookmarks: VideoBookmark[];
+  settings: AppSettings;
+  activeMaterialId: string;
+  activePageNum: number;
+  activeStep: 1 | 2 | 3 | 4 | 5;
+  jumpToBookmark?: VideoBookmark | null;
+  onSelectMaterial: (materialId: string, pageNum: number) => void;
+  onChangeStep: (step: 1 | 2 | 3 | 4 | 5) => void;
+  onSaveInkLayer: (layer: InkLayer) => Promise<void>;
+  onSaveBookmark: (bmk: VideoBookmark) => Promise<void>;
+  onImportSubtitles: (videoId: string, rawText: string) => Promise<void>;
+  onQueueTutorQuestion: (q: PendingTutorQuestion) => Promise<void>;
+  onUpdateSettings: (patch: Partial<AppSettings>) => void;
+  onMigrateVersionInk: (migratedLayers: InkLayer[], targetVersionId: string) => Promise<void>;
+}
+
+type ToolMode = 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'occlusion';
+
+export const ReaderWorkspace: React.FC<Props> = ({
+  materials,
+  versions,
+  knowledgePoints,
+  inkLayers,
+  videos,
+  bookmarks,
+  settings,
+  activeMaterialId,
+  activePageNum,
+  activeStep,
+  jumpToBookmark,
+  onSelectMaterial,
+  onChangeStep,
+  onSaveInkLayer,
+  onSaveBookmark,
+  onImportSubtitles,
+  onQueueTutorQuestion,
+  onUpdateSettings,
+  onMigrateVersionInk,
+}) => {
+  const activeMaterial = materials.find((m) => m.id === activeMaterialId) ?? materials[0];
+  const materialVersions = versions
+    .filter((v) => v.materialId === activeMaterial?.id)
+    .sort((a, b) => b.versionNum - a.versionNum);
+
+  const [selectedVersionId, setSelectedVersionId] = useState<string>(
+    activeMaterial?.currentVersionId ?? ''
+  );
+  const [pageNum, setPageNum] = useState(activePageNum);
+  const [totalPages, setTotalPages] = useState(2);
+  const [zoom, setZoom] = useState(1);
+  const [rotation, setRotation] = useState<PageRotation>(0);
+  const [tool, setTool] = useState<ToolMode>('pen');
+  const [penColor, setPenColor] = useState('#1e3a5f');
+  const [sidebarTab, setSidebarTab] = useState<'notes' | 'video' | 'tutor'>('video');
+  const [tutorCollapsed, setTutorCollapsed] = useState(true); // Spec: default collapsed during reading
+  const [showRevisionModal, setShowRevisionModal] = useState(false);
+
+  // PDF binary bytes & rendered canvas size
+  const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
+  const [pdfStatus, setPdfStatus] = useState<string>('載入測試教材 PDF 中...');
+  const [pageSize, setPageSize] = useState({ width: 595, height: 842 });
+  const pdfCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const inkCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  // Drawing state & Undo/Redo stacks
+  const [strokes, setStrokes] = useState<InkStroke[]>([]);
+  const [redoStack, setRedoStack] = useState<InkStroke[]>([]);
+  const [occlusions, setOcclusions] = useState<OcclusionMask[]>([]);
+  const activeStrokeRef = useRef<InkStroke | null>(null);
+  const draggingStrokeIdxRef = useRef<number | null>(null);
+  const lastDragPtRef = useRef<{ u: number; v: number } | null>(null);
+
+  // Closed-book recall self-rating state (Step 3)
+  const [recallNote, setRecallNote] = useState('');
+  const [recallRevealed, setRecallRevealed] = useState(false);
+  const [recallSelfScore, setRecallSelfScore] = useState<'pass' | 'partial' | 'miss' | null>(null);
+
+  // Video & "記下此刻" state
+  const activeVideo =
+    videos.find((v) => v.subject === activeMaterial?.subject) ?? videos[0];
+  const [manualVideoSec, setManualVideoSec] = useState<number>(2538);
+  const [manualTimeInput, setManualTimeInput] = useState<string>('42:18');
+  const [bookmarkTag, setBookmarkTag] = useState<BookmarkTag>('teacher_emphasized');
+  const [bookmarkNote, setBookmarkNote] = useState<string>('');
+  const [replayNotice, setReplayNotice] = useState<string | null>(null);
+
+  // Grounded AI Tutor state
+  const [selectedPassage, setSelectedPassage] = useState(
+    'Dorsal interossei (DAB) 手指外展與尺神經深枝支配'
+  );
+  const [tutorResult, setTutorResult] = useState<TutorResponse | null>(null);
+  const [egressPreview, setEgressPreview] = useState<string | null>(null);
+
+  const activeKp =
+    knowledgePoints.find((kp) => kp.subject === activeMaterial?.subject) ?? knowledgePoints[0];
+
+  useEffect(() => {
+    if (activeMaterial) {
+      setSelectedVersionId(activeMaterial.currentVersionId);
+    }
+  }, [activeMaterial?.id]);
+
+  useEffect(() => {
+    setPageNum(activePageNum);
+  }, [activePageNum]);
+
+  // Handle jumping from a wrong question to a video bookmark (-10s clamped at 0)
+  useEffect(() => {
+    if (jumpToBookmark) {
+      const startSec = computeBookmarkReplayStartSec(jumpToBookmark.timestampSec, 10);
+      setSidebarTab('video');
+      setManualVideoSec(startSec);
+      setManualTimeInput(formatTimestamp(startSec));
+      setReplayNotice(
+        `已由錯題跳回書籤：原時間 ${formatTimestamp(jumpToBookmark.timestampSec)} → 預設提前 10 秒從 ${formatTimestamp(startSec)} 起播`
+      );
+    }
+  }, [jumpToBookmark]);
+
+  // Load or generate [測試資料] PDF bytes whenever material changes
+  useEffect(() => {
+    let cancelled = false;
+    async function loadPdf() {
+      if (!activeMaterial) return;
+      if (activeMaterial.accessPolicy === 'view_only') {
+        setPdfBytes(null);
+        setPdfStatus('此教材由校方設定為「僅供線上檢視」，依合規規則未下載原檔。請點擊原頁連結檢視。');
+        return;
+      }
+      setPdfStatus('正在產生 [測試資料] 離線教材 PDF（您亦可隨時匯入自己的真實本機 PDF）...');
+      const bytes = await generateSampleMedicalPdfBytes(
+        activeKp?.titleEn ?? activeMaterial.subject,
+        `${activeMaterial.subject} | ${activeMaterial.isTestFixture ? 'TEST FIXTURE' : 'USER PDF'}`,
+        [
+          `Subject: ${activeMaterial.subject}  |  National Exam: ${activeKp?.moexSubject ?? ''}`,
+          `Core Mechanism: ${activeKp?.keyTermsEn.join(' / ') ?? ''}`,
+          'Use Apple Pencil or mouse on this layer to test zoom/rotation-invariant vector ink.',
+          'Original PDF stays read-only. Click Export PDF to burn vector strokes onto a copy.',
+        ]
+      );
+      if (!cancelled) {
+        setPdfBytes(bytes);
+        setPdfStatus(
+          activeMaterial.isTestFixture
+            ? '目前顯示 [測試資料] 離線 PDF；點右上角「載入本機 PDF」可立即開啟您自己的共筆或簡報。'
+            : '已載入本機 PDF（原檔唯讀）'
+        );
+      }
+    }
+    loadPdf();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeMaterial?.id]);
+
+  // Render PDF page via PDF.js
+  useEffect(() => {
+    let cancelled = false;
+    async function renderPage() {
+      if (!pdfBytes || !pdfCanvasRef.current) return;
+      try {
+        const loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice() });
+        const pdf = await loadingTask.promise;
+        if (cancelled) return;
+        setTotalPages(pdf.numPages);
+        const safePage = Math.max(1, Math.min(pageNum, pdf.numPages));
+        const page = await pdf.getPage(safePage);
+        const viewport = page.getViewport({ scale: zoom, rotation });
+        const canvas = pdfCanvasRef.current;
+        if (!canvas || cancelled) return;
+        canvas.width = Math.round(viewport.width);
+        canvas.height = Math.round(viewport.height);
+        setPageSize({ width: canvas.width, height: canvas.height });
+
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+      } catch {
+        // Fallback crisp canvas page if PDF worker is restricted in strict file:// sandbox
+        const canvas = pdfCanvasRef.current;
+        if (!canvas || cancelled) return;
+        const w = Math.round((rotation === 90 || rotation === 270 ? 842 : 595) * zoom);
+        const h = Math.round((rotation === 90 || rotation === 270 ? 595 : 842) * zoom);
+        canvas.width = w;
+        canvas.height = h;
+        setPageSize({ width: w, height: h });
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#1e3a5f';
+        ctx.font = `bold ${Math.round(18 * zoom)}px -apple-system, sans-serif`;
+        ctx.fillText(`[測試資料] ${activeMaterial?.title ?? ''} — 第 ${pageNum} 頁`, 28 * zoom, 48 * zoom);
+        ctx.fillStyle = '#4a5b73';
+        ctx.font = `${Math.round(13 * zoom)}px -apple-system, sans-serif`;
+        ctx.fillText(activeKp?.titleEn ?? '', 28 * zoom, 82 * zoom);
+        ctx.strokeStyle = '#4a6fa5';
+        ctx.strokeRect(28 * zoom, 110 * zoom, w - 56 * zoom, h - 150 * zoom);
+        ctx.fillText('向量手寫層與遮色片自測區（支援 Apple Pencil / Pointer Events）', 44 * zoom, 148 * zoom);
+      }
+    }
+    renderPage();
+    return () => {
+      cancelled = true;
+    };
+  }, [pdfBytes, pageNum, zoom, rotation, activeMaterial?.title, activeKp?.titleEn]);
+
+  // Sync ink layer state from IndexedDB for current (materialId, versionId, pageNum)
+  const currentLayerId = `${activeMaterial?.id ?? 'none'}::${selectedVersionId}::p${pageNum}`;
+  useEffect(() => {
+    const found = inkLayers.find((l) => l.id === currentLayerId);
+    setStrokes(found?.strokes ?? []);
+    setOcclusions(found?.occlusions ?? []);
+    setRedoStack([]);
+  }, [currentLayerId, inkLayers]);
+
+  // Redraw normalized vector strokes whenever strokes / zoom / rotation change
+  const redrawInkCanvas = useCallback(
+    (strokeList: InkStroke[], draft?: InkStroke | null) => {
+      const canvas = inkCanvasRef.current;
+      if (!canvas) return;
+      canvas.width = pageSize.width;
+      canvas.height = pageSize.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const viewport = { width: canvas.width, height: canvas.height, rotation };
+      const all = draft ? [...strokeList, draft] : strokeList;
+
+      for (const stroke of all) {
+        if (stroke.points.length < 2) continue;
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = stroke.color;
+        ctx.globalAlpha = stroke.tool === 'highlighter' ? 0.32 : 0.96;
+        ctx.globalCompositeOperation =
+          stroke.tool === 'highlighter' ? 'multiply' : 'source-over';
+
+        const baseW = Math.max(1.5, stroke.widthNorm * Math.min(canvas.width, canvas.height));
+        ctx.beginPath();
+        const p0 = normalizedPdfToCanvas(stroke.points[0], viewport);
+        ctx.moveTo(p0.x, p0.y);
+        for (let i = 1; i < stroke.points.length; i++) {
+          const p = normalizedPdfToCanvas(stroke.points[i], viewport);
+          ctx.lineWidth = baseW * (0.65 + stroke.points[i].pressure * 0.7);
+          ctx.lineTo(p.x, p.y);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+    },
+    [pageSize.width, pageSize.height, rotation]
+  );
+
+  useEffect(() => {
+    redrawInkCanvas(strokes);
+  }, [strokes, redrawInkCanvas]);
+
+  const persistLayer = async (nextStrokes: InkStroke[], nextOcclusions: OcclusionMask[]) => {
+    if (!activeMaterial) return;
+    await onSaveInkLayer({
+      id: currentLayerId,
+      materialId: activeMaterial.id,
+      versionId: selectedVersionId,
+      pageNum,
+      strokes: nextStrokes,
+      occlusions: nextOcclusions,
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  // Pointer Events handler: Apple Pencil writes, touch scrolls when pencilOnlyLock is ON
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (settings.pencilOnlyLock && e.pointerType === 'touch') {
+      // Allow single-finger scroll & pinch-zoom on iPad when Pencil-only lock is active
+      return;
+    }
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const pt = canvasToNormalizedPdf(
+      x,
+      y,
+      { width: rect.width, height: rect.height, rotation },
+      e.pressure || 0.5
+    );
+
+    if (tool === 'occlusion') {
+      const nextOcc: OcclusionMask[] = [
+        ...occlusions,
+        {
+          maskId: generateEventId('occ'),
+          u: Math.max(0, pt.u - 0.12),
+          v: Math.max(0, pt.v - 0.03),
+          w: 0.24,
+          h: 0.06,
+          labelHint: '點擊揭曉遮罩',
+          revealed: false,
+        },
+      ];
+      setOcclusions(nextOcc);
+      persistLayer(strokes, nextOcc);
+      return;
+    }
+
+    if (tool === 'eraser') {
+      const remaining = strokes.filter(
+        (s) => !s.points.some((p) => Math.hypot(p.u - pt.u, p.v - pt.v) < 0.03)
+      );
+      if (remaining.length !== strokes.length) {
+        setStrokes(remaining);
+        persistLayer(remaining, occlusions);
+      }
+      return;
+    }
+
+    if (tool === 'lasso') {
+      const hitIdx = strokes.findIndex((s) =>
+        s.points.some((p) => Math.hypot(p.u - pt.u, p.v - pt.v) < 0.04)
+      );
+      if (hitIdx >= 0) {
+        draggingStrokeIdxRef.current = hitIdx;
+        lastDragPtRef.current = { u: pt.u, v: pt.v };
+      }
+      return;
+    }
+
+    activeStrokeRef.current = {
+      strokeId: generateEventId('stk'),
+      tool: tool === 'highlighter' ? 'highlighter' : 'pen',
+      color: tool === 'highlighter' ? '#f6d365' : penColor,
+      widthNorm: tool === 'highlighter' ? 0.022 : 0.0045,
+      points: [pt],
+      createdAt: new Date().toISOString(),
+    };
+    redrawInkCanvas(strokes, activeStrokeRef.current);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const pt = canvasToNormalizedPdf(
+      e.clientX - rect.left,
+      e.clientY - rect.top,
+      { width: rect.width, height: rect.height, rotation },
+      e.pressure || 0.5
+    );
+
+    if (tool === 'lasso' && draggingStrokeIdxRef.current !== null && lastDragPtRef.current) {
+      const du = pt.u - lastDragPtRef.current.u;
+      const dv = pt.v - lastDragPtRef.current.v;
+      lastDragPtRef.current = { u: pt.u, v: pt.v };
+      const idx = draggingStrokeIdxRef.current;
+      setStrokes((prev) =>
+        prev.map((s, i) =>
+          i !== idx
+            ? s
+            : {
+                ...s,
+                points: s.points.map((p) => ({
+                  ...p,
+                  u: Math.max(0, Math.min(1, p.u + du)),
+                  v: Math.max(0, Math.min(1, p.v + dv)),
+                })),
+              }
+        )
+      );
+      return;
+    }
+
+    if (!activeStrokeRef.current) return;
+    activeStrokeRef.current.points.push(pt);
+    redrawInkCanvas(strokes, activeStrokeRef.current);
+  };
+
+  const handlePointerUp = async () => {
+    if (tool === 'lasso' && draggingStrokeIdxRef.current !== null) {
+      draggingStrokeIdxRef.current = null;
+      lastDragPtRef.current = null;
+      await persistLayer(strokes, occlusions);
+      return;
+    }
+
+    if (!activeStrokeRef.current) return;
+    const finished = activeStrokeRef.current;
+    activeStrokeRef.current = null;
+    if (finished.points.length >= 2) {
+      const next = [...strokes, finished];
+      setStrokes(next);
+      setRedoStack([]);
+      await persistLayer(next, occlusions);
+    }
+  };
+
+  const handleUndo = async () => {
+    if (strokes.length === 0) return;
+    const popped = strokes[strokes.length - 1];
+    const next = strokes.slice(0, -1);
+    setStrokes(next);
+    setRedoStack((r) => [...r, popped]);
+    await persistLayer(next, occlusions);
+  };
+
+  const handleRedo = async () => {
+    if (redoStack.length === 0) return;
+    const restored = redoStack[redoStack.length - 1];
+    const next = [...strokes, restored];
+    setStrokes(next);
+    setRedoStack((r) => r.slice(0, -1));
+    await persistLayer(next, occlusions);
+  };
+
+  const handleAddBlankNotePage = async () => {
+    if (!activeMaterial) return;
+    const blankPageNum = totalPages + 1;
+    setTotalPages(blankPageNum);
+    setPageNum(blankPageNum);
+    await onSaveInkLayer({
+      id: `${activeMaterial.id}::${selectedVersionId}::p${blankPageNum}`,
+      materialId: activeMaterial.id,
+      versionId: selectedVersionId,
+      pageNum: blankPageNum,
+      strokes: [],
+      occlusions: [],
+      isBlankNotePage: true,
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const handleExportAnnotatedPdf = async () => {
+    if (!pdfBytes || !activeMaterial) return;
+    const relevantLayers = inkLayers.filter(
+      (l) => l.materialId === activeMaterial.id && l.versionId === selectedVersionId
+    );
+    const outBytes = await exportAnnotatedPdfBytes(pdfBytes, relevantLayers);
+    const blob = new Blob([new Uint8Array(outBytes)], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${activeMaterial.id}_annotated.pdf`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleLocalPdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const arr = new Uint8Array(await file.arrayBuffer());
+    setPdfBytes(arr);
+    setPageNum(1);
+    setPdfStatus(`已載入您本機 PDF：「${file.name}」（原檔唯讀、僅於本機瀏覽器開啟，不會上傳外部）`);
+  };
+
+  const handleQuickBookmark = async (tag: BookmarkTag) => {
+    if (!activeVideo) return;
+    let sec = manualVideoSec;
+    try {
+      sec = parseTimestampToSeconds(manualTimeInput);
+      setManualVideoSec(sec);
+    } catch {
+      // keep manualVideoSec
+    }
+    const bmk = createQuickBookmark({
+      videoId: activeVideo.id,
+      timestampSec: sec,
+      tag,
+      materialId: activeMaterial?.id,
+      pageNum,
+      knowledgePointIds: activeKp ? [activeKp.id] : [],
+      note: bookmarkNote,
+      inkSnapshotNote: strokes.length > 0 ? `本頁含 ${strokes.length} 筆手寫向量筆跡` : undefined,
+    });
+    await onSaveBookmark(bmk);
+    setBookmarkNote('');
+    setReplayNotice(
+      `已一鍵記下 ${formatTimestamp(sec)}（${tag === 'teacher_emphasized' ? '老師強調' : tag === 'confused' ? '沒聽懂' : '想出題'}）`
+    );
+  };
+
+  const handleSubtitleFileImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !activeVideo) return;
+    const text = await file.text();
+    const parsed = parseAuthorizedVttOrSrt(text);
+    if (parsed.length === 0) {
+      setReplayNotice('未解析到有效 VTT/SRT 時間軸片段，請確認檔案格式。');
+      return;
+    }
+    await onImportSubtitles(activeVideo.id, text);
+    setReplayNotice(`已匯入 ${parsed.length} 段授權字幕（保留繁中／英文醫學縮寫與跨小時時間戳）。`);
+  };
+
+  const handleTutorAction = (action: TutorAction) => {
+    setTutorCollapsed(false);
+    setSidebarTab('tutor');
+    const egress = auditCloudAiEgress({
+      material: activeMaterial,
+      includesHandwrittenNotes: strokes.length > 0,
+      textPayload: selectedPassage,
+      cloudAiEnabled: settings.cloudAiEnabled,
+    });
+    setEgressPreview(
+      egress.allowed
+        ? `雲端傳送欄位預覽：${egress.fieldsPreview.join('；')}`
+        : `隱私與零元保護已攔截雲端外送：${egress.blockedReasons.join('；')}`
+    );
+
+    const res = runGroundedOfflineTutor({
+      selectedText: selectedPassage,
+      action,
+      knowledgePoints,
+      materials,
+      videos,
+      activeMaterial,
+      activePageNum: pageNum,
+    });
+    setTutorResult(res);
+  };
+
+  // Revision alignment preview when multiple versions exist
+  const olderVersion = materialVersions.find((v) => v.versionId !== selectedVersionId);
+  const currentVersion = materialVersions.find((v) => v.versionId === selectedVersionId);
+  const alignmentPreview =
+    olderVersion && currentVersion
+      ? buildRevisionAlignmentPreview(
+          olderVersion.pageFingerprints,
+          currentVersion.pageFingerprints,
+          inkLayers.filter(
+            (l) => l.materialId === activeMaterial?.id && l.versionId === olderVersion.versionId
+          )
+        )
+      : [];
+
+  return (
+    <div className="stack-md">
+      {/* Step 1 Concept-First Card (collapsible if in Step 2+) */}
+      {activeStep === 1 && activeKp && (
+        <section className="card stack-sm" style={{ borderLeft: '4px solid var(--brand-navy)' }}>
+          <div className="row-between">
+            <h2 className="section-title" style={{ margin: 0 }}>
+              步驟 1｜圖解導入：{activeKp.titleZh}（{activeKp.titleEn}）
+            </h2>
+            <button className="btn btn-sm btn-primary" onClick={() => onChangeStep(2)}>
+              進入步驟 2：自主閱讀與手寫 →
+            </button>
+          </div>
+          <p style={{ margin: 0 }}>
+            <strong>何以如此：</strong>
+            {activeKp.whyItWorks}
+          </p>
+          <div className="row">
+            {activeKp.keyTermsEn.map((term) => (
+              <span key={term} className="badge badge-navy">
+                {term}
+              </span>
+            ))}
+          </div>
+          <div className="grid-2">
+            <div className="card-subtle">
+              <strong className="small">易混淆點</strong>
+              <ul className="small" style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                {activeKp.confusablePoints.map((c, idx) => (
+                  <li key={idx}>{c}</li>
+                ))}
+              </ul>
+            </div>
+            <div className="card-subtle">
+              <strong className="small">本節閱讀目標</strong>
+              <ul className="small" style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                {activeKp.readingGoals.map((g, idx) => (
+                  <li key={idx}>{g}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Step 3 Closed-book Recall Overlay */}
+      {activeStep === 3 && activeKp && (
+        <section className="card stack-md" style={{ borderLeft: '4px solid var(--med-ok)' }}>
+          <div className="row-between">
+            <h2 className="section-title" style={{ margin: 0 }}>
+              步驟 3｜閉卷回想（已遮蔽原教材 — 先作答再顯示評分要點）
+            </h2>
+            <button className="btn btn-sm" onClick={() => onChangeStep(2)}>
+              返回閱讀原頁（保留頁碼與縮放）
+            </button>
+          </div>
+          <p className="muted" style={{ margin: 0 }}>
+            請不看教材，口述或於下方寫下「{activeKp.titleZh}」的核心機轉、支配神經／關鍵分子與一個易混淆點：
+          </p>
+          <textarea
+            className="textarea"
+            placeholder="在此輸入閉卷回想重點（若使用 Apple Pencil 手寫於紙本或白紙，可直接點完成後對照自評）..."
+            value={recallNote}
+            onChange={(e) => setRecallNote(e.target.value)}
+          />
+          {!recallRevealed ? (
+            <button className="btn btn-primary" onClick={() => setRecallRevealed(true)}>
+              我已完成回想，顯示評分要點
+            </button>
+          ) : (
+            <div className="card-subtle stack-sm">
+              <strong>標準評分要點：</strong>
+              <p style={{ margin: 0 }}>{activeKp.whyItWorks}</p>
+              <div className="row">
+                <span className="small muted">自評結果（手寫辨識不可靠時以自評為主）：</span>
+                <button
+                  className={`btn btn-sm ${recallSelfScore === 'pass' ? 'btn-active' : ''}`}
+                  onClick={() => setRecallSelfScore('pass')}
+                >
+                  無求助完整答出
+                </button>
+                <button
+                  className={`btn btn-sm ${recallSelfScore === 'partial' ? 'btn-active' : ''}`}
+                  onClick={() => setRecallSelfScore('partial')}
+                >
+                  部分遺漏
+                </button>
+                <button
+                  className={`btn btn-sm ${recallSelfScore === 'miss' ? 'btn-active' : ''}`}
+                  onClick={() => setRecallSelfScore('miss')}
+                >
+                  卡住／需重讀
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Top Material Bar */}
+      <div className="card row-between">
+        <div className="row">
+          <select
+            className="select"
+            style={{ width: 320 }}
+            value={activeMaterial?.id ?? ''}
+            onChange={(e) => onSelectMaterial(e.target.value, 1)}
+          >
+            {materials.map((m) => (
+              <option key={m.id} value={m.id}>
+                [{m.subject}] {m.title}
+              </option>
+            ))}
+          </select>
+
+          {materialVersions.length > 0 && (
+            <select
+              className="select"
+              style={{ width: 130 }}
+              value={selectedVersionId}
+              onChange={(e) => setSelectedVersionId(e.target.value)}
+            >
+              {materialVersions.map((v) => (
+                <option key={v.versionId} value={v.versionId}>
+                  v{v.versionNum} 版本
+                </option>
+              ))}
+            </select>
+          )}
+
+          {materialVersions.length > 1 && (
+            <button className="btn btn-sm" onClick={() => setShowRevisionModal((v) => !v)}>
+              <GitCompare size={15} /> 改版對位預覽
+            </button>
+          )}
+        </div>
+
+        <div className="row">
+          <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
+            <Upload size={15} /> 載入本機 PDF
+            <input
+              type="file"
+              accept="application/pdf"
+              style={{ display: 'none' }}
+              onChange={handleLocalPdfUpload}
+            />
+          </label>
+          <button
+            className={`btn btn-sm ${activeStep === 1 ? 'btn-active' : ''}`}
+            onClick={() => onChangeStep(activeStep === 1 ? 2 : 1)}
+          >
+            圖解導讀
+          </button>
+          <button
+            className={`btn btn-sm ${activeStep === 3 ? 'btn-active' : ''}`}
+            onClick={() => onChangeStep(activeStep === 3 ? 2 : 3)}
+          >
+            閉卷回想
+          </button>
+        </div>
+      </div>
+
+      {/* Revision Alignment Preview Modal */}
+      {showRevisionModal && olderVersion && currentVersion && (
+        <div className="card stack-sm" style={{ borderColor: 'var(--brand-navy)' }}>
+          <div className="row-between">
+            <strong>
+              改版筆跡對位預覽（v{olderVersion.versionNum} → v{currentVersion.versionNum}，保留舊版不覆蓋）
+            </strong>
+            <button className="btn btn-sm" onClick={() => setShowRevisionModal(false)}>
+              關閉
+            </button>
+          </div>
+          {currentVersion.diffSummary?.conflicts.map((c, idx) => (
+            <div key={idx} className="notice-banner">
+              {c}
+            </div>
+          ))}
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>舊頁碼</th>
+                  <th>建議對應新頁碼</th>
+                  <th>頁面比對狀態</th>
+                  <th>舊版筆跡／遮罩數</th>
+                </tr>
+              </thead>
+              <tbody>
+                {alignmentPreview.map((row) => (
+                  <tr key={row.oldPageNum}>
+                    <td>p.{row.oldPageNum}</td>
+                    <td>{row.suggestedNewPageNum ? `p.${row.suggestedNewPageNum}` : '已移除'}</td>
+                    <td>{row.status}</td>
+                    <td>{row.strokeCount}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="row">
+            <button
+              className="btn btn-sm btn-primary"
+              onClick={async () => {
+                const mapping: Record<number, number> = {};
+                alignmentPreview.forEach((a) => {
+                  if (a.suggestedNewPageNum) mapping[a.oldPageNum] = a.suggestedNewPageNum;
+                });
+                const oldLayers = inkLayers.filter(
+                  (l) => l.materialId === activeMaterial?.id && l.versionId === olderVersion.versionId
+                );
+                const migrated = migrateInkLayersToNewVersion(
+                  oldLayers,
+                  currentVersion.versionId,
+                  mapping
+                );
+                await onMigrateVersionInk(migrated, currentVersion.versionId);
+                setShowRevisionModal(false);
+              }}
+            >
+              確認對位並遷移筆跡（保留舊版備份）
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Main Split Reader Layout (iPad Landscape 2-col / Portrait 1-col) */}
+      <div className="reader-layout">
+        {/* Left: PDF.js + Normalized Vector Ink Studio */}
+        <section className="card stack-sm">
+          {/* Apple Pencil & PDF Toolbar */}
+          <div className="row-between">
+            <div className="row" style={{ gap: 6 }}>
+              <button
+                className={`btn btn-sm ${tool === 'pen' ? 'btn-active' : ''}`}
+                onClick={() => setTool('pen')}
+                title="鋼筆"
+              >
+                <PenTool size={15} /> 鋼筆
+              </button>
+              <button
+                className={`btn btn-sm ${tool === 'highlighter' ? 'btn-active' : ''}`}
+                onClick={() => setTool('highlighter')}
+                title="螢光筆"
+              >
+                <Highlighter size={15} /> 螢光
+              </button>
+              <button
+                className={`btn btn-sm ${tool === 'eraser' ? 'btn-active' : ''}`}
+                onClick={() => setTool('eraser')}
+                title="橡皮擦"
+              >
+                <Eraser size={15} /> 橡皮
+              </button>
+              <button
+                className={`btn btn-sm ${tool === 'lasso' ? 'btn-active' : ''}`}
+                onClick={() => setTool('lasso')}
+                title="框選移動"
+              >
+                <Move size={15} /> 移動
+              </button>
+              <button
+                className={`btn btn-sm ${tool === 'occlusion' ? 'btn-active' : ''}`}
+                onClick={() => setTool('occlusion')}
+                title="遮住標籤自測"
+              >
+                <EyeOff size={15} /> 遮罩自測
+              </button>
+              <input
+                type="color"
+                aria-label="筆跡顏色"
+                value={penColor}
+                onChange={(e) => setPenColor(e.target.value)}
+                style={{ width: 32, height: 34, border: '1px solid var(--border-strong)', borderRadius: 6 }}
+              />
+            </div>
+
+            <div className="row" style={{ gap: 6 }}>
+              <button className="btn btn-sm" onClick={handleUndo} disabled={strokes.length === 0} title="復原">
+                <Undo2 size={15} />
+              </button>
+              <button className="btn btn-sm" onClick={handleRedo} disabled={redoStack.length === 0} title="重做">
+                <Redo2 size={15} />
+              </button>
+              <button
+                className={`btn btn-sm ${settings.pencilOnlyLock ? 'btn-active' : ''}`}
+                onClick={() => onUpdateSettings({ pencilOnlyLock: !settings.pencilOnlyLock })}
+                title="Apple Pencil 專寫鎖定（開啟時手指捲動縮放，關閉時觸控亦可畫）"
+              >
+                {settings.pencilOnlyLock ? <Lock size={14} /> : <Unlock size={14} />}
+                {settings.pencilOnlyLock ? '筆寫鎖定' : '觸控可畫'}
+              </button>
+              <button className="btn btn-sm" onClick={handleAddBlankNotePage} title="新增空白筆記頁">
+                <PlusSquare size={15} /> 白紙
+              </button>
+              <button
+                className="btn btn-sm btn-primary"
+                onClick={handleExportAnnotatedPdf}
+                disabled={!pdfBytes}
+                title="匯出含向量筆跡之 PDF 複本（原檔唯讀）"
+              >
+                <Download size={15} /> 匯出 PDF
+              </button>
+            </div>
+          </div>
+
+          {/* Page Navigation, Zoom & Rotation Controls */}
+          <div className="row-between card-subtle" style={{ padding: '8px 12px' }}>
+            <div className="row" style={{ gap: 6 }}>
+              <button
+                className="btn btn-sm"
+                disabled={pageNum <= 1}
+                onClick={() => setPageNum((p) => Math.max(1, p - 1))}
+              >
+                <ChevronLeft size={15} />
+              </button>
+              <span className="small">
+                第 <strong>{pageNum}</strong> / {totalPages} 頁
+              </span>
+              <button
+                className="btn btn-sm"
+                disabled={pageNum >= totalPages}
+                onClick={() => setPageNum((p) => Math.min(totalPages, p + 1))}
+              >
+                <ChevronRight size={15} />
+              </button>
+            </div>
+
+            <div className="row" style={{ gap: 6 }}>
+              <button className="btn btn-sm" onClick={() => setZoom((z) => Math.max(0.6, +(z - 0.15).toFixed(2)))}>
+                <ZoomOut size={15} />
+              </button>
+              <span className="small">{Math.round(zoom * 100)}%</span>
+              <button className="btn btn-sm" onClick={() => setZoom((z) => Math.min(2.2, +(z + 0.15).toFixed(2)))}>
+                <ZoomIn size={15} />
+              </button>
+              <button
+                className="btn btn-sm"
+                onClick={() => setRotation((r) => (((r + 90) % 360) as PageRotation))}
+                title="旋轉 90°（驗證向量筆跡零漂移）"
+              >
+                <RotateCw size={15} /> {rotation}°
+              </button>
+            </div>
+          </div>
+
+          <div className="small muted">{pdfStatus}</div>
+
+          {/* PDF + Vector Ink Canvas Stage */}
+          {activeMaterial?.accessPolicy === 'view_only' ? (
+            <div className="notice-banner notice-warn stack-sm">
+              <strong>此教材為校方「僅供檢視」權限（未下載原檔）</strong>
+              <span className="small">
+                依合規規則禁止側錄或繞過下載限制。您仍可在右側建立影片時間點「記下此刻」書籤、手寫獨立白紙筆記與整理題庫。
+              </span>
+            </div>
+          ) : (
+            <div className="reader-canvas-stage">
+              <div
+                className="pdf-page-wrapper"
+                style={{ width: pageSize.width, height: pageSize.height }}
+              >
+                <canvas ref={pdfCanvasRef} />
+                <canvas
+                  ref={inkCanvasRef}
+                  className="ink-overlay-canvas"
+                  style={{ touchAction: settings.pencilOnlyLock ? 'pan-x pan-y pinch-zoom' : 'none' }}
+                  onPointerDown={handlePointerDown}
+                  onPointerMove={handlePointerMove}
+                  onPointerUp={handlePointerUp}
+                  onPointerCancel={handlePointerUp}
+                />
+                {occlusions.map((occ) => {
+                  const topLeft = normalizedPdfToCanvas(
+                    { u: occ.u, v: occ.v, pressure: 0.5 },
+                    { width: pageSize.width, height: pageSize.height, rotation }
+                  );
+                  return (
+                    <div
+                      key={occ.maskId}
+                      className={`occlusion-box ${occ.revealed ? 'revealed' : ''}`}
+                      style={{
+                        left: topLeft.x,
+                        top: topLeft.y,
+                        width: occ.w * pageSize.width,
+                        height: occ.h * pageSize.height,
+                      }}
+                      onClick={() => {
+                        const next = occlusions.map((o) =>
+                          o.maskId === occ.maskId ? { ...o, revealed: !o.revealed } : o
+                        );
+                        setOcclusions(next);
+                        persistLayer(strokes, next);
+                      }}
+                    >
+                      {occ.revealed ? '已揭曉（點擊再遮蔽）' : occ.labelHint ?? '點擊自測'}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Selected Passage Quick AI Actions Bar */}
+          <div className="card-subtle stack-sm">
+            <div className="row-between">
+              <strong className="small">圈選段落快捷動作（不自動送外部雲端，先本機檢索）</strong>
+              <span className="badge">{strokes.length} 筆向量筆跡已錨定 PDF 座標</span>
+            </div>
+            <input
+              className="input"
+              value={selectedPassage}
+              onChange={(e) => setSelectedPassage(e.target.value)}
+              placeholder="輸入或貼上您剛在教材中圈選的段落文字..."
+            />
+            <div className="row" style={{ gap: 6 }}>
+              <button className="btn btn-sm" onClick={() => handleTutorAction('explain_m2')}>
+                大二程度講解
+              </button>
+              <button className="btn btn-sm" onClick={() => handleTutorAction('compare_confusable')}>
+                比較易混淆點
+              </button>
+              <button className="btn btn-sm" onClick={() => handleTutorAction('hint')}>
+                提示我
+              </button>
+              <button className="btn btn-sm" onClick={() => handleTutorAction('new_scenario')}>
+                換個情境考我
+              </button>
+              <button className="btn btn-sm" onClick={() => handleTutorAction('clinical_app')}>
+                臨床應用
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* Right Sidebar: Notes / Video ("記下此刻") / Grounded AI Tutor (default collapsed) */}
+        <aside className="card stack-md">
+          <div className="row" style={{ gap: 6 }}>
+            <button
+              className={`btn btn-sm ${sidebarTab === 'video' ? 'btn-active' : ''}`}
+              onClick={() => setSidebarTab('video')}
+            >
+              <Video size={15} /> 影片與記下此刻
+            </button>
+            <button
+              className={`btn btn-sm ${sidebarTab === 'notes' ? 'btn-active' : ''}`}
+              onClick={() => setSidebarTab('notes')}
+            >
+              <FileText size={15} /> 共筆摘要
+            </button>
+            <button
+              className={`btn btn-sm ${sidebarTab === 'tutor' ? 'btn-active' : ''}`}
+              onClick={() => {
+                setSidebarTab('tutor');
+                setTutorCollapsed(false);
+              }}
+            >
+              <Bot size={15} /> 家教{tutorCollapsed ? '（已收合）' : ''}
+            </button>
+          </div>
+
+          {sidebarTab === 'video' && activeVideo && (
+            <div className="stack-md">
+              <div className="card-subtle stack-sm">
+                <div className="row-between">
+                  <strong className="small">{activeVideo.title}</strong>
+                  <span className="badge badge-warn">狀態：{activeVideo.captionStatus}</span>
+                </div>
+                <p className="small muted" style={{ margin: 0 }}>
+                  {activeVideo.captionStatusNote}
+                </p>
+
+                {/* Manual / Controlled Timestamp Input (works even without controllable player or captions) */}
+                <div className="row" style={{ gap: 6 }}>
+                  <input
+                    className="input"
+                    style={{ width: 120, fontFamily: 'var(--font-mono)' }}
+                    value={manualTimeInput}
+                    onChange={(e) => setManualTimeInput(e.target.value)}
+                    placeholder="HH:MM:SS"
+                    aria-label="影片時間點"
+                  />
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => {
+                      const next = computeBookmarkReplayStartSec(manualVideoSec, 10);
+                      setManualVideoSec(next);
+                      setManualTimeInput(formatTimestamp(next));
+                    }}
+                  >
+                    -10 秒
+                  </button>
+                  <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
+                    匯入授權 VTT/SRT
+                    <input
+                      type="file"
+                      accept=".vtt,.srt,.txt"
+                      style={{ display: 'none' }}
+                      onChange={handleSubtitleFileImport}
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Must-have One-hand "記下此刻" Interaction */}
+              <div className="card-subtle stack-sm" style={{ borderColor: 'var(--brand-mist)' }}>
+                <strong className="small">必做互動｜單手「記下此刻」（免先打字）</strong>
+                <div className="row" style={{ gap: 6 }}>
+                  <button
+                    className={`btn btn-sm ${bookmarkTag === 'teacher_emphasized' ? 'btn-active' : ''}`}
+                    onClick={() => {
+                      setBookmarkTag('teacher_emphasized');
+                      handleQuickBookmark('teacher_emphasized');
+                    }}
+                  >
+                    <Bookmark size={14} /> 老師強調
+                  </button>
+                  <button
+                    className={`btn btn-sm ${bookmarkTag === 'confused' ? 'btn-active' : ''}`}
+                    onClick={() => {
+                      setBookmarkTag('confused');
+                      handleQuickBookmark('confused');
+                    }}
+                  >
+                    <Bookmark size={14} /> 沒聽懂
+                  </button>
+                  <button
+                    className={`btn btn-sm ${bookmarkTag === 'make_question' ? 'btn-active' : ''}`}
+                    onClick={() => {
+                      setBookmarkTag('make_question');
+                      handleQuickBookmark('make_question');
+                    }}
+                  >
+                    <Bookmark size={14} /> 想出題
+                  </button>
+                </div>
+                <input
+                  className="input"
+                  placeholder="選填簡短疑問（可直接點上方按鈕零打字建立書籤）"
+                  value={bookmarkNote}
+                  onChange={(e) => setBookmarkNote(e.target.value)}
+                />
+                {replayNotice && <div className="notice-banner small">{replayNotice}</div>}
+              </div>
+
+              {/* Saved Bookmarks List */}
+              <div className="stack-sm">
+                <strong className="small">已記錄書籤（{bookmarks.length} 筆）</strong>
+                {bookmarks.map((b) => {
+                  const replayStart = computeBookmarkReplayStartSec(b.timestampSec, 10);
+                  return (
+                    <div key={b.id} className="card-subtle stack-sm">
+                      <div className="row-between">
+                        <span className="badge badge-navy" style={{ fontFamily: 'var(--font-mono)' }}>
+                          {formatTimestamp(b.timestampSec)} · p.{b.pageNum ?? '-'}
+                        </span>
+                        <button
+                          className="btn btn-sm"
+                          onClick={() => {
+                            setManualVideoSec(replayStart);
+                            setManualTimeInput(formatTimestamp(replayStart));
+                            setReplayNotice(
+                              `已跳至提前 10 秒起點：${formatTimestamp(replayStart)}（最低為 00:00）`
+                            );
+                          }}
+                        >
+                          <Play size={13} /> 提前 10s 回放（{formatTimestamp(replayStart)}）
+                        </button>
+                      </div>
+                      <span className="small">
+                        <strong>
+                          [{b.tag === 'teacher_emphasized' ? '老師強調' : b.tag === 'confused' ? '沒聽懂' : '想出題'}]
+                        </strong>{' '}
+                        {b.note || '（單手快速標記，無額外文字）'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {sidebarTab === 'notes' && activeKp && (
+            <div className="stack-sm">
+              <strong className="small">對應知識點摘要</strong>
+              <div className="card-subtle stack-sm">
+                <strong>{activeKp.titleZh}</strong>
+                <span className="small muted">{activeKp.titleEn}</span>
+                <p className="small" style={{ margin: 0 }}>
+                  {activeKp.whyItWorks}
+                </p>
+              </div>
+              <strong className="small">易混淆點清單</strong>
+              {activeKp.confusablePoints.map((c, idx) => (
+                <div key={idx} className="card-subtle small">
+                  {c}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {sidebarTab === 'tutor' && (
+            <div className="stack-sm">
+              {tutorCollapsed ? (
+                <div className="notice-banner stack-sm">
+                  <span>為維持自主閱讀與閉卷思考品質，AI 家教預設收合。</span>
+                  <button className="btn btn-sm btn-primary" onClick={() => setTutorCollapsed(false)}>
+                    展開家教面板
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {egressPreview && <div className="notice-banner notice-warn small">{egressPreview}</div>}
+                  {tutorResult ? (
+                    <div className="card-subtle stack-sm">
+                      <div className="badge badge-warn">{tutorResult.statusBanner}</div>
+                      <pre
+                        style={{
+                          whiteSpace: 'pre-wrap',
+                          fontFamily: 'inherit',
+                          margin: 0,
+                          fontSize: '0.9rem',
+                        }}
+                      >
+                        {tutorResult.answerMarkdown}
+                      </pre>
+                      <div className="stack-sm">
+                        <strong className="small">佐證來源與口徑標記：</strong>
+                        {tutorResult.citations.map((cit, i) => (
+                          <span key={i} className="badge">
+                            [{cit.epistemicTag}] {cit.sourceLabel} ({cit.location})
+                          </span>
+                        ))}
+                      </div>
+                      {tutorResult.canQueueForWindowsAi && (
+                        <button
+                          className="btn btn-sm"
+                          onClick={async () => {
+                            await onQueueTutorQuestion({
+                              id: generateEventId('ptq'),
+                              materialId: activeMaterial?.id,
+                              pageNum,
+                              selectedText: selectedPassage,
+                              action: 'explain_m2',
+                              createdAt: new Date().toISOString(),
+                              status: 'pending_local_ai',
+                            });
+                            setReplayNotice('已加入待問清單，待 Windows 開機執行本機 AI 時批次解答。');
+                          }}
+                        >
+                          加入「Windows 本機 AI 待問清單」
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="small muted">
+                      請在左下角圈選教材段落並點選「大二程度講解」「比較易混淆點」等按鈕。
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+        </aside>
+      </div>
+    </div>
+  );
+};

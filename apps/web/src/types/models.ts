@@ -1,0 +1,355 @@
+// MedAtlas v2 Core Domain Models
+// Strict separation of original read-only materials and user learning records.
+// Includes FutureExtensionHook for research reading (disabled in v1).
+
+export type SubjectCode = 'INT' | 'IMMUNO_MICRO' | 'MUS';
+
+export type MoexSubject = '醫學（一）' | '醫學（二）';
+
+export type MaterialSyncStatus =
+  | 'discovered'
+  | 'downloaded'
+  | 'parsed'
+  | 'pending_sync'
+  | 'synced_to_ipad'
+  | 'auth_required'
+  | 'view_only'
+  | 'failed';
+
+export type AccessPolicy =
+  | 'downloadable'
+  | 'view_only'
+  | 'restricted_no_cloud_ai';
+
+export type QuestionSourceCategory =
+  | 'school_past'        // 校內考古
+  | 'school_recall'      // 回憶重建題
+  | 'school_variant'     // 校內考點變化題
+  | 'note_concept'       // 共筆觀念題
+  | 'moex_official'      // 國考官方原題
+  | 'moex_extension'     // 國考高頻觀念延伸題
+  | 'clinical_integrated'// 臨床整合題
+  | 'image_spotter';     // 圖片與跑台題
+
+export type ScoringRuleType =
+  | 'single'        // 單一正解 e.g. ["B"]
+  | 'any_of'        // 多重正解擇一即給分 e.g. M123 肌骨 #44: ["B", "D"]
+  | 'any_or_combo'  // 單選其一或組合均給分 e.g. 115-2 醫一 #63: ["B", "D", "BD"]
+  | 'all_credit';   // 一律給分 / 送分題 e.g. 115-2 醫一 #66
+
+export type ErrorReason =
+  | 'forgetting'         // 遺忘
+  | 'confusion'          // 觀念混淆
+  | 'english_term'       // 英文術語
+  | 'visual_spatial'     // 圖像空間
+  | 'clinical_reasoning' // 臨床推論
+  | 'careless'           // 粗心
+  | 'disputed';          // 爭議
+
+export type ExposureType = 'unseen' | 'seen_exact' | 'seen_similar';
+
+export type VideoCaptionStatus =
+  | 'unchecked'
+  | 'no_captions'
+  | 'network_error'
+  | 'permission_denied'
+  | 'time_pending_review'
+  | 'verified_by_user';
+
+export type BookmarkTag = 'teacher_emphasized' | 'confused' | 'make_question';
+
+export interface KnowledgePoint {
+  id: string;
+  titleZh: string;
+  titleEn: string;
+  subject: SubjectCode;
+  moexSubject: MoexSubject;
+  courseIds: string[];
+  blockIds: string[];
+  examScopeIds: string[];
+  whyItWorks: string;        // 步驟 1 圖解導入：先說何以如此
+  keyTermsEn: string[];      // 英文術語
+  confusablePoints: string[];// 易混淆點
+  readingGoals: string[];    // 閱讀目標
+  /** Reserved for future research-reading extension (strictly disabled in v1) */
+  externalRefsReserved?: never[];
+}
+
+export interface MaterialVersion {
+  versionId: string;
+  materialId: string;
+  versionNum: number;
+  sha256: string;
+  fileName: string;
+  pageCount: number;
+  pageFingerprints: string[]; // per-page hash/text digest for revision alignment
+  discoveredAt: string;
+  downloadedAt?: string;
+  parsedAt?: string;
+  syncedToIpadAt?: string;
+  diffSummary?: {
+    addedPages: number[];
+    removedPages: number[];
+    changedPages: number[];
+    pageMapping: Record<number, number>; // oldPage -> newPage
+    conflicts: string[];
+    affectedQuestionIds: string[];
+  };
+  /** Optional local PDF blob stored in IndexedDB (never bundled in public build) */
+  localBlob?: Blob;
+  isTestFixture?: boolean;
+}
+
+export interface Material {
+  id: string;
+  title: string;
+  subject: SubjectCode;
+  courseId: string;
+  sourceType: 'eeclass' | 'gdrive' | 'local';
+  externalItemId?: string;
+  attachmentId?: string;
+  originalUrl?: string;
+  syncStatus: MaterialSyncStatus;
+  accessPolicy: AccessPolicy;
+  currentVersionId: string;
+  lastError?: string;
+  isTestFixture?: boolean;
+  updatedAt: string;
+}
+
+/** Normalized PDF coordinate [0, 1] x [0, 1] anchored to MediaBox to avoid zoom/rotation drift */
+export interface NormalizedPoint {
+  u: number;
+  v: number;
+  pressure: number;
+}
+
+export type InkTool = 'pen' | 'highlighter';
+
+export interface InkStroke {
+  strokeId: string;
+  tool: InkTool;
+  color: string;
+  widthNorm: number; // normalized stroke width relative to page width
+  points: NormalizedPoint[];
+  createdAt: string;
+}
+
+export interface OcclusionMask {
+  maskId: string;
+  u: number;
+  v: number;
+  w: number;
+  h: number;
+  labelHint?: string;
+  revealed?: boolean;
+}
+
+export interface InkLayer {
+  id: string; // `${materialId}::${versionId}::p${pageNum}`
+  materialId: string;
+  versionId: string;
+  pageNum: number;
+  strokes: InkStroke[];
+  occlusions: OcclusionMask[];
+  isBlankNotePage?: boolean;
+  migratedFromVersionId?: string;
+  updatedAt: string;
+}
+
+export interface TranscriptSegment {
+  id: string;
+  startSec: number;
+  endSec: number;
+  textOriginal: string;
+  textEdited?: string;
+  confidence?: number;
+  source: 'official_caption' | 'manual_vtt_srt' | 'local_whisper_authorized' | 'candidate_inferred';
+  needsReview: boolean;
+}
+
+export interface VideoAsset {
+  id: string;
+  title: string;
+  subject: SubjectCode;
+  platform: 'youtube' | 'local_authorized' | 'campus_link';
+  videoRef: string; // YouTube video ID or local handle (never private URL in public bundle)
+  durationSec?: number;
+  captionStatus: VideoCaptionStatus;
+  captionStatusNote?: string;
+  lastCheckedAt?: string;
+  segments: TranscriptSegment[];
+  isTestFixture?: boolean;
+}
+
+export interface VideoBookmark {
+  id: string;
+  eventId: string;
+  videoId: string;
+  timestampSec: number;
+  materialId?: string;
+  pageNum?: number;
+  knowledgePointIds: string[];
+  tag: BookmarkTag;
+  note: string;
+  inkSnapshotNote?: string;
+  createdAt: string;
+}
+
+export interface QuestionOption {
+  /** Immutable stable option ID so shuffling options never creates a new question or breaks stats */
+  optionId: string;
+  label: 'A' | 'B' | 'C' | 'D' | 'E';
+  text: string;
+  explanation: string;
+}
+
+export interface ScoringRule {
+  type: ScoringRuleType;
+  /** Option IDs or canonical labels accepted by the official appeal/answer key */
+  acceptedOptionLabels: string[];
+  officialNote?: string;
+  sourceRef?: string;
+}
+
+export interface ExamPaper {
+  id: string;
+  /** Unique exam sitting ID so blank/annotated/scanned copies of the same exam count ONLY once */
+  examInstanceId: string;
+  title: string;
+  year: number;
+  termOrSession: string;
+  subject: SubjectCode | MoexSubject;
+  category: 'school' | 'moex';
+  /** If true, reserved exclusively for mock exams; blocked from routine practice & AI variant generation */
+  holdoutForMock: boolean;
+  totalPoints: number;
+  durationMinutes: number;
+  isTestFixture?: boolean;
+}
+
+export interface Question {
+  id: string;
+  examPaperId: string;
+  examInstanceId: string;
+  originalNumber: number;
+  yearSessionLabel: string;
+  subject: SubjectCode;
+  sourceCategory: QuestionSourceCategory;
+  /** Links variant/rewritten question back to original question ID */
+  parentQuestionId?: string;
+  knowledgePointIds: string[];
+  stem: string;
+  options: QuestionOption[];
+  originalAnswerLabels: string[];
+  scoringRule: ScoringRule;
+  difficulty: 1 | 2 | 3;
+  reviewStatus: 'draft' | 'approved';
+  sourceMaterialId?: string;
+  sourcePageNum?: number;
+  linkedBookmarkId?: string;
+  linkedInteractiveModule?: 'mus-hand' | 'mus-shoulder' | 'int-planes' | 'immuno-mhc';
+  pointsWeight?: number;
+  isTestFixture?: boolean;
+}
+
+export interface AttemptRecord {
+  id: string;
+  eventId: string; // globally unique idempotency key
+  deviceId: string;
+  questionId: string;
+  knowledgePointIds: string[];
+  selectedLabels: string[];
+  isCorrect: boolean;
+  /** 'bonus_all_credit' awards exam points for all_credit questions WITHOUT marking mastery */
+  creditType: 'earned' | 'bonus_all_credit' | 'incorrect';
+  pointsEarned: number;
+  pointsPossible: number;
+  confidence: 1 | 2 | 3; // 1=低, 2=中, 3=高
+  usedHint: boolean;
+  exposureType: ExposureType;
+  errorReasons: ErrorReason[];
+  durationMs: number;
+  questionVersion: string;
+  mode: 'study' | 'recall' | 'mock_exam' | 'wrong_review' | 'spotter';
+  mockSessionId?: string;
+  createdAt: string;
+}
+
+export interface SrsState {
+  knowledgePointId: string;
+  stabilityDays: number;
+  difficulty: number; // 1..10
+  reps: number;
+  lapses: number;
+  lastReviewedAt?: string;
+  dueAt: string;
+  lastRecallPassed: boolean;
+  delayedCorrectCount: number;
+  resolvedHighConfidenceMisconceptions: number;
+}
+
+export interface RealExamRecord {
+  id: string;
+  title: string;
+  examDate: string;
+  subject: SubjectCode | MoexSubject;
+  actualScore: number;
+  maxScore: number;
+  actualRank?: number;
+  classSize?: number;
+  relatedMockScore?: number;
+  notes?: string;
+}
+
+export interface SyncEvent {
+  eventId: string;
+  deviceId: string;
+  entityType: 'attempt' | 'ink_layer' | 'bookmark' | 'srs_state' | 'real_exam' | 'material_meta';
+  entityId: string;
+  op: 'upsert' | 'delete';
+  payload: unknown;
+  createdAt: string;
+  syncedAt?: string;
+}
+
+export interface SyncConflict {
+  id: string;
+  entityType: string;
+  entityId: string;
+  localVersion: unknown;
+  remoteVersion: unknown;
+  detectedAt: string;
+  resolved: boolean;
+}
+
+export interface PendingTutorQuestion {
+  id: string;
+  materialId?: string;
+  pageNum?: number;
+  selectedText: string;
+  action: 'explain_m2' | 'compare_confusable' | 'hint' | 'new_scenario' | 'clinical_app';
+  createdAt: string;
+  status: 'pending_local_ai' | 'answered';
+  answer?: string;
+}
+
+export interface AppSettings {
+  id: 'singleton';
+  deviceId: string;
+  theme: 'light' | 'dark';
+  fontScale: 'sm' | 'md' | 'lg' | 'xl';
+  dailyMinutesTarget: number;
+  fatigueMode: boolean;
+  pencilOnlyLock: boolean;
+  cloudAiEnabled: boolean; // default false (NT$0 + privacy first)
+  lastSession?: {
+    materialId: string;
+    pageNum: number;
+    zoom: number;
+    step: 1 | 2 | 3 | 4 | 5;
+    updatedAt: string;
+  };
+  lastSyncAt?: string;
+  driveConnected: boolean;
+}

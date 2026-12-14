@@ -1,0 +1,40 @@
+# MedAtlas v2 strict privacy & security exclusions
+# Private course materials, credentials, OAuth tokens, local inbox, and spec docs containing private URLs
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*token*.json
+*credentials*.json
+client_secret*.json
+cookies.txt
+
+# Private user data & local worker directories
+private_data/
+local_inbox/
+synced_materials/
+audio_uploads/
+*.sqlite
+*.sqlite3
+*.db
+
+# Spec document containing private course links (never commit to public repos)
+MedAtlas_Antigravity_v2.md
+
+# Build & dependencies
+node_modules/
+dist/
+dist-standalone/
+build/
+MedAtlas_v2_PWA_dist.zip
+MedAtlas_v2_Standalone.html
+.vite/
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+*.log
+.DS_Store
+Thumbs.db

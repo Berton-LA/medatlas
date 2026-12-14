@@ -1,0 +1,20 @@
+{
+  "name": "MedAtlas v2｜個人醫學學習系統",
+  "short_name": "MedAtlas",
+  "description": "離線優先醫學系個人學習與醫師第一階段國考準備系統（iPad & Apple Pencil 優先）",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f5f7fa",
+  "theme_color": "#1e3a5f",
+  "lang": "zh-Hant",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

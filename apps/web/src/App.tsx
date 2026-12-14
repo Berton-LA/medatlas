@@ -1,0 +1,506 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Home,
+  BookOpen,
+  ClipboardCheck,
+  Box,
+  Settings,
+  Sun,
+  Moon,
+  Wifi,
+  WifiOff,
+  Type,
+} from 'lucide-react';
+import {
+  db,
+  exportDatabaseToJson,
+  restoreDatabaseFromJson,
+  type FullBackupPayload,
+} from './db/medatlasDb';
+import {
+  DEFAULT_SETTINGS,
+  TEST_BOOKMARKS,
+  TEST_EXAM_PAPERS,
+  TEST_KNOWLEDGE_POINTS,
+  TEST_MATERIALS,
+  TEST_MATERIAL_VERSIONS,
+  TEST_QUESTIONS,
+  TEST_SRS_STATES,
+  TEST_VIDEOS,
+} from './data/testFixtures';
+import type {
+  AppSettings,
+  AttemptRecord,
+  ExamPaper,
+  InkLayer,
+  KnowledgePoint,
+  Material,
+  MaterialVersion,
+  PendingTutorQuestion,
+  Question,
+  RealExamRecord,
+  SrsState,
+  SyncConflict,
+  VideoAsset,
+  VideoBookmark,
+} from './types/models';
+import { parseAuthorizedVttOrSrt } from './engines/videoBookmarkEngine';
+import { generateEventId } from './engines/syncEngine';
+import { HomeDashboard } from './components/HomeDashboard';
+import { ReaderWorkspace } from './components/ReaderWorkspace';
+import { QuestionBankCenter } from './components/QuestionBankCenter';
+import { InteractiveLabs } from './components/InteractiveLabs';
+import { SyncSettingsCenter } from './components/SyncSettingsCenter';
+
+type NavTab = 'home' | 'reader' | 'qbank' | 'labs' | 'sync';
+
+export default function App() {
+  const [tab, setTab] = useState<NavTab>('home');
+  const [labInitialTab, setLabInitialTab] = useState<'mus' | 'int' | 'immuno'>('mus');
+  const [qbankInitialMode, setQbankInitialMode] = useState<
+    'study' | 'mock_exam' | 'wrong_review' | 'analytics'
+  >('study');
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+
+  // Persistent IndexedDB state
+  const [ready, setReady] = useState(false);
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [knowledgePoints, setKnowledgePoints] = useState<KnowledgePoint[]>([]);
+  const [materials, setMaterials] = useState<Material[]>([]);
+  const [versions, setVersions] = useState<MaterialVersion[]>([]);
+  const [inkLayers, setInkLayers] = useState<InkLayer[]>([]);
+  const [videos, setVideos] = useState<VideoAsset[]>([]);
+  const [bookmarks, setBookmarks] = useState<VideoBookmark[]>([]);
+  const [examPapers, setExamPapers] = useState<ExamPaper[]>([]);
+  const [questions, setQuestions] = useState<Question[]>([]);
+  const [attempts, setAttempts] = useState<AttemptRecord[]>([]);
+  const [srsStates, setSrsStates] = useState<SrsState[]>([]);
+  const [realExamRecords, setRealExamRecords] = useState<RealExamRecord[]>([]);
+  const [syncConflicts, setSyncConflicts] = useState<SyncConflict[]>([]);
+  const [pendingQuestions, setPendingQuestions] = useState<PendingTutorQuestion[]>([]);
+
+  // Active reader navigation state
+  const [activeMaterialId, setActiveMaterialId] = useState('mat_mus_hand_note08');
+  const [activePageNum, setActivePageNum] = useState(1);
+  const [activeStep, setActiveStep] = useState<1 | 2 | 3 | 4 | 5>(2);
+  const [jumpToBookmark, setJumpToBookmark] = useState<VideoBookmark | null>(null);
+
+  const loadAllFromDb = useCallback(async () => {
+    const existingKps = await db.knowledgePoints.count();
+    if (existingKps === 0) {
+      await db.transaction(
+        'rw',
+        [
+          db.knowledgePoints,
+          db.materials,
+          db.materialVersions,
+          db.examPapers,
+          db.questions,
+          db.videoAssets,
+          db.videoBookmarks,
+          db.srsStates,
+          db.settings,
+        ],
+        async () => {
+          await db.knowledgePoints.bulkPut(TEST_KNOWLEDGE_POINTS);
+          await db.materials.bulkPut(TEST_MATERIALS);
+          await db.materialVersions.bulkPut(TEST_MATERIAL_VERSIONS);
+          await db.examPapers.bulkPut(TEST_EXAM_PAPERS);
+          await db.questions.bulkPut(TEST_QUESTIONS);
+          await db.videoAssets.bulkPut(TEST_VIDEOS);
+          await db.videoBookmarks.bulkPut(TEST_BOOKMARKS);
+          await db.srsStates.bulkPut(TEST_SRS_STATES);
+          await db.settings.put(DEFAULT_SETTINGS);
+        }
+      );
+    }
+
+    const [
+      kps,
+      mats,
+      vers,
+      inks,
+      vids,
+      bmks,
+      papers,
+      qs,
+      atts,
+      srss,
+      reals,
+      confs,
+      pendings,
+      savedSettings,
+    ] = await Promise.all([
+      db.knowledgePoints.toArray(),
+      db.materials.toArray(),
+      db.materialVersions.toArray(),
+      db.inkLayers.toArray(),
+      db.videoAssets.toArray(),
+      db.videoBookmarks.toArray(),
+      db.examPapers.toArray(),
+      db.questions.toArray(),
+      db.attempts.toArray(),
+      db.srsStates.toArray(),
+      db.realExamRecords.toArray(),
+      db.syncConflicts.toArray(),
+      db.pendingTutorQuestions.toArray(),
+      db.settings.get('singleton'),
+    ]);
+
+    setKnowledgePoints(kps);
+    setMaterials(mats);
+    setVersions(vers);
+    setInkLayers(inks);
+    setVideos(vids);
+    setBookmarks(bmks);
+    setExamPapers(papers);
+    setQuestions(qs);
+    setAttempts(atts);
+    setSrsStates(srss);
+    setRealExamRecords(reals);
+    setSyncConflicts(confs);
+    setPendingQuestions(pendings);
+    if (savedSettings) {
+      setSettings(savedSettings);
+      if (savedSettings.lastSession) {
+        setActiveMaterialId(savedSettings.lastSession.materialId);
+        setActivePageNum(savedSettings.lastSession.pageNum);
+        setActiveStep(savedSettings.lastSession.step);
+      }
+    }
+    setReady(true);
+  }, []);
+
+  useEffect(() => {
+    loadAllFromDb();
+    // Request persistent storage on iPadOS/Chrome to protect offline cache
+    navigator.storage?.persist?.().catch(() => {});
+  }, [loadAllFromDb]);
+
+  useEffect(() => {
+    const onUp = () => setIsOnline(true);
+    const onDown = () => setIsOnline(false);
+    window.addEventListener('online', onUp);
+    window.addEventListener('offline', onDown);
+    return () => {
+      window.removeEventListener('online', onUp);
+      window.removeEventListener('offline', onDown);
+    };
+  }, []);
+
+  // Apply theme & dynamic font scale
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', settings.theme);
+    document.documentElement.setAttribute('data-font-scale', settings.fontScale);
+  }, [settings.theme, settings.fontScale]);
+
+  const handleUpdateSettings = async (patch: Partial<AppSettings>) => {
+    const next: AppSettings = { ...settings, ...patch };
+    setSettings(next);
+    await db.settings.put(next);
+  };
+
+  const handleSaveInkLayer = async (layer: InkLayer) => {
+    await db.inkLayers.put(layer);
+    await db.syncEvents.put({
+      eventId: generateEventId('evt_ink'),
+      deviceId: settings.deviceId,
+      entityType: 'ink_layer',
+      entityId: layer.id,
+      op: 'upsert',
+      payload: layer,
+      createdAt: new Date().toISOString(),
+    });
+    setInkLayers(await db.inkLayers.toArray());
+  };
+
+  const handleMigrateVersionInk = async (migratedLayers: InkLayer[], _targetVersionId: string) => {
+    await db.inkLayers.bulkPut(migratedLayers);
+    setInkLayers(await db.inkLayers.toArray());
+  };
+
+  const handleSaveBookmark = async (bmk: VideoBookmark) => {
+    await db.videoBookmarks.put(bmk);
+    await db.syncEvents.put({
+      eventId: bmk.eventId,
+      deviceId: settings.deviceId,
+      entityType: 'bookmark',
+      entityId: bmk.id,
+      op: 'upsert',
+      payload: bmk,
+      createdAt: bmk.createdAt,
+    });
+    setBookmarks(await db.videoBookmarks.toArray());
+  };
+
+  const handleImportSubtitles = async (videoId: string, rawText: string) => {
+    const vid = await db.videoAssets.get(videoId);
+    if (!vid) return;
+    const segments = parseAuthorizedVttOrSrt(rawText);
+    const updated: VideoAsset = {
+      ...vid,
+      captionStatus: 'verified_by_user',
+      captionStatusNote: `已匯入授權字幕共 ${segments.length} 段（保留繁中／英文醫學縮寫）`,
+      lastCheckedAt: new Date().toISOString(),
+      segments,
+    };
+    await db.videoAssets.put(updated);
+    setVideos(await db.videoAssets.toArray());
+  };
+
+  const handleRecordAttempt = async (attempt: AttemptRecord, nextSrs?: SrsState) => {
+    await db.attempts.put(attempt);
+    await db.syncEvents.put({
+      eventId: attempt.eventId,
+      deviceId: settings.deviceId,
+      entityType: 'attempt',
+      entityId: attempt.id,
+      op: 'upsert',
+      payload: attempt,
+      createdAt: attempt.createdAt,
+    });
+    if (nextSrs) {
+      await db.srsStates.put(nextSrs);
+    }
+    setAttempts(await db.attempts.toArray());
+    setSrsStates(await db.srsStates.toArray());
+  };
+
+  const handleUpdateSrs = async (state: SrsState) => {
+    await db.srsStates.put(state);
+    setSrsStates(await db.srsStates.toArray());
+  };
+
+  const handleAddRealExamRecord = async (rec: RealExamRecord) => {
+    await db.realExamRecords.put(rec);
+    setRealExamRecords(await db.realExamRecords.toArray());
+  };
+
+  const handleQueueTutorQuestion = async (q: PendingTutorQuestion) => {
+    await db.pendingTutorQuestions.put(q);
+    setPendingQuestions(await db.pendingTutorQuestions.toArray());
+  };
+
+  const handleExportJson = async () => {
+    const payload = await exportDatabaseToJson(db);
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `MedAtlas_v2_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleRestoreJson = async (file: File) => {
+    const parsed = JSON.parse(await file.text()) as FullBackupPayload;
+    await restoreDatabaseFromJson(parsed, db);
+    await loadAllFromDb();
+  };
+
+  const handleResetToFixtures = async () => {
+    await db.delete();
+    await db.open();
+    await loadAllFromDb();
+  };
+
+  const cycleFontScale = () => {
+    const order: AppSettings['fontScale'][] = ['sm', 'md', 'lg', 'xl'];
+    const next = order[(order.indexOf(settings.fontScale) + 1) % order.length];
+    handleUpdateSettings({ fontScale: next });
+  };
+
+  if (!ready) {
+    return (
+      <div className="main-content" style={{ paddingTop: 60, textAlign: 'center' }}>
+        載入 MedAtlas v2 離線學習資料庫中...
+      </div>
+    );
+  }
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="brand-lockup">
+          <div className="brand-mark">M</div>
+          <span>MedAtlas v2</span>
+        </div>
+
+        <nav className="nav-tabs" aria-label="主要導覽">
+          <button
+            className={`nav-tab ${tab === 'home' ? 'active' : ''}`}
+            onClick={() => setTab('home')}
+          >
+            <Home size={16} /> 首頁
+          </button>
+          <button
+            className={`nav-tab ${tab === 'reader' ? 'active' : ''}`}
+            onClick={() => setTab('reader')}
+          >
+            <BookOpen size={16} /> iPad 閱讀與手寫
+          </button>
+          <button
+            className={`nav-tab ${tab === 'qbank' ? 'active' : ''}`}
+            onClick={() => setTab('qbank')}
+          >
+            <ClipboardCheck size={16} /> 題庫與模考
+          </button>
+          <button
+            className={`nav-tab ${tab === 'labs' ? 'active' : ''}`}
+            onClick={() => setTab('labs')}
+          >
+            <Box size={16} /> 解剖與機轉
+          </button>
+          <button
+            className={`nav-tab ${tab === 'sync' ? 'active' : ''}`}
+            onClick={() => setTab('sync')}
+          >
+            <Settings size={16} /> 同步與獨立啟用
+          </button>
+        </nav>
+
+        <div className="topbar-controls">
+          <span className={`badge ${isOnline ? 'badge-ok' : 'badge-warn'}`}>
+            {isOnline ? <Wifi size={12} /> : <WifiOff size={12} />}
+            {isOnline ? '線上' : '離線'}
+          </span>
+          <button className="btn btn-sm" onClick={cycleFontScale} title="調整字級">
+            <Type size={14} /> {settings.fontScale.toUpperCase()}
+          </button>
+          <button
+            className="btn btn-sm"
+            onClick={() =>
+              handleUpdateSettings({ theme: settings.theme === 'light' ? 'dark' : 'light' })
+            }
+            title="切換深淺色"
+          >
+            {settings.theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
+          </button>
+        </div>
+      </header>
+
+      <main className="main-content">
+        {tab === 'home' && (
+          <HomeDashboard
+            settings={settings}
+            knowledgePoints={knowledgePoints}
+            materials={materials}
+            srsStates={srsStates}
+            attempts={attempts}
+            isOnline={isOnline}
+            onContinueStudy={(matId, page, step) => {
+              setActiveMaterialId(matId);
+              setActivePageNum(page);
+              setActiveStep(step);
+              handleUpdateSettings({
+                lastSession: {
+                  materialId: matId,
+                  pageNum: page,
+                  zoom: 1,
+                  step,
+                  updatedAt: new Date().toISOString(),
+                },
+              });
+              setTab('reader');
+            }}
+            onStartFatigueDrill={() => {
+              setQbankInitialMode('study');
+              setTab('qbank');
+            }}
+            onOpenLab={(sub) => {
+              setLabInitialTab(sub);
+              setTab('labs');
+            }}
+            onUpdateSettings={handleUpdateSettings}
+          />
+        )}
+
+        {tab === 'reader' && (
+          <ReaderWorkspace
+            materials={materials}
+            versions={versions}
+            knowledgePoints={knowledgePoints}
+            inkLayers={inkLayers}
+            videos={videos}
+            bookmarks={bookmarks}
+            settings={settings}
+            activeMaterialId={activeMaterialId}
+            activePageNum={activePageNum}
+            activeStep={activeStep}
+            jumpToBookmark={jumpToBookmark}
+            onSelectMaterial={(matId, p) => {
+              setActiveMaterialId(matId);
+              setActivePageNum(p);
+              handleUpdateSettings({
+                lastSession: {
+                  materialId: matId,
+                  pageNum: p,
+                  zoom: 1,
+                  step: activeStep,
+                  updatedAt: new Date().toISOString(),
+                },
+              });
+            }}
+            onChangeStep={(st) => setActiveStep(st)}
+            onSaveInkLayer={handleSaveInkLayer}
+            onSaveBookmark={handleSaveBookmark}
+            onImportSubtitles={handleImportSubtitles}
+            onQueueTutorQuestion={handleQueueTutorQuestion}
+            onUpdateSettings={handleUpdateSettings}
+            onMigrateVersionInk={handleMigrateVersionInk}
+          />
+        )}
+
+        {tab === 'qbank' && (
+          <QuestionBankCenter
+            questions={questions}
+            examPapers={examPapers}
+            knowledgePoints={knowledgePoints}
+            attempts={attempts}
+            srsStates={srsStates}
+            realExamRecords={realExamRecords}
+            bookmarks={bookmarks}
+            deviceId={settings.deviceId}
+            initialMode={qbankInitialMode}
+            onRecordAttempt={handleRecordAttempt}
+            onUpdateSrs={handleUpdateSrs}
+            onAddRealExamRecord={handleAddRealExamRecord}
+            onJumpToMaterial={(matId, page) => {
+              setActiveMaterialId(matId);
+              setActivePageNum(page);
+              setTab('reader');
+            }}
+            onJumpToBookmark={(bmk) => {
+              setJumpToBookmark(bmk);
+              if (bmk.materialId) setActiveMaterialId(bmk.materialId);
+              if (bmk.pageNum) setActivePageNum(bmk.pageNum);
+              setTab('reader');
+            }}
+            onJumpToLab={(lab) => {
+              setLabInitialTab(lab);
+              setTab('labs');
+            }}
+          />
+        )}
+
+        {tab === 'labs' && <InteractiveLabs initialTab={labInitialTab} />}
+
+        {tab === 'sync' && (
+          <SyncSettingsCenter
+            settings={settings}
+            materials={materials}
+            syncConflicts={syncConflicts}
+            pendingQuestions={pendingQuestions}
+            isOnline={isOnline}
+            onExportJson={handleExportJson}
+            onRestoreJson={handleRestoreJson}
+            onResetToFixtures={handleResetToFixtures}
+            onUpdateSettings={handleUpdateSettings}
+          />
+        )}
+      </main>
+    </div>
+  );
+}

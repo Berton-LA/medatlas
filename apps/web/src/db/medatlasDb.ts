@@ -1,0 +1,213 @@
+import Dexie, { type Table } from 'dexie';
+import type {
+  AppSettings,
+  AttemptRecord,
+  ExamPaper,
+  InkLayer,
+  KnowledgePoint,
+  Material,
+  MaterialVersion,
+  PendingTutorQuestion,
+  Question,
+  RealExamRecord,
+  SrsState,
+  SyncConflict,
+  SyncEvent,
+  VideoAsset,
+  VideoBookmark,
+} from '../types/models';
+
+export class MedAtlasDatabase extends Dexie {
+  knowledgePoints!: Table<KnowledgePoint, string>;
+  materials!: Table<Material, string>;
+  materialVersions!: Table<MaterialVersion, string>;
+  inkLayers!: Table<InkLayer, string>;
+  videoAssets!: Table<VideoAsset, string>;
+  videoBookmarks!: Table<VideoBookmark, string>;
+  examPapers!: Table<ExamPaper, string>;
+  questions!: Table<Question, string>;
+  attempts!: Table<AttemptRecord, string>;
+  srsStates!: Table<SrsState, string>;
+  realExamRecords!: Table<RealExamRecord, string>;
+  syncEvents!: Table<SyncEvent, string>;
+  syncConflicts!: Table<SyncConflict, string>;
+  pendingTutorQuestions!: Table<PendingTutorQuestion, string>;
+  settings!: Table<AppSettings, string>;
+
+  constructor(dbName = 'MedAtlasV2DB') {
+    super(dbName);
+    this.version(1).stores({
+      knowledgePoints: 'id, subject, moexSubject, *courseIds, *blockIds',
+      materials: 'id, subject, courseId, sourceType, syncStatus',
+      materialVersions: 'versionId, materialId, sha256, versionNum',
+      inkLayers: 'id, materialId, versionId, pageNum',
+      videoAssets: 'id, subject, captionStatus',
+      videoBookmarks: 'id, eventId, videoId, materialId, *knowledgePointIds, createdAt',
+      examPapers: 'id, examInstanceId, year, category, holdoutForMock',
+      questions: 'id, examPaperId, examInstanceId, subject, sourceCategory, parentQuestionId, *knowledgePointIds, reviewStatus',
+      attempts: 'id, &eventId, questionId, deviceId, mockSessionId, createdAt, *knowledgePointIds',
+      srsStates: 'knowledgePointId, dueAt',
+      realExamRecords: 'id, examDate, subject',
+      syncEvents: '&eventId, deviceId, entityType, entityId, createdAt, syncedAt',
+      syncConflicts: 'id, entityType, entityId, resolved',
+      pendingTutorQuestions: 'id, status, createdAt',
+      settings: 'id',
+    });
+  }
+}
+
+export const db = new MedAtlasDatabase();
+
+export interface FullBackupPayload {
+  schemaVersion: 1;
+  exportedAt: string;
+  note: string;
+  data: {
+    knowledgePoints: KnowledgePoint[];
+    materials: Material[];
+    materialVersions: Omit<MaterialVersion, 'localBlob'>[];
+    inkLayers: InkLayer[];
+    videoAssets: VideoAsset[];
+    videoBookmarks: VideoBookmark[];
+    examPapers: ExamPaper[];
+    questions: Question[];
+    attempts: AttemptRecord[];
+    srsStates: SrsState[];
+    realExamRecords: RealExamRecord[];
+    syncEvents: SyncEvent[];
+    syncConflicts: SyncConflict[];
+    pendingTutorQuestions: PendingTutorQuestion[];
+    settings: AppSettings[];
+  };
+}
+
+/**
+ * Export complete human-readable JSON backup (excluding raw binary PDF blobs so it remains compact & readable).
+ */
+export async function exportDatabaseToJson(database: MedAtlasDatabase = db): Promise<FullBackupPayload> {
+  const [
+    knowledgePoints,
+    materials,
+    rawVersions,
+    inkLayers,
+    videoAssets,
+    videoBookmarks,
+    examPapers,
+    questions,
+    attempts,
+    srsStates,
+    realExamRecords,
+    syncEvents,
+    syncConflicts,
+    pendingTutorQuestions,
+    settings,
+  ] = await Promise.all([
+    database.knowledgePoints.toArray(),
+    database.materials.toArray(),
+    database.materialVersions.toArray(),
+    database.inkLayers.toArray(),
+    database.videoAssets.toArray(),
+    database.videoBookmarks.toArray(),
+    database.examPapers.toArray(),
+    database.questions.toArray(),
+    database.attempts.toArray(),
+    database.srsStates.toArray(),
+    database.realExamRecords.toArray(),
+    database.syncEvents.toArray(),
+    database.syncConflicts.toArray(),
+    database.pendingTutorQuestions.toArray(),
+    database.settings.toArray(),
+  ]);
+
+  const materialVersions = rawVersions.map(({ localBlob: _omit, ...rest }) => rest);
+
+  return {
+    schemaVersion: 1,
+    exportedAt: new Date().toISOString(),
+    note: 'MedAtlas v2 可讀個人學習備份檔（不含原始教材二進位檔，僅含筆記、筆跡座標、題庫、作答與同步紀錄）',
+    data: {
+      knowledgePoints,
+      materials,
+      materialVersions,
+      inkLayers,
+      videoAssets,
+      videoBookmarks,
+      examPapers,
+      questions,
+      attempts,
+      srsStates,
+      realExamRecords,
+      syncEvents,
+      syncConflicts,
+      pendingTutorQuestions,
+      settings,
+    },
+  };
+}
+
+/**
+ * Restore database from a previously exported JSON backup atomically.
+ */
+export async function restoreDatabaseFromJson(
+  payload: FullBackupPayload,
+  database: MedAtlasDatabase = db
+): Promise<void> {
+  if (payload?.schemaVersion !== 1 || !payload.data) {
+    throw new Error('不支援的備份檔案格式或版本。');
+  }
+  await database.transaction(
+    'rw',
+    [
+      database.knowledgePoints,
+      database.materials,
+      database.materialVersions,
+      database.inkLayers,
+      database.videoAssets,
+      database.videoBookmarks,
+      database.examPapers,
+      database.questions,
+      database.attempts,
+      database.srsStates,
+      database.realExamRecords,
+      database.syncEvents,
+      database.syncConflicts,
+      database.pendingTutorQuestions,
+      database.settings,
+    ],
+    async () => {
+      await Promise.all([
+        database.knowledgePoints.clear(),
+        database.materials.clear(),
+        database.materialVersions.clear(),
+        database.inkLayers.clear(),
+        database.videoAssets.clear(),
+        database.videoBookmarks.clear(),
+        database.examPapers.clear(),
+        database.questions.clear(),
+        database.attempts.clear(),
+        database.srsStates.clear(),
+        database.realExamRecords.clear(),
+        database.syncEvents.clear(),
+        database.syncConflicts.clear(),
+        database.pendingTutorQuestions.clear(),
+        database.settings.clear(),
+      ]);
+
+      await database.knowledgePoints.bulkPut(payload.data.knowledgePoints ?? []);
+      await database.materials.bulkPut(payload.data.materials ?? []);
+      await database.materialVersions.bulkPut(payload.data.materialVersions ?? []);
+      await database.inkLayers.bulkPut(payload.data.inkLayers ?? []);
+      await database.videoAssets.bulkPut(payload.data.videoAssets ?? []);
+      await database.videoBookmarks.bulkPut(payload.data.videoBookmarks ?? []);
+      await database.examPapers.bulkPut(payload.data.examPapers ?? []);
+      await database.questions.bulkPut(payload.data.questions ?? []);
+      await database.attempts.bulkPut(payload.data.attempts ?? []);
+      await database.srsStates.bulkPut(payload.data.srsStates ?? []);
+      await database.realExamRecords.bulkPut(payload.data.realExamRecords ?? []);
+      await database.syncEvents.bulkPut(payload.data.syncEvents ?? []);
+      await database.syncConflicts.bulkPut(payload.data.syncConflicts ?? []);
+      await database.pendingTutorQuestions.bulkPut(payload.data.pendingTutorQuestions ?? []);
+      await database.settings.bulkPut(payload.data.settings ?? []);
+    }
+  );
+}
