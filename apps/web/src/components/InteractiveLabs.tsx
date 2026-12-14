@@ -1,142 +1,19 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Box,
-  Layers,
-  EyeOff,
-  Eye,
   RotateCcw,
-  Upload,
   Microscope,
   ShieldCheck,
   CheckCircle2,
   XCircle,
   ZoomIn,
   ZoomOut,
-  Shuffle,
 } from 'lucide-react';
-import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RealAnatomy3DAtlas } from './RealAnatomy3DAtlas';
 
 interface Props {
   initialTab?: 'mus' | 'int' | 'immuno';
 }
-
-interface AnatomyStructure {
-  id: string;
-  region: 'shoulder' | 'hand';
-  nameZh: string;
-  nameEn: string;
-  fmaId: string;
-  origin: string;
-  insertion: string;
-  action: string;
-  innervation: string;
-  clinicalInjury: string;
-  xPct: number;
-  yPct: number;
-}
-
-const MUS_STRUCTURES: AnatomyStructure[] = [
-  {
-    id: 'dorsal_interossei',
-    region: 'hand',
-    nameZh: '背側骨間肌（第 1–4 條）',
-    nameEn: 'Dorsal Interossei (DAB)',
-    fmaId: 'FMA:37419',
-    origin: '相鄰兩掌骨之相對側面（雙羽狀）',
-    insertion: '第 2–4 指近端指骨底與伸肌擴張部（中指左右兩側各附一條）',
-    action: '手指外展（DAB = Dorsal ABduct），協助屈曲 MCP、伸展 IP',
-    innervation: 'Deep branch of ulnar nerve (C8, T1)',
-    clinicalInjury: '尺神經受損 → 無法張開第 2–4 指；遠端 Guyon canal 受傷產生明顯尺爪手。',
-    xPct: 36,
-    yPct: 38,
-  },
-  {
-    id: 'palmar_interossei',
-    region: 'hand',
-    nameZh: '掌側骨間肌（3 條）',
-    nameEn: 'Palmar Interossei (PAD)',
-    fmaId: 'FMA:37418',
-    origin: '第 2、4、5 掌骨面向中指軸線之側面',
-    insertion: '第 2、4、5 指近端指骨底與伸肌擴張部（中指無掌側骨間肌）',
-    action: '手指內收朝向中指（PAD = Palmar ADduct）',
-    innervation: 'Deep branch of ulnar nerve (C8, T1)',
-    clinicalInjury: '尺神經受損 → 無法夾緊手指間紙片（配合 Adductor pollicis 無力出現 Froment sign）。',
-    xPct: 64,
-    yPct: 48,
-  },
-  {
-    id: 'lumbricals',
-    region: 'hand',
-    nameZh: '蚓狀肌（第 1–4 條）',
-    nameEn: 'Lumbricals of Hand',
-    fmaId: 'FMA:37420',
-    origin: '深指屈肌（FDP）肌腱',
-    insertion: '第 2–5 指伸肌擴張部橈側',
-    action: '屈曲 MCP 關節並同時伸展 PIP / DIP 關節',
-    innervation: '第 1–2：Median nerve；第 3–4：Deep branch of ulnar nerve',
-    clinicalInjury: '尺神經麻痺使第 4–5 指失去 MCP 屈曲與 IP 伸展平衡 → 尺爪手；肘部高位傷因 FDP 同時無力反而爪形較輕（Ulnar paradox）。',
-    xPct: 50,
-    yPct: 68,
-  },
-  {
-    id: 'supraspinatus',
-    region: 'shoulder',
-    nameZh: '棘上肌',
-    nameEn: 'Supraspinatus',
-    fmaId: 'FMA:9629',
-    origin: '肩胛骨棘上窩（Supraspinous fossa）',
-    insertion: '肱骨大結節上壓跡（Superior facet of greater tubercle）',
-    action: '啟動肩關節外展最初 0°–15° 並穩定肱骨頭',
-    innervation: 'Suprascapular nerve (C5, C6)',
-    clinicalInjury: '旋轉肌袖最常撕裂部位；Empty can test (Jobe test) 陽性、外展啟動困難。',
-    xPct: 35,
-    yPct: 26,
-  },
-  {
-    id: 'infraspinatus',
-    region: 'shoulder',
-    nameZh: '棘下肌',
-    nameEn: 'Infraspinatus',
-    fmaId: 'FMA:32546',
-    origin: '肩胛骨棘下窩',
-    insertion: '肱骨大結節中壓跡',
-    action: '肩關節外轉（Lateral rotation）',
-    innervation: 'Suprascapular nerve (C5, C6)',
-    clinicalInjury: '肩胛上切跡或棘盂切跡壓迫導致外轉無力。',
-    xPct: 65,
-    yPct: 42,
-  },
-  {
-    id: 'teres_minor',
-    region: 'shoulder',
-    nameZh: '小圓肌',
-    nameEn: 'Teres minor',
-    fmaId: 'FMA:32550',
-    origin: '肩胛骨外側緣上 2/3',
-    insertion: '肱骨大結節下壓跡',
-    action: '肩關節外轉並穩定肩關節',
-    innervation: 'Axillary nerve (C5, C6)',
-    clinicalInjury: '肱骨外科頸骨折或肩關節前脫位傷及腋神經 → 外展 (Deltoid) 與外轉 (Teres minor) 無力 + 三角肌區皮膚麻木。',
-    xPct: 66,
-    yPct: 64,
-  },
-  {
-    id: 'subscapularis',
-    region: 'shoulder',
-    nameZh: '肩胛下肌',
-    nameEn: 'Subscapularis',
-    fmaId: 'FMA:13413',
-    origin: '肩胛下窩（Subscapular fossa）',
-    insertion: '肱骨小結節（Lesser tubercle — 唯一附著小結節之旋轉肌袖）',
-    action: '肩關節內轉（Medial rotation）與內收',
-    innervation: 'Upper and lower subscapular nerves (C5, C6)',
-    clinicalInjury: 'Lift-off test 或 Belly-press test 陽性。',
-    xPct: 34,
-    yPct: 58,
-  },
-];
 
 interface MhcStep {
   id: string;
@@ -208,26 +85,6 @@ const MHC_STEPS: MhcStep[] = [
 export const InteractiveLabs: React.FC<Props> = ({ initialTab = 'mus' }) => {
   const [labTab, setLabTab] = useState<'mus' | 'int' | 'immuno'>(initialTab);
 
-  // MUS state
-  const [musRegion, setMusRegion] = useState<'hand' | 'shoulder'>('hand');
-  const [selectedStructureId, setSelectedStructureId] = useState<string>('dorsal_interossei');
-  const [showEnOnly, setShowEnOnly] = useState(false);
-  const [hideLabels, setHideLabels] = useState(false);
-  const [spotterTargetId, setSpotterTargetId] = useState<string | null>(null);
-  const [spotterResult, setSpotterResult] = useState<string | null>(null);
-
-  // Authorized 3D GLB viewer state (BodyParts3D / Z-Anatomy)
-  const threeMountRef = useRef<HTMLDivElement | null>(null);
-  const [loaded3dMeta, setLoaded3dMeta] = useState<{
-    fileName: string;
-    author: string;
-    license: string;
-    meshCount: number;
-  } | null>(null);
-  const [modelOpacity, setModelOpacity] = useState<number>(1);
-  const loadedGroupRef = useRef<THREE.Object3D | null>(null);
-  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
-
   // INT Planes & Histology state
   const [intPlane, setIntPlane] = useState<'axial' | 'sagittal' | 'coronal'>('axial');
   const [histoMag, setHistoMag] = useState<4 | 10 | 40>(10);
@@ -241,116 +98,6 @@ export const InteractiveLabs: React.FC<Props> = ({ initialTab = 'mus' }) => {
     text: string;
   } | null>(null);
 
-  const regionStructures = MUS_STRUCTURES.filter((s) => s.region === musRegion);
-  const selectedStructure =
-    regionStructures.find((s) => s.id === selectedStructureId) ?? regionStructures[0];
-
-  // Update 3D mesh opacity cleanly when user adjusts transparency slider
-  useEffect(() => {
-    if (!loadedGroupRef.current) return;
-    loadedGroupRef.current.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh) {
-        const mesh = obj as THREE.Mesh;
-        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        mats.forEach((m) => {
-          m.transparent = modelOpacity < 0.99;
-          m.opacity = modelOpacity;
-          m.needsUpdate = true;
-        });
-      }
-    });
-  }, [modelOpacity]);
-
-  // Load user-provided authorized .glb (BodyParts3D CC BY-SA 2.1 JP / Z-Anatomy CC BY-SA 4.0)
-  const handleAuthorizedGlbUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !threeMountRef.current) return;
-    const buffer = await file.arrayBuffer();
-
-    const mount = threeMountRef.current;
-    mount.innerHTML = '';
-    const width = mount.clientWidth || 520;
-    const height = 360;
-
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#eef3f9');
-    const camera = new THREE.PerspectiveCamera(45, width / height, 0.01, 1000);
-    camera.position.set(0, 0.4, 2.2);
-    cameraRef.current = camera;
-
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setSize(width, height);
-    mount.appendChild(renderer.domElement);
-
-    const hemi = new THREE.HemisphereLight(0xffffff, 0x334155, 1.3);
-    scene.add(hemi);
-    const dir = new THREE.DirectionalLight(0xffffff, 1.1);
-    dir.position.set(3, 5, 4);
-    scene.add(dir);
-
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-
-    const loader = new GLTFLoader();
-    loader.parse(
-      buffer,
-      '',
-      (gltf) => {
-        const root = gltf.scene;
-        const box = new THREE.Box3().setFromObject(root);
-        const center = box.getCenter(new THREE.Vector3());
-        const size = box.getSize(new THREE.Vector3());
-        const maxDim = Math.max(size.x, size.y, size.z) || 1;
-        root.position.sub(center);
-        root.scale.setScalar(1.4 / maxDim);
-        scene.add(root);
-        loadedGroupRef.current = root;
-
-        let meshes = 0;
-        root.traverse((o) => {
-          if ((o as THREE.Mesh).isMesh) meshes += 1;
-        });
-
-        setLoaded3dMeta({
-          fileName: file.name,
-          author: 'BodyParts3D (DBCLS) / Z-Anatomy（使用者本機匯入之授權模型）',
-          license: 'CC BY-SA 2.1 JP / CC BY-SA 4.0',
-          meshCount: meshes,
-        });
-
-        const animate = () => {
-          requestAnimationFrame(animate);
-          controls.update();
-          renderer.render(scene, camera);
-        };
-        animate();
-      },
-      () => {
-        setSpotterResult('GLB 解析失敗，請確認檔案為有效之 Z-Anatomy / BodyParts3D .glb 格式。');
-      }
-    );
-  };
-
-  const handleRandom3dAngle = () => {
-    if (!cameraRef.current) return;
-    const theta = Math.random() * Math.PI * 2;
-    const phi = 0.4 + Math.random() * 1.1;
-    const r = 2.2;
-    cameraRef.current.position.set(
-      r * Math.sin(phi) * Math.cos(theta),
-      r * Math.cos(phi),
-      r * Math.sin(phi) * Math.sin(theta)
-    );
-    cameraRef.current.lookAt(0, 0, 0);
-  };
-
-  const startSpotterQuiz = () => {
-    setHideLabels(true);
-    const pick = regionStructures[Math.floor(Math.random() * regionStructures.length)];
-    setSpotterTargetId(pick.id);
-    setSpotterResult(`跑台題：請在圖譜中點擊「${pick.nameEn}（${pick.nameZh}）」的位置！`);
-  };
-
   const currentMhcSteps = MHC_STEPS.filter((s) => s.pathway === mhcPathway);
   const currentMhcStep = currentMhcSteps[mhcStepIdx] ?? currentMhcSteps[0];
 
@@ -363,7 +110,7 @@ export const InteractiveLabs: React.FC<Props> = ({ initialTab = 'mus' }) => {
             className={`btn btn-sm ${labTab === 'mus' ? 'btn-primary' : ''}`}
             onClick={() => setLabTab('mus')}
           >
-            <Box size={15} /> MUS｜肩關節與手部骨間肌
+            <Box size={15} /> MUS｜真實 3D 上肢解剖圖譜（BodyParts3D）
           </button>
           <button
             className={`btn btn-sm ${labTab === 'int' ? 'btn-primary' : ''}`}
@@ -378,232 +125,11 @@ export const InteractiveLabs: React.FC<Props> = ({ initialTab = 'mus' }) => {
             <ShieldCheck size={15} /> 微免｜MHC I / II 互動預測機轉
           </button>
         </div>
-        <span className="badge">後續擴充預留：INF · PUL · 病理 · 大體實驗</span>
+        <span className="badge">後續擴充預留：全身解剖 · INF · PUL · 病理</span>
       </div>
 
-      {/* ================= MUS LAB ================= */}
-      {labTab === 'mus' && (
-        <div className="stack-md">
-          <div className="notice-banner notice-warn small">
-            <strong>3D 模型誠實授權規則：</strong>
-            嚴禁以膠囊或方塊等任意幾何體冒充真實解剖構造。系統已內建 Three.js 授權 `.glb` 載入器（對應{' '}
-            <strong>BodyParts3D · CC BY-SA 2.1 JP</strong> 與 <strong>Z-Anatomy · CC BY-SA 4.0</strong>）；
-            在您匯入 `.glb` 前，提供下方 2D 標註解剖與神經損傷跑台練習，並明列 3D 模型待匯入驗證。
-          </div>
-
-          <div className="card row-between">
-            <div className="row" style={{ gap: 6 }}>
-              <button
-                className={`btn btn-sm ${musRegion === 'hand' ? 'btn-active' : ''}`}
-                onClick={() => {
-                  setMusRegion('hand');
-                  setSelectedStructureId('dorsal_interossei');
-                  setSpotterTargetId(null);
-                  setSpotterResult(null);
-                }}
-              >
-                手部骨間肌（DAB / PAD）
-              </button>
-              <button
-                className={`btn btn-sm ${musRegion === 'shoulder' ? 'btn-active' : ''}`}
-                onClick={() => {
-                  setMusRegion('shoulder');
-                  setSelectedStructureId('supraspinatus');
-                  setSpotterTargetId(null);
-                  setSpotterResult(null);
-                }}
-              >
-                肩關節旋轉肌袖（SITS）
-              </button>
-              <button className="btn btn-sm" onClick={() => setShowEnOnly((v) => !v)}>
-                {showEnOnly ? '目前：純英文術語' : '目前：中英對照'}
-              </button>
-              <button className="btn btn-sm" onClick={() => setHideLabels((v) => !v)}>
-                {hideLabels ? <Eye size={14} /> : <EyeOff size={14} />}
-                {hideLabels ? '顯示標籤' : '隱藏標籤自測'}
-              </button>
-              <button className="btn btn-sm btn-primary" onClick={startSpotterQuiz}>
-                隨機跑台抽考
-              </button>
-            </div>
-
-            <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
-              <Upload size={14} /> 匯入授權 3D 模型 (.glb)
-              <input
-                type="file"
-                accept=".glb,.gltf"
-                style={{ display: 'none' }}
-                onChange={handleAuthorizedGlbUpload}
-              />
-            </label>
-          </div>
-
-          {spotterResult && <div className="notice-banner">{spotterResult}</div>}
-
-          <div className="grid-2">
-            {/* Interactive 2D Labeled Plate + Authorized 3D GLB Stage */}
-            <section className="card stack-md">
-              <div className="row-between">
-                <strong className="small">
-                  {loaded3dMeta
-                    ? `3D 授權檢視器：${loaded3dMeta.fileName}（${loaded3dMeta.meshCount} 結構）`
-                    : `2D 標註解剖練習板（${musRegion === 'hand' ? '手部骨間肌' : '肩關節 SITS'}）· 3D 模型待匯入`}
-                </strong>
-                {loaded3dMeta && (
-                  <div className="row" style={{ gap: 6 }}>
-                    <Layers size={14} />
-                    <input
-                      type="range"
-                      min={0.15}
-                      max={1}
-                      step={0.05}
-                      value={modelOpacity}
-                      onChange={(e) => setModelOpacity(Number(e.target.value))}
-                      aria-label="模型透明度"
-                    />
-                    <button className="btn btn-sm" onClick={handleRandom3dAngle}>
-                      <Shuffle size={14} /> 隨機視角
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Three.js container (active once user loads real authorized .glb) */}
-              <div
-                ref={threeMountRef}
-                style={{
-                  display: loaded3dMeta ? 'block' : 'none',
-                  width: '100%',
-                  height: 360,
-                  borderRadius: 10,
-                  overflow: 'hidden',
-                }}
-              />
-              {loaded3dMeta && (
-                <div className="small muted">
-                  來源與授權：{loaded3dMeta.author} · {loaded3dMeta.license}
-                </div>
-              )}
-
-              {/* Honest 2D Interactive Pin Atlas (shown whenever 3D .glb is not loaded) */}
-              {!loaded3dMeta && (
-                <div
-                  style={{
-                    position: 'relative',
-                    width: '100%',
-                    height: 340,
-                    background: 'var(--bg-surface-subtle)',
-                    border: '1px solid var(--border-strong)',
-                    borderRadius: 12,
-                    overflow: 'hidden',
-                  }}
-                >
-                  {/* Clean medical reference axis & landmark diagram */}
-                  <svg viewBox="0 0 400 300" style={{ width: '100%', height: '100%' }}>
-                    {musRegion === 'hand' ? (
-                      <>
-                        <line x1="200" y1="24" x2="200" y2="275" stroke="#4a6fa5" strokeDasharray="5 5" />
-                        <text x="208" y="38" fill="#4a6fa5" fontSize="11" fontWeight="600">
-                          第 3 指中軸線（DAB 向外／PAD 向內）
-                        </text>
-                        <rect x="110" y="70" width="24" height="140" rx="10" fill="#dbe6f3" stroke="#1e3a5f" />
-                        <rect x="188" y="55" width="24" height="155" rx="10" fill="#dbe6f3" stroke="#1e3a5f" />
-                        <rect x="266" y="75" width="24" height="135" rx="10" fill="#dbe6f3" stroke="#1e3a5f" />
-                        <text x="115" y="226" fill="#4a5b73" fontSize="10">MC2</text>
-                        <text x="193" y="226" fill="#4a5b73" fontSize="10">MC3</text>
-                        <text x="271" y="226" fill="#4a5b73" fontSize="10">MC4</text>
-                      </>
-                    ) : (
-                      <>
-                        <path
-                          d="M70 80 L230 60 L200 220 Z"
-                          fill="#dbe6f3"
-                          stroke="#1e3a5f"
-                          strokeWidth="1.5"
-                        />
-                        <circle cx="275" cy="115" r="36" fill="#e6eef7" stroke="#1e3a5f" strokeWidth="1.5" />
-                        <rect x="255" y="145" width="40" height="125" rx="12" fill="#e6eef7" stroke="#1e3a5f" />
-                        <text x="95" y="145" fill="#4a5b73" fontSize="11">Scapula（肩胛骨）</text>
-                        <text x="242" y="118" fill="#4a5b73" fontSize="10">Humeral head</text>
-                      </>
-                    )}
-                  </svg>
-
-                  {/* Interactive Structure Pins */}
-                  {regionStructures.map((st) => {
-                    const isSel = selectedStructure?.id === st.id;
-                    return (
-                      <button
-                        key={st.id}
-                        className={`btn btn-sm ${isSel ? 'btn-primary' : ''}`}
-                        style={{
-                          position: 'absolute',
-                          left: `${st.xPct}%`,
-                          top: `${st.yPct}%`,
-                          transform: 'translate(-50%, -50%)',
-                          minHeight: 32,
-                          boxShadow: 'var(--shadow-sm)',
-                        }}
-                        onClick={() => {
-                          setSelectedStructureId(st.id);
-                          if (spotterTargetId) {
-                            if (st.id === spotterTargetId) {
-                              setSpotterResult(`跑台答對！正確辨識「${st.nameEn}（${st.nameZh}）」。`);
-                              setSpotterTargetId(null);
-                              setHideLabels(false);
-                            } else {
-                              setSpotterResult(
-                                `跑台答錯：您點到的是「${st.nameEn}」，請重新對照附著與軸線再試一次。`
-                              );
-                            }
-                          }
-                        }}
-                      >
-                        {hideLabels ? '？' : showEnOnly ? st.nameEn : st.nameZh}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-
-            {/* Structure Origin / Insertion / Action / Innervation & Nerve Injury Panel */}
-            {selectedStructure && (
-              <section className="card stack-md">
-                <div className="row-between">
-                  <div>
-                    <h3 className="section-title" style={{ margin: 0 }}>
-                      {selectedStructure.nameZh}
-                    </h3>
-                    <span className="small muted">
-                      {selectedStructure.nameEn} · {selectedStructure.fmaId}
-                    </span>
-                  </div>
-                  <span className="badge badge-navy">MUS 核心考點</span>
-                </div>
-
-                <div className="stack-sm small">
-                  <div className="card-subtle">
-                    <strong>起點（Origin）：</strong> {selectedStructure.origin}
-                  </div>
-                  <div className="card-subtle">
-                    <strong>止點（Insertion）：</strong> {selectedStructure.insertion}
-                  </div>
-                  <div className="card-subtle">
-                    <strong>主要動作（Action）：</strong> {selectedStructure.action}
-                  </div>
-                  <div className="card-subtle" style={{ borderLeft: '3px solid var(--med-nerve)' }}>
-                    <strong>神經支配（Innervation）：</strong> {selectedStructure.innervation}
-                  </div>
-                  <div className="card-subtle" style={{ borderLeft: '3px solid var(--med-artery)' }}>
-                    <strong>神經損傷臨床推理：</strong> {selectedStructure.clinicalInjury}
-                  </div>
-                </div>
-              </section>
-            )}
-          </div>
-        </div>
-      )}
+      {/* ================= REAL 3D MUS LAB ================= */}
+      {labTab === 'mus' && <RealAnatomy3DAtlas />}
 
       {/* ================= INT LAB ================= */}
       {labTab === 'int' && (

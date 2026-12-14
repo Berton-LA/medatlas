@@ -1,0 +1,86 @@
+{
+  "generated_at": "2026-12-14T15:57:16.320425+00:00",
+  "source_audited": "BodyParts3D 4.0 (partof_BP3D_4.0_obj_99 + isa_BP3D_4.0_obj_99)",
+  "missing_count": 6,
+  "policy": "嚴禁使用任意幾何體冒充缺失構造，亦不可未經座標對位核對即直接混合其他資料庫模型。",
+  "missing_structures": [
+    {
+      "group_id": "brachial_plexus",
+      "name_en": "Brachial plexus",
+      "name_zh": "臂神經叢",
+      "system": "Nervous System",
+      "region": "Upper Limb",
+      "reason": "在官方 BodyParts3D 4.0（partof + isa 全部對照表與 OBJ 檔）中查無此構造模型。",
+      "z_anatomy_evaluation": {
+        "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
+        "candidate_license": "CC BY-SA 4.0（具相同方式分享條款，與 BodyParts3D CC BY 4.0 不同）",
+        "integration_gate": "待後續獨立評估：須逐項核對 Z-Anatomy 座標系與解剖相對位置，不可直接混合造成空間錯位，亦禁止以幾何體冒充。"
+      }
+    },
+    {
+      "group_id": "axillary_nerve",
+      "name_en": "Axillary nerve",
+      "name_zh": "腋神經",
+      "system": "Nervous System",
+      "region": "Upper Limb",
+      "reason": "在官方 BodyParts3D 4.0（partof + isa 全部對照表與 OBJ 檔）中查無此構造模型。",
+      "z_anatomy_evaluation": {
+        "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
+        "candidate_license": "CC BY-SA 4.0（具相同方式分享條款，與 BodyParts3D CC BY 4.0 不同）",
+        "integration_gate": "待後續獨立評估：須逐項核對 Z-Anatomy 座標系與解剖相對位置，不可直接混合造成空間錯位，亦禁止以幾何體冒充。"
+      }
+    },
+    {
+      "group_id": "radial_nerve",
+      "name_en": "Radial nerve",
+      "name_zh": "橈神經",
+      "system": "Nervous System",
+      "region": "Upper Limb",
+      "reason": "在官方 BodyParts3D 4.0（partof + isa 全部對照表與 OBJ 檔）中查無此構造模型。",
+      "z_anatomy_evaluation": {
+        "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
+        "candidate_license": "CC BY-SA 4.0（具相同方式分享條款，與 BodyParts3D CC BY 4.0 不同）",
+        "integration_gate": "待後續獨立評估：須逐項核對 Z-Anatomy 座標系與解剖相對位置，不可直接混合造成空間錯位，亦禁止以幾何體冒充。"
+      }
+    },
+    {
+      "group_id": "median_nerve",
+      "name_en": "Median nerve",
+      "name_zh": "正中神經",
+      "system": "Nervous System",
+      "region": "Upper Limb",
+      "reason": "在官方 BodyParts3D 4.0（partof + isa 全部對照表與 OBJ 檔）中查無此構造模型。",
+      "z_anatomy_evaluation": {
+        "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
+        "candidate_license": "CC BY-SA 4.0（具相同方式分享條款，與 BodyParts3D CC BY 4.0 不同）",
+        "integration_gate": "待後續獨立評估：須逐項核對 Z-Anatomy 座標系與解剖相對位置，不可直接混合造成空間錯位，亦禁止以幾何體冒充。"
+      }
+    },
+    {
+      "group_id": "ulnar_nerve",
+      "name_en": "Ulnar nerve",
+      "name_zh": "尺神經",
+      "system": "Nervous System",
+      "region": "Upper Limb",
+      "reason": "在官方 BodyParts3D 4.0（partof + isa 全部對照表與 OBJ 檔）中查無此構造模型。",
+      "z_anatomy_evaluation": {
+        "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
+        "candidate_license": "CC BY-SA 4.0（具相同方式分享條款，與 BodyParts3D CC BY 4.0 不同）",
+        "integration_gate": "待後續獨立評估：須逐項核對 Z-Anatomy 座標系與解剖相對位置，不可直接混合造成空間錯位，亦禁止以幾何體冒充。"
+      }
+    },
+    {
+      "group_id": "musculocutaneous_nerve",
+      "name_en": "Musculocutaneous nerve",
+      "name_zh": "肌皮神經",
+      "system": "Nervous System",
+      "region": "Upper Limb",
+      "reason": "在官方 BodyParts3D 4.0（partof + isa 全部對照表與 OBJ 檔）中查無此構造模型。",
+      "z_anatomy_evaluation": {
+        "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
+        "candidate_license": "CC BY-SA 4.0（具相同方式分享條款，與 BodyParts3D CC BY 4.0 不同）",
+        "integration_gate": "待後續獨立評估：須逐項核對 Z-Anatomy 座標系與解剖相對位置，不可直接混合造成空間錯位，亦禁止以幾何體冒充。"
+      }
+    }
+  ]
+}

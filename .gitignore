@@ -15,6 +15,7 @@ private_data/
 local_inbox/
 synced_materials/
 audio_uploads/
+packages/anatomy-pipeline/data/
 *.sqlite
 *.sqlite3
 *.db

@@ -1,0 +1,2458 @@
+{
+  "schema_version": "1.0.0",
+  "generated_at": "2026-12-14T15:57:16.320425+00:00",
+  "active_stage": "Stage 1: Upper Limb (Official BodyParts3D 4.0 CC BY 4.0)",
+  "license_and_source": {
+    "source_name": "BodyParts3D 4.0 (DBCLS / NBDC LSDB Archive)",
+    "download_page": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
+    "license_url": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html",
+    "license_update_notice": "https://dbarchive.biosciencedbc.jp/update_histories/180",
+    "license": "CC Attribution 4.0 International (CC BY 4.0)",
+    "attribution": "BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International.",
+    "downloaded_at": "2026-12-14T15:56:58.359113+00:00",
+    "modifications": "Official BodyParts3D 4.0 OBJ files were converted to GLB using trimesh with a single unified rigid-body coordinate transform (mm Z-up -> meters Y-up, det=+1) preserving original relative anatomical positions; system-coded vertex/face colors were assigned for clinical legibility."
+  },
+  "coordinate_transform": {
+    "source_units": "millimeters",
+    "target_units": "meters",
+    "formula": "ThreeJS(x, y, z) = (BP3D.x * 0.001, BP3D.z * 0.001, -BP3D.y * 0.001)",
+    "per_mesh_centering_applied": false,
+    "per_mesh_scaling_applied": false,
+    "preserves_relative_anatomical_position": true,
+    "axes_meaning": {
+      "+X": "Patient Left",
+      "-X": "Patient Right",
+      "+Y": "Superior (Head)",
+      "-Y": "Inferior (Feet)",
+      "+Z": "Anterior (Front)",
+      "-Z": "Posterior (Back)"
+    }
+  },
+  "camera_framing": {
+    "upper_limb": {
+      "global_bounds_min_m": [
+        -0.32391,
+        0.65307,
+        -0.00508
+      ],
+      "global_bounds_max_m": [
+        0.32394,
+        1.35544,
+        0.19543
+      ],
+      "global_center_m": [
+        2e-05,
+        1.00426,
+        0.09517
+      ]
+    }
+  },
+  "taxonomy": {
+    "systems": {
+      "Skeletal System": 498,
+      "Muscular System": 266,
+      "Nervous System": 132,
+      "Cardiovascular System": 1151,
+      "Respiratory System": 93,
+      "Digestive System": 109,
+      "Urinary System": 11,
+      "Reproductive System": 14,
+      "Endocrine System": 15,
+      "Lymphatic System": 1
+    },
+    "regions": {
+      "Head and Neck": 322,
+      "Thorax": 298,
+      "Abdomen": 133,
+      "Pelvis": 46,
+      "Upper Limb": 340,
+      "Lower Limb": 209,
+      "Back": 115
+    }
+  },
+  "stats": {
+    "downloaded_obj_count": 2234,
+    "matched_obj_count": 2234,
+    "unidentified_obj_count": 0,
+    "converted_glb_count": 38,
+    "total_glb_size_bytes": 3847692,
+    "upper_limb_matched_groups": 19,
+    "upper_limb_missing_groups": 6
+  },
+  "structures": [
+    {
+      "structure_id": "left_clavicle",
+      "group_id": "clavicle",
+      "name_en": "Left Clavicle",
+      "name_zh": "左側鎖骨",
+      "laterality": "left",
+      "system": "Skeletal System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA13323"
+      ],
+      "official_fma_names": [
+        "left clavicle"
+      ],
+      "source_obj_files": [
+        "FJ3237.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_clavicle.glb",
+      "glb_bytes": 24712,
+      "vertex_count": 602,
+      "face_count": 1176,
+      "bounds_min_m": [
+        0.00838,
+        1.30853,
+        0.05439
+      ],
+      "bounds_max_m": [
+        0.14394,
+        1.35518,
+        0.14708
+      ],
+      "centroid_m": [
+        0.07716,
+        1.33687,
+        0.10275
+      ],
+      "education": {
+        "category": "bone",
+        "landmarks": [
+          "Sternal end",
+          "Acromial end",
+          "Conoid tubercle",
+          "Trapezoid line",
+          "Subclavian groove"
+        ],
+        "articulations": [
+          "Sternoclavicular joint (medial)",
+          "Acromioclavicular joint (lateral)"
+        ],
+        "muscle_attachments": [
+          "Deltoid",
+          "Trapezius",
+          "Pectoralis major",
+          "Sternocleidomastoid",
+          "Subclavius"
+        ],
+        "clinical_correlation": "人體最常骨折之長骨（多見於中 1/3 與外 1/3 交界）；近端骨片常受胸鎖乳突肌向上拉扯，骨折移位可能危及鎖骨下血管與臂神經叢。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_clavicle",
+      "group_id": "clavicle",
+      "name_en": "Right Clavicle",
+      "name_zh": "右側鎖骨",
+      "laterality": "right",
+      "system": "Skeletal System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA13322"
+      ],
+      "official_fma_names": [
+        "right clavicle"
+      ],
+      "source_obj_files": [
+        "FJ3362.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_clavicle.glb",
+      "glb_bytes": 24052,
+      "vertex_count": 583,
+      "face_count": 1146,
+      "bounds_min_m": [
+        -0.14528,
+        1.30862,
+        0.05441
+      ],
+      "bounds_max_m": [
+        -0.00966,
+        1.35544,
+        0.14695
+      ],
+      "centroid_m": [
+        -0.07852,
+        1.33688,
+        0.10273
+      ],
+      "education": {
+        "category": "bone",
+        "landmarks": [
+          "Sternal end",
+          "Acromial end",
+          "Conoid tubercle",
+          "Trapezoid line",
+          "Subclavian groove"
+        ],
+        "articulations": [
+          "Sternoclavicular joint (medial)",
+          "Acromioclavicular joint (lateral)"
+        ],
+        "muscle_attachments": [
+          "Deltoid",
+          "Trapezius",
+          "Pectoralis major",
+          "Sternocleidomastoid",
+          "Subclavius"
+        ],
+        "clinical_correlation": "人體最常骨折之長骨（多見於中 1/3 與外 1/3 交界）；近端骨片常受胸鎖乳突肌向上拉扯，骨折移位可能危及鎖骨下血管與臂神經叢。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_scapula",
+      "group_id": "scapula",
+      "name_en": "Left Scapula",
+      "name_zh": "左側肩胛骨",
+      "laterality": "left",
+      "system": "Skeletal System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA13396"
+      ],
+      "official_fma_names": [
+        "left scapula"
+      ],
+      "source_obj_files": [
+        "FJ3279.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_scapula.glb",
+      "glb_bytes": 563340,
+      "vertex_count": 14068,
+      "face_count": 28106,
+      "bounds_min_m": [
+        0.05706,
+        1.18395,
+        -0.00508
+      ],
+      "bounds_max_m": [
+        0.16646,
+        1.34986,
+        0.10284
+      ],
+      "centroid_m": [
+        0.1078,
+        1.2874,
+        0.03286
+      ],
+      "education": {
+        "category": "bone",
+        "landmarks": [
+          "Spine of scapula",
+          "Acromion",
+          "Coracoid process",
+          "Glenoid cavity",
+          "Suprascapular notch",
+          "Supraspinous & Infraspinous fossae"
+        ],
+        "articulations": [
+          "Glenohumeral joint",
+          "Acromioclavicular joint",
+          "Scapulothoracic functional articulation"
+        ],
+        "muscle_attachments": [
+          "Rotator cuff (SITS)",
+          "Deltoid",
+          "Trapezius",
+          "Rhomboids",
+          "Serratus anterior",
+          "Biceps brachii (short & long heads)",
+          "Triceps brachii (long head)"
+        ],
+        "clinical_correlation": "長胸神經（Long thoracic nerve）受損導致前鋸肌麻痺，會造成翼狀肩胛（Winged scapula）；肩胛上神經通過肩胛上切跡（橫韌帶下方）易受壓迫。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_scapula",
+      "group_id": "scapula",
+      "name_en": "Right Scapula",
+      "name_zh": "右側肩胛骨",
+      "laterality": "right",
+      "system": "Skeletal System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA13395"
+      ],
+      "official_fma_names": [
+        "right scapula"
+      ],
+      "source_obj_files": [
+        "FJ3384.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_scapula.glb",
+      "glb_bytes": 524936,
+      "vertex_count": 13118,
+      "face_count": 26172,
+      "bounds_min_m": [
+        -0.16646,
+        1.18396,
+        -0.00508
+      ],
+      "bounds_max_m": [
+        -0.05705,
+        1.34986,
+        0.10286
+      ],
+      "centroid_m": [
+        -0.1078,
+        1.2874,
+        0.03286
+      ],
+      "education": {
+        "category": "bone",
+        "landmarks": [
+          "Spine of scapula",
+          "Acromion",
+          "Coracoid process",
+          "Glenoid cavity",
+          "Suprascapular notch",
+          "Supraspinous & Infraspinous fossae"
+        ],
+        "articulations": [
+          "Glenohumeral joint",
+          "Acromioclavicular joint",
+          "Scapulothoracic functional articulation"
+        ],
+        "muscle_attachments": [
+          "Rotator cuff (SITS)",
+          "Deltoid",
+          "Trapezius",
+          "Rhomboids",
+          "Serratus anterior",
+          "Biceps brachii (short & long heads)",
+          "Triceps brachii (long head)"
+        ],
+        "clinical_correlation": "長胸神經（Long thoracic nerve）受損導致前鋸肌麻痺，會造成翼狀肩胛（Winged scapula）；肩胛上神經通過肩胛上切跡（橫韌帶下方）易受壓迫。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_humerus",
+      "group_id": "humerus",
+      "name_en": "Left Humerus",
+      "name_zh": "左側肱骨",
+      "laterality": "left",
+      "system": "Skeletal System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA23131"
+      ],
+      "official_fma_names": [
+        "left humerus"
+      ],
+      "source_obj_files": [
+        "FJ3262.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_humerus.glb",
+      "glb_bytes": 80264,
+      "vertex_count": 2073,
+      "face_count": 3844,
+      "bounds_min_m": [
+        0.14007,
+        1.02921,
+        0.05106
+      ],
+      "bounds_max_m": [
+        0.24076,
+        1.33652,
+        0.10023
+      ],
+      "centroid_m": [
+        0.19141,
+        1.18675,
+        0.07018
+      ],
+      "education": {
+        "category": "bone",
+        "landmarks": [
+          "Anatomical neck",
+          "Surgical neck",
+          "Greater & Lesser tubercles",
+          "Intertubercular sulcus",
+          "Deltoid tuberosity",
+          "Radial groove (Spiral groove)",
+          "Medial & Lateral epicondyles"
+        ],
+        "articulations": [
+          "Glenohumeral joint (proximal)",
+          "Humeroulnar & Humeroradial joints (distal)"
+        ],
+        "muscle_attachments": [
+          "Rotator cuff (Greater & Lesser tubercles)",
+          "Deltoid",
+          "Pectoralis major",
+          "Latissimus dorsi",
+          "Brachialis",
+          "Triceps medial/lateral heads"
+        ],
+        "clinical_correlation": "三個高頻骨折神經對應：外科頸骨折 → 腋神經（Axillary n.）；肱骨幹中段螺旋溝骨折 → 橈神經（Radial n. 垂腕）；內上髁骨折 → 尺神經（Ulnar n.）。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_humerus",
+      "group_id": "humerus",
+      "name_en": "Right Humerus",
+      "name_zh": "右側肱骨",
+      "laterality": "right",
+      "system": "Skeletal System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA23130"
+      ],
+      "official_fma_names": [
+        "right humerus"
+      ],
+      "source_obj_files": [
+        "FJ3368.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_humerus.glb",
+      "glb_bytes": 82108,
+      "vertex_count": 2233,
+      "face_count": 3784,
+      "bounds_min_m": [
+        -0.24084,
+        1.0292,
+        0.05104
+      ],
+      "bounds_max_m": [
+        -0.14009,
+        1.33654,
+        0.10022
+      ],
+      "centroid_m": [
+        -0.1914,
+        1.18678,
+        0.07017
+      ],
+      "education": {
+        "category": "bone",
+        "landmarks": [
+          "Anatomical neck",
+          "Surgical neck",
+          "Greater & Lesser tubercles",
+          "Intertubercular sulcus",
+          "Deltoid tuberosity",
+          "Radial groove (Spiral groove)",
+          "Medial & Lateral epicondyles"
+        ],
+        "articulations": [
+          "Glenohumeral joint (proximal)",
+          "Humeroulnar & Humeroradial joints (distal)"
+        ],
+        "muscle_attachments": [
+          "Rotator cuff (Greater & Lesser tubercles)",
+          "Deltoid",
+          "Pectoralis major",
+          "Latissimus dorsi",
+          "Brachialis",
+          "Triceps medial/lateral heads"
+        ],
+        "clinical_correlation": "三個高頻骨折神經對應：外科頸骨折 → 腋神經（Axillary n.）；肱骨幹中段螺旋溝骨折 → 橈神經（Radial n. 垂腕）；內上髁骨折 → 尺神經（Ulnar n.）。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_radius",
+      "group_id": "radius",
+      "name_en": "Left Radius",
+      "name_zh": "左側橈骨",
+      "laterality": "left",
+      "system": "Skeletal System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA23465"
+      ],
+      "official_fma_names": [
+        "left radius"
+      ],
+      "source_obj_files": [
+        "FJ3277.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_radius.glb",
+      "glb_bytes": 14432,
+      "vertex_count": 368,
+      "face_count": 632,
+      "bounds_min_m": [
+        0.21984,
+        0.80616,
+        0.06147
+      ],
+      "bounds_max_m": [
+        0.27914,
+        1.03501,
+        0.12725
+      ],
+      "centroid_m": [
+        0.24823,
+        0.91709,
+        0.09238
+      ],
+      "education": {
+        "category": "bone",
+        "landmarks": [
+          "Head of radius",
+          "Neck of radius",
+          "Radial tuberosity",
+          "Styloid process of radius",
+          "Ulnar notch",
+          "Lister's dorsal tubercle"
+        ],
+        "articulations": [
+          "Humeroradial joint",
+          "Proximal & Distal radioulnar joints",
+          "Radiocarpal (wrist) joint (with scaphoid & lunate)"
+        ],
+        "muscle_attachments": [
+          "Biceps brachii (radial tuberosity)",
+          "Supinator",
+          "Pronator teres",
+          "Brachioradialis",
+          "Pronator quadratus"
+        ],
+        "clinical_correlation": "遠端橈骨骨折（Colles fracture，餐叉畸形）為跌倒伸手撐地最常見骨折；幼童手臂猛拉易發生橈骨頭半脫位（Nursemaid's elbow）。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_radius",
+      "group_id": "radius",
+      "name_en": "Right Radius",
+      "name_zh": "右側橈骨",
+      "laterality": "right",
+      "system": "Skeletal System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA23464"
+      ],
+      "official_fma_names": [
+        "right radius"
+      ],
+      "source_obj_files": [
+        "FJ3349.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_radius.glb",
+      "glb_bytes": 15236,
+      "vertex_count": 388,
+      "face_count": 672,
+      "bounds_min_m": [
+        -0.27953,
+        0.80584,
+        0.0611
+      ],
+      "bounds_max_m": [
+        -0.21983,
+        1.03505,
+        0.12691
+      ],
+      "centroid_m": [
+        -0.24846,
+        0.91604,
+        0.09253
+      ],
+      "education": {
+        "category": "bone",
+        "landmarks": [
+          "Head of radius",
+          "Neck of radius",
+          "Radial tuberosity",
+          "Styloid process of radius",
+          "Ulnar notch",
+          "Lister's dorsal tubercle"
+        ],
+        "articulations": [
+          "Humeroradial joint",
+          "Proximal & Distal radioulnar joints",
+          "Radiocarpal (wrist) joint (with scaphoid & lunate)"
+        ],
+        "muscle_attachments": [
+          "Biceps brachii (radial tuberosity)",
+          "Supinator",
+          "Pronator teres",
+          "Brachioradialis",
+          "Pronator quadratus"
+        ],
+        "clinical_correlation": "遠端橈骨骨折（Colles fracture，餐叉畸形）為跌倒伸手撐地最常見骨折；幼童手臂猛拉易發生橈骨頭半脫位（Nursemaid's elbow）。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_ulna",
+      "group_id": "ulna",
+      "name_en": "Left Ulna",
+      "name_zh": "左側尺骨",
+      "laterality": "left",
+      "system": "Skeletal System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA23468"
+      ],
+      "official_fma_names": [
+        "left ulna"
+      ],
+      "source_obj_files": [
+        "FJ3286.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_ulna.glb",
+      "glb_bytes": 18780,
+      "vertex_count": 496,
+      "face_count": 824,
+      "bounds_min_m": [
+        0.19689,
+        0.80502,
+        0.04455
+      ],
+      "bounds_max_m": [
+        0.24712,
+        1.05247,
+        0.12328
+      ],
+      "centroid_m": [
+        0.22178,
+        0.94695,
+        0.07959
+      ],
+      "education": {
+        "category": "bone",
+        "landmarks": [
+          "Olecranon",
+          "Trochlear notch",
+          "Coronoid process",
+          "Ulnar tuberosity",
+          "Radial notch",
+          "Head & Styloid process of ulna"
+        ],
+        "articulations": [
+          "Humeroulnar joint",
+          "Proximal & Distal radioulnar joints (does NOT directly articulate with carpal bones)"
+        ],
+        "muscle_attachments": [
+          "Triceps brachii (olecranon)",
+          "Brachialis (ulnar tuberosity)",
+          "Flexor digitorum profundus",
+          "Flexor carpi ulnaris"
+        ],
+        "clinical_correlation": "尺骨近端骨折伴橈骨頭脫位稱為 Monteggia fracture；尺骨幹單獨骨折（Nightstick fracture）常見於防禦性外傷。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_ulna",
+      "group_id": "ulna",
+      "name_en": "Right Ulna",
+      "name_zh": "右側尺骨",
+      "laterality": "right",
+      "system": "Skeletal System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA23467"
+      ],
+      "official_fma_names": [
+        "right ulna"
+      ],
+      "source_obj_files": [
+        "FJ3391.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_ulna.glb",
+      "glb_bytes": 18972,
+      "vertex_count": 500,
+      "face_count": 834,
+      "bounds_min_m": [
+        -0.24718,
+        0.80517,
+        0.0448
+      ],
+      "bounds_max_m": [
+        -0.19688,
+        1.05245,
+        0.12349
+      ],
+      "centroid_m": [
+        -0.22181,
+        0.94706,
+        0.07955
+      ],
+      "education": {
+        "category": "bone",
+        "landmarks": [
+          "Olecranon",
+          "Trochlear notch",
+          "Coronoid process",
+          "Ulnar tuberosity",
+          "Radial notch",
+          "Head & Styloid process of ulna"
+        ],
+        "articulations": [
+          "Humeroulnar joint",
+          "Proximal & Distal radioulnar joints (does NOT directly articulate with carpal bones)"
+        ],
+        "muscle_attachments": [
+          "Triceps brachii (olecranon)",
+          "Brachialis (ulnar tuberosity)",
+          "Flexor digitorum profundus",
+          "Flexor carpi ulnaris"
+        ],
+        "clinical_correlation": "尺骨近端骨折伴橈骨頭脫位稱為 Monteggia fracture；尺骨幹單獨骨折（Nightstick fracture）常見於防禦性外傷。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_carpal_bones",
+      "group_id": "carpal_bones",
+      "name_en": "Left Carpal bones",
+      "name_zh": "左側腕骨（8 塊腕骨）",
+      "laterality": "left",
+      "system": "Skeletal System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA24436",
+        "FMA24438",
+        "FMA24440",
+        "FMA24442",
+        "FMA24444",
+        "FMA24445",
+        "FMA24447",
+        "FMA24449"
+      ],
+      "official_fma_names": [
+        "left scaphoid",
+        "left lunate",
+        "left triquetral",
+        "left pisiform",
+        "left trapezium",
+        "left trapezoid",
+        "left capitate",
+        "left hamate"
+      ],
+      "source_obj_files": [
+        "FJ3278.obj",
+        "FJ3268.obj",
+        "FJ3285.obj",
+        "FJ3276.obj",
+        "FJ3283.obj",
+        "FJ3284.obj",
+        "FJ3257.obj",
+        "FJ3261.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_carpal_bones.glb",
+      "glb_bytes": 60848,
+      "vertex_count": 1681,
+      "face_count": 2748,
+      "bounds_min_m": [
+        0.23182,
+        0.78126,
+        0.11057
+      ],
+      "bounds_max_m": [
+        0.28179,
+        0.81168,
+        0.13759
+      ],
+      "centroid_m": [
+        0.25422,
+        0.79603,
+        0.12145
+      ],
+      "education": {
+        "category": "bone",
+        "landmarks": [
+          "近排（由橈到尺）：Scaphoid, Lunate, Triquetrum, Pisiform",
+          "遠排（由橈到尺）：Trapezium, Trapezoid, Capitate, Hamate（含 Hook of hamate）"
+        ],
+        "articulations": [
+          "Radiocarpal joint",
+          "Intercarpal joints",
+          "Carpometacarpal joints"
+        ],
+        "muscle_attachments": [
+          "Flexor carpi ulnaris (pisiform)",
+          "Flexor retinaculum (scaphoid tubercle, trapezium, pisiform, hook of hamate)"
+        ],
+        "clinical_correlation": "舟狀骨（Scaphoid）最常骨折且近端血供為逆行性，易發生缺血性壞死（AVN）；月狀骨（Lunate）最易脫位壓迫正中神經；鉤狀骨鉤骨折易傷及 Guyon canal 尺神經。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_carpal_bones",
+      "group_id": "carpal_bones",
+      "name_en": "Right Carpal bones",
+      "name_zh": "右側腕骨（8 塊腕骨）",
+      "laterality": "right",
+      "system": "Skeletal System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA23725",
+        "FMA24435",
+        "FMA24437",
+        "FMA24439",
+        "FMA24441",
+        "FMA24443",
+        "FMA24446",
+        "FMA24448"
+      ],
+      "official_fma_names": [
+        "right trapezoid",
+        "right scaphoid",
+        "right lunate",
+        "right triquetral",
+        "right pisiform",
+        "right trapezium",
+        "right capitate",
+        "right hamate"
+      ],
+      "source_obj_files": [
+        "FJ3389.obj",
+        "FJ3383.obj",
+        "FJ3374.obj",
+        "FJ3390.obj",
+        "FJ3382.obj",
+        "FJ3388.obj",
+        "FJ3361.obj",
+        "FJ3367.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_carpal_bones.glb",
+      "glb_bytes": 62540,
+      "vertex_count": 1779,
+      "face_count": 2758,
+      "bounds_min_m": [
+        -0.28172,
+        0.78129,
+        0.11053
+      ],
+      "bounds_max_m": [
+        -0.23196,
+        0.81179,
+        0.13766
+      ],
+      "centroid_m": [
+        -0.25434,
+        0.79609,
+        0.12149
+      ],
+      "education": {
+        "category": "bone",
+        "landmarks": [
+          "近排（由橈到尺）：Scaphoid, Lunate, Triquetrum, Pisiform",
+          "遠排（由橈到尺）：Trapezium, Trapezoid, Capitate, Hamate（含 Hook of hamate）"
+        ],
+        "articulations": [
+          "Radiocarpal joint",
+          "Intercarpal joints",
+          "Carpometacarpal joints"
+        ],
+        "muscle_attachments": [
+          "Flexor carpi ulnaris (pisiform)",
+          "Flexor retinaculum (scaphoid tubercle, trapezium, pisiform, hook of hamate)"
+        ],
+        "clinical_correlation": "舟狀骨（Scaphoid）最常骨折且近端血供為逆行性，易發生缺血性壞死（AVN）；月狀骨（Lunate）最易脫位壓迫正中神經；鉤狀骨鉤骨折易傷及 Guyon canal 尺神經。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_metacarpals",
+      "group_id": "metacarpals",
+      "name_en": "Left Metacarpals",
+      "name_zh": "左側掌骨（第 1–5 掌骨）",
+      "laterality": "left",
+      "system": "Skeletal System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA24465",
+        "FMA24467",
+        "FMA24469",
+        "FMA24471",
+        "FMA24473"
+      ],
+      "official_fma_names": [
+        "left first metacarpal bone",
+        "left second metacarpal bone",
+        "left third metacarpal bone",
+        "left fourth metacarpal bone",
+        "left fifth metacarpal bone"
+      ],
+      "source_obj_files": [
+        "FJ3240.obj",
+        "FJ3243.obj",
+        "FJ3246.obj",
+        "FJ3249.obj",
+        "FJ3252.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_metacarpals.glb",
+      "glb_bytes": 65456,
+      "vertex_count": 1714,
+      "face_count": 3088,
+      "bounds_min_m": [
+        0.22527,
+        0.71904,
+        0.11241
+      ],
+      "bounds_max_m": [
+        0.30962,
+        0.79741,
+        0.15378
+      ],
+      "centroid_m": [
+        0.26433,
+        0.7586,
+        0.12998
+      ],
+      "education": {
+        "category": "bone",
+        "landmarks": [
+          "Base (proximal)",
+          "Shaft (body)",
+          "Head (distal knuckles)"
+        ],
+        "articulations": [
+          "Carpometacarpal (CMC) joints (1st CMC is saddle joint)",
+          "Metacarpophalangeal (MCP) joints"
+        ],
+        "muscle_attachments": [
+          "Dorsal & Palmar interossei",
+          "Opponens pollicis (1st)",
+          "Abductor pollicis longus (1st base)",
+          "Extensor carpi radialis longus/brevis (2nd/3rd base)"
+        ],
+        "clinical_correlation": "第 5 掌骨頸骨折稱為 Boxer's fracture；第 1 掌骨基部關節內骨折脫位稱為 Bennett's fracture。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_metacarpals",
+      "group_id": "metacarpals",
+      "name_en": "Right Metacarpals",
+      "name_zh": "右側掌骨（第 1–5 掌骨）",
+      "laterality": "right",
+      "system": "Skeletal System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA24464",
+        "FMA24466",
+        "FMA24468",
+        "FMA24470",
+        "FMA24472"
+      ],
+      "official_fma_names": [
+        "right first metacarpal bone",
+        "right second metacarpal bone",
+        "right third metacarpal bone",
+        "right fourth metacarpal bone",
+        "right fifth metacarpal bone"
+      ],
+      "source_obj_files": [
+        "FJ3350.obj",
+        "FJ3352.obj",
+        "FJ3354.obj",
+        "FJ3356.obj",
+        "FJ3358.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_metacarpals.glb",
+      "glb_bytes": 65644,
+      "vertex_count": 1748,
+      "face_count": 3058,
+      "bounds_min_m": [
+        -0.30958,
+        0.71887,
+        0.11233
+      ],
+      "bounds_max_m": [
+        -0.2252,
+        0.79724,
+        0.15386
+      ],
+      "centroid_m": [
+        -0.26435,
+        0.75856,
+        0.12998
+      ],
+      "education": {
+        "category": "bone",
+        "landmarks": [
+          "Base (proximal)",
+          "Shaft (body)",
+          "Head (distal knuckles)"
+        ],
+        "articulations": [
+          "Carpometacarpal (CMC) joints (1st CMC is saddle joint)",
+          "Metacarpophalangeal (MCP) joints"
+        ],
+        "muscle_attachments": [
+          "Dorsal & Palmar interossei",
+          "Opponens pollicis (1st)",
+          "Abductor pollicis longus (1st base)",
+          "Extensor carpi radialis longus/brevis (2nd/3rd base)"
+        ],
+        "clinical_correlation": "第 5 掌骨頸骨折稱為 Boxer's fracture；第 1 掌骨基部關節內骨折脫位稱為 Bennett's fracture。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_phalanges",
+      "group_id": "phalanges",
+      "name_en": "Left Phalanges (Hand)",
+      "name_zh": "左側指骨（近端／中段／遠端指骨）",
+      "laterality": "left",
+      "system": "Skeletal System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA23938",
+        "FMA23940",
+        "FMA23942",
+        "FMA23944",
+        "FMA23951",
+        "FMA23953",
+        "FMA23955",
+        "FMA23957",
+        "FMA23959",
+        "FMA65470",
+        "FMA66791",
+        "FMA71908",
+        "FMA71915",
+        "FMA71916"
+      ],
+      "official_fma_names": [
+        "middle phalanx of left index finger",
+        "middle phalanx of left middle finger",
+        "middle phalanx of left ring finger",
+        "middle phalanx of left little finger",
+        "distal phalanx of left thumb",
+        "distal phalanx of left index finger",
+        "distal phalanx of left middle finger",
+        "distal phalanx of left ring finger",
+        "distal phalanx of left little finger",
+        "proximal phalanx of left thumb",
+        "proximal phalanx of left little finger",
+        "proximal phalanx of left middle finger",
+        "proximal phalanx of left index finger",
+        "proximal phalanx of left ring finger"
+      ],
+      "source_obj_files": [
+        "FJ3296.obj",
+        "FJ3299.obj",
+        "FJ3291.obj",
+        "FJ3297.obj",
+        "FJ3188.obj",
+        "FJ3183.obj",
+        "FJ3186.obj",
+        "FJ3187.obj",
+        "FJ3184.obj",
+        "FJ3318.obj",
+        "FJ3314.obj",
+        "FJ3316.obj",
+        "FJ3313.obj",
+        "FJ3317.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_phalanges.glb",
+      "glb_bytes": 97528,
+      "vertex_count": 2742,
+      "face_count": 4390,
+      "bounds_min_m": [
+        0.21889,
+        0.65337,
+        0.13409
+      ],
+      "bounds_max_m": [
+        0.32394,
+        0.76717,
+        0.19509
+      ],
+      "centroid_m": [
+        0.27096,
+        0.70363,
+        0.15708
+      ],
+      "education": {
+        "category": "bone",
+        "landmarks": [
+          "Proximal phalanx",
+          "Middle phalanx (absent in thumb)",
+          "Distal phalanx (ungual tuberosity)"
+        ],
+        "articulations": [
+          "MCP joints",
+          "PIP joints",
+          "DIP joints (IP joint in thumb)"
+        ],
+        "muscle_attachments": [
+          "FDS (middle phalanx)",
+          "FDP (distal phalanx)",
+          "Interossei & Lumbricals (proximal phalanx & extensor expansion)"
+        ],
+        "clinical_correlation": "遠端指骨伸肌腱撕裂造成槌狀指（Mallet finger）；中段指骨中央束撕裂造成鈕扣指畸形（Boutonnière deformity）。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_phalanges",
+      "group_id": "phalanges",
+      "name_en": "Right Phalanges (Hand)",
+      "name_zh": "右側指骨（近端／中段／遠端指骨）",
+      "laterality": "right",
+      "system": "Skeletal System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA24450",
+        "FMA24451",
+        "FMA24452",
+        "FMA24453",
+        "FMA24454",
+        "FMA24455",
+        "FMA24456",
+        "FMA24457",
+        "FMA24458",
+        "FMA24459",
+        "FMA24460",
+        "FMA24461",
+        "FMA24462",
+        "FMA24463"
+      ],
+      "official_fma_names": [
+        "proximal phalanx of right thumb",
+        "proximal phalanx of right index finger",
+        "proximal phalanx of right middle finger",
+        "proximal phalanx of right ring finger",
+        "proximal phalanx of right little finger",
+        "middle phalanx of right index finger",
+        "middle phalanx of right middle finger",
+        "middle phalanx of right ring finger",
+        "middle phalanx of right little finger",
+        "distal phalanx of right thumb",
+        "distal phalanx of right index finger",
+        "distal phalanx of right middle finger",
+        "distal phalanx of right ring finger",
+        "distal phalanx of right little finger"
+      ],
+      "source_obj_files": [
+        "FJ3327.obj",
+        "FJ3322.obj",
+        "FJ3325.obj",
+        "FJ3326.obj",
+        "FJ3323.obj",
+        "FJ3303.obj",
+        "FJ3306.obj",
+        "FJ3292.obj",
+        "FJ3304.obj",
+        "FJ3198.obj",
+        "FJ3193.obj",
+        "FJ3196.obj",
+        "FJ3197.obj",
+        "FJ3194.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_phalanges.glb",
+      "glb_bytes": 90520,
+      "vertex_count": 2667,
+      "face_count": 3906,
+      "bounds_min_m": [
+        -0.32391,
+        0.65307,
+        0.13409
+      ],
+      "bounds_max_m": [
+        -0.2189,
+        0.7672,
+        0.19543
+      ],
+      "centroid_m": [
+        -0.27101,
+        0.70364,
+        0.1571
+      ],
+      "education": {
+        "category": "bone",
+        "landmarks": [
+          "Proximal phalanx",
+          "Middle phalanx (absent in thumb)",
+          "Distal phalanx (ungual tuberosity)"
+        ],
+        "articulations": [
+          "MCP joints",
+          "PIP joints",
+          "DIP joints (IP joint in thumb)"
+        ],
+        "muscle_attachments": [
+          "FDS (middle phalanx)",
+          "FDP (distal phalanx)",
+          "Interossei & Lumbricals (proximal phalanx & extensor expansion)"
+        ],
+        "clinical_correlation": "遠端指骨伸肌腱撕裂造成槌狀指（Mallet finger）；中段指骨中央束撕裂造成鈕扣指畸形（Boutonnière deformity）。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_deltoid",
+      "group_id": "deltoid",
+      "name_en": "Left Deltoid",
+      "name_zh": "左側三角肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA34681",
+        "FMA34683",
+        "FMA34685"
+      ],
+      "official_fma_names": [
+        "clavicular part of left deltoid",
+        "acromial part of left deltoid",
+        "spinal part of left deltoid"
+      ],
+      "source_obj_files": [
+        "FJ1468M.obj",
+        "FJ1467M.obj",
+        "FJ1513M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_deltoid.glb",
+      "glb_bytes": 149040,
+      "vertex_count": 5200,
+      "face_count": 5406,
+      "bounds_min_m": [
+        0.08283,
+        1.18775,
+        0.00273
+      ],
+      "bounds_max_m": [
+        0.22723,
+        1.35539,
+        0.12133
+      ],
+      "centroid_m": [
+        0.17907,
+        1.29132,
+        0.06343
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "鎖骨外側 1/3、肩峰（Acromion）、肩胛棘（Spine of scapula）",
+        "insertion": "肱骨三角肌粗隆（Deltoid tuberosity of humerus）",
+        "innervation": "Axillary nerve (C5, C6)",
+        "action": "肩外展 15°–90°（中束主力）；前束屈曲內轉；後束伸展外轉",
+        "blood_supply": "Posterior circumflex humeral artery & Deltoid branch of thoracoacromial artery",
+        "clinical_correlation": "肱骨外科頸骨折或肩關節前脫位傷及腋神經 → 三角肌萎縮（方形肩）、外展 15°–90° 無力與 regimental badge 區域皮膚感覺喪失。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_deltoid",
+      "group_id": "deltoid",
+      "name_en": "Right Deltoid",
+      "name_zh": "右側三角肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA34680",
+        "FMA34682",
+        "FMA34684"
+      ],
+      "official_fma_names": [
+        "clavicular part of right deltoid",
+        "acromial part of right deltoid",
+        "spinal part of right deltoid"
+      ],
+      "source_obj_files": [
+        "FJ1468.obj",
+        "FJ1467.obj",
+        "FJ1513.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_deltoid.glb",
+      "glb_bytes": 148612,
+      "vertex_count": 5173,
+      "face_count": 5406,
+      "bounds_min_m": [
+        -0.22723,
+        1.18775,
+        0.00273
+      ],
+      "bounds_max_m": [
+        -0.08283,
+        1.35539,
+        0.12133
+      ],
+      "centroid_m": [
+        -0.17907,
+        1.29132,
+        0.06342
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "鎖骨外側 1/3、肩峰（Acromion）、肩胛棘（Spine of scapula）",
+        "insertion": "肱骨三角肌粗隆（Deltoid tuberosity of humerus）",
+        "innervation": "Axillary nerve (C5, C6)",
+        "action": "肩外展 15°–90°（中束主力）；前束屈曲內轉；後束伸展外轉",
+        "blood_supply": "Posterior circumflex humeral artery & Deltoid branch of thoracoacromial artery",
+        "clinical_correlation": "肱骨外科頸骨折或肩關節前脫位傷及腋神經 → 三角肌萎縮（方形肩）、外展 15°–90° 無力與 regimental badge 區域皮膚感覺喪失。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_supraspinatus",
+      "group_id": "supraspinatus",
+      "name_en": "Left Supraspinatus",
+      "name_zh": "左側棘上肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA32545"
+      ],
+      "official_fma_names": [
+        "left supraspinatus"
+      ],
+      "source_obj_files": [
+        "FJ1506M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_supraspinatus.glb",
+      "glb_bytes": 24984,
+      "vertex_count": 842,
+      "face_count": 878,
+      "bounds_min_m": [
+        0.06388,
+        1.30734,
+        0.01296
+      ],
+      "bounds_max_m": [
+        0.18844,
+        1.34237,
+        0.0919
+      ],
+      "centroid_m": [
+        0.12578,
+        1.32794,
+        0.04984
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肩胛骨棘上窩（Supraspinous fossa of scapula）",
+        "insertion": "肱骨大結節上壓跡（Superior facet of greater tubercle）",
+        "innervation": "Suprascapular nerve (C5, C6)",
+        "action": "啟動肩關節外展最初 0°–15° 並穩定肱骨頭",
+        "blood_supply": "Suprascapular artery",
+        "clinical_correlation": "旋轉肌袖最常發生夾擠與撕裂之肌腱（肩峰下空間）；Empty can test (Jobe test) 陽性。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_supraspinatus",
+      "group_id": "supraspinatus",
+      "name_en": "Right Supraspinatus",
+      "name_zh": "右側棘上肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA32544"
+      ],
+      "official_fma_names": [
+        "right supraspinatus"
+      ],
+      "source_obj_files": [
+        "FJ1506.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_supraspinatus.glb",
+      "glb_bytes": 25000,
+      "vertex_count": 843,
+      "face_count": 878,
+      "bounds_min_m": [
+        -0.18844,
+        1.30734,
+        0.01296
+      ],
+      "bounds_max_m": [
+        -0.06388,
+        1.34236,
+        0.0919
+      ],
+      "centroid_m": [
+        -0.12579,
+        1.32794,
+        0.04984
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肩胛骨棘上窩（Supraspinous fossa of scapula）",
+        "insertion": "肱骨大結節上壓跡（Superior facet of greater tubercle）",
+        "innervation": "Suprascapular nerve (C5, C6)",
+        "action": "啟動肩關節外展最初 0°–15° 並穩定肱骨頭",
+        "blood_supply": "Suprascapular artery",
+        "clinical_correlation": "旋轉肌袖最常發生夾擠與撕裂之肌腱（肩峰下空間）；Empty can test (Jobe test) 陽性。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_infraspinatus",
+      "group_id": "infraspinatus",
+      "name_en": "Left Infraspinatus",
+      "name_zh": "左側棘下肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA32548"
+      ],
+      "official_fma_names": [
+        "left infraspinatus muscle"
+      ],
+      "source_obj_files": [
+        "FJ1500M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_infraspinatus.glb",
+      "glb_bytes": 23176,
+      "vertex_count": 738,
+      "face_count": 866,
+      "bounds_min_m": [
+        0.06026,
+        1.20653,
+        -0.00367
+      ],
+      "bounds_max_m": [
+        0.18905,
+        1.33098,
+        0.07709
+      ],
+      "centroid_m": [
+        0.11481,
+        1.28027,
+        0.02245
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肩胛骨棘下窩（Infraspinous fossa of scapula）",
+        "insertion": "肱骨大結節中壓跡（Middle facet of greater tubercle）",
+        "innervation": "Suprascapular nerve (C5, C6)",
+        "action": "肩關節外轉（Lateral rotation）與關節穩定",
+        "blood_supply": "Suprascapular artery & Circumflex scapular artery",
+        "clinical_correlation": "肩胛上神經於棘盂切跡（Spinoglenoid notch）受壓時，會造成單獨棘下肌無力萎縮（棘上肌保留）。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_infraspinatus",
+      "group_id": "infraspinatus",
+      "name_en": "Right Infraspinatus",
+      "name_zh": "右側棘下肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA32547"
+      ],
+      "official_fma_names": [
+        "right infraspinatus muscle"
+      ],
+      "source_obj_files": [
+        "FJ1500.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_infraspinatus.glb",
+      "glb_bytes": 23260,
+      "vertex_count": 743,
+      "face_count": 866,
+      "bounds_min_m": [
+        -0.18905,
+        1.20653,
+        -0.00367
+      ],
+      "bounds_max_m": [
+        -0.06026,
+        1.33097,
+        0.07709
+      ],
+      "centroid_m": [
+        -0.11479,
+        1.28026,
+        0.02244
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肩胛骨棘下窩（Infraspinous fossa of scapula）",
+        "insertion": "肱骨大結節中壓跡（Middle facet of greater tubercle）",
+        "innervation": "Suprascapular nerve (C5, C6)",
+        "action": "肩關節外轉（Lateral rotation）與關節穩定",
+        "blood_supply": "Suprascapular artery & Circumflex scapular artery",
+        "clinical_correlation": "肩胛上神經於棘盂切跡（Spinoglenoid notch）受壓時，會造成單獨棘下肌無力萎縮（棘上肌保留）。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_teres_minor",
+      "group_id": "teres_minor",
+      "name_en": "Left Teres minor",
+      "name_zh": "左側小圓肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA32554"
+      ],
+      "official_fma_names": [
+        "left teres minor"
+      ],
+      "source_obj_files": [
+        "FJ1508M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_teres_minor.glb",
+      "glb_bytes": 13296,
+      "vertex_count": 391,
+      "face_count": 506,
+      "bounds_min_m": [
+        0.10541,
+        1.22056,
+        0.01241
+      ],
+      "bounds_max_m": [
+        0.19056,
+        1.31692,
+        0.08031
+      ],
+      "centroid_m": [
+        0.14881,
+        1.27909,
+        0.03964
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肩胛骨外側緣上 2/3 背面",
+        "insertion": "肱骨大結節下壓跡（Inferior facet of greater tubercle）",
+        "innervation": "Axillary nerve (C5, C6)",
+        "action": "肩關節外轉與穩定肱骨頭（構成四邊空間 Quadrangular space 上界）",
+        "blood_supply": "Circumflex scapular artery & Posterior circumflex humeral artery",
+        "clinical_correlation": "四邊空間症候群（Quadrangular space syndrome）壓迫腋神經與旋肱後動脈，導致小圓肌與三角肌無力。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_teres_minor",
+      "group_id": "teres_minor",
+      "name_en": "Right Teres minor",
+      "name_zh": "右側小圓肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA32553"
+      ],
+      "official_fma_names": [
+        "right teres minor"
+      ],
+      "source_obj_files": [
+        "FJ1508.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_teres_minor.glb",
+      "glb_bytes": 13316,
+      "vertex_count": 392,
+      "face_count": 506,
+      "bounds_min_m": [
+        -0.19055,
+        1.22056,
+        0.01241
+      ],
+      "bounds_max_m": [
+        -0.10541,
+        1.31692,
+        0.08031
+      ],
+      "centroid_m": [
+        -0.14881,
+        1.27909,
+        0.03964
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肩胛骨外側緣上 2/3 背面",
+        "insertion": "肱骨大結節下壓跡（Inferior facet of greater tubercle）",
+        "innervation": "Axillary nerve (C5, C6)",
+        "action": "肩關節外轉與穩定肱骨頭（構成四邊空間 Quadrangular space 上界）",
+        "blood_supply": "Circumflex scapular artery & Posterior circumflex humeral artery",
+        "clinical_correlation": "四邊空間症候群（Quadrangular space syndrome）壓迫腋神經與旋肱後動脈，導致小圓肌與三角肌無力。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_subscapularis",
+      "group_id": "subscapularis",
+      "name_en": "Left Subscapularis",
+      "name_zh": "左側肩胛下肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA13415"
+      ],
+      "official_fma_names": [
+        "left subscapularis"
+      ],
+      "source_obj_files": [
+        "FJ1504M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_subscapularis.glb",
+      "glb_bytes": 70228,
+      "vertex_count": 2759,
+      "face_count": 2092,
+      "bounds_min_m": [
+        0.06318,
+        1.19516,
+        0.00276
+      ],
+      "bounds_max_m": [
+        0.16612,
+        1.3248,
+        0.09995
+      ],
+      "centroid_m": [
+        0.10316,
+        1.27822,
+        0.04136
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肩胛骨肩胛下窩（Subscapular fossa）",
+        "insertion": "肱骨小結節（Lesser tubercle — 唯一附著小結節之旋轉肌袖）",
+        "innervation": "Upper and lower subscapular nerves (C5, C6)",
+        "action": "肩關節內轉（Medial rotation）與內收，抵抗肱骨頭前脫位",
+        "blood_supply": "Subscapular artery",
+        "clinical_correlation": "Gerber lift-off test 或 Belly-press test 陽性提示肩胛下肌撕裂。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_subscapularis",
+      "group_id": "subscapularis",
+      "name_en": "Right Subscapularis",
+      "name_zh": "右側肩胛下肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA13414"
+      ],
+      "official_fma_names": [
+        "right subscapularis"
+      ],
+      "source_obj_files": [
+        "FJ1504.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_subscapularis.glb",
+      "glb_bytes": 70488,
+      "vertex_count": 2775,
+      "face_count": 2092,
+      "bounds_min_m": [
+        -0.16612,
+        1.19516,
+        0.00276
+      ],
+      "bounds_max_m": [
+        -0.06318,
+        1.3248,
+        0.09995
+      ],
+      "centroid_m": [
+        -0.10316,
+        1.27822,
+        0.04136
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肩胛骨肩胛下窩（Subscapular fossa）",
+        "insertion": "肱骨小結節（Lesser tubercle — 唯一附著小結節之旋轉肌袖）",
+        "innervation": "Upper and lower subscapular nerves (C5, C6)",
+        "action": "肩關節內轉（Medial rotation）與內收，抵抗肱骨頭前脫位",
+        "blood_supply": "Subscapular artery",
+        "clinical_correlation": "Gerber lift-off test 或 Belly-press test 陽性提示肩胛下肌撕裂。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_biceps_brachii",
+      "group_id": "biceps_brachii",
+      "name_en": "Left Biceps brachii",
+      "name_zh": "左側肱二頭肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA37685",
+        "FMA37687"
+      ],
+      "official_fma_names": [
+        "short head of left biceps brachii",
+        "long head of left biceps brachii"
+      ],
+      "source_obj_files": [
+        "FJ1512M.obj",
+        "FJ1478M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_biceps_brachii.glb",
+      "glb_bytes": 84876,
+      "vertex_count": 2782,
+      "face_count": 3282,
+      "bounds_min_m": [
+        0.13524,
+        0.99407,
+        0.06781
+      ],
+      "bounds_max_m": [
+        0.22986,
+        1.33942,
+        0.10929
+      ],
+      "centroid_m": [
+        0.19058,
+        1.17156,
+        0.09059
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "長頭：盂上結節（Supraglenoid tubercle）；短頭：喙突（Coracoid process）",
+        "insertion": "橈骨粗隆（Radial tuberosity）與肱二頭肌腱膜（Bicipital aponeurosis）",
+        "innervation": "Musculocutaneous nerve (C5, C6)",
+        "action": "前臂旋後（最強旋後肌）與肘關節屈曲",
+        "blood_supply": "Muscular branches of brachial artery",
+        "clinical_correlation": "長頭肌腱斷裂產生 Popeye deformity；檢查 C5/C6 反射之肱二頭肌深腱反射。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_biceps_brachii",
+      "group_id": "biceps_brachii",
+      "name_en": "Right Biceps brachii",
+      "name_zh": "右側肱二頭肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA37684",
+        "FMA37686"
+      ],
+      "official_fma_names": [
+        "short head of right biceps brachii",
+        "long head of right biceps brachii"
+      ],
+      "source_obj_files": [
+        "FJ1512.obj",
+        "FJ1478.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_biceps_brachii.glb",
+      "glb_bytes": 85040,
+      "vertex_count": 2792,
+      "face_count": 3282,
+      "bounds_min_m": [
+        -0.22986,
+        0.99407,
+        0.06781
+      ],
+      "bounds_max_m": [
+        -0.13524,
+        1.33942,
+        0.10929
+      ],
+      "centroid_m": [
+        -0.19058,
+        1.17156,
+        0.09059
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "長頭：盂上結節（Supraglenoid tubercle）；短頭：喙突（Coracoid process）",
+        "insertion": "橈骨粗隆（Radial tuberosity）與肱二頭肌腱膜（Bicipital aponeurosis）",
+        "innervation": "Musculocutaneous nerve (C5, C6)",
+        "action": "前臂旋後（最強旋後肌）與肘關節屈曲",
+        "blood_supply": "Muscular branches of brachial artery",
+        "clinical_correlation": "長頭肌腱斷裂產生 Popeye deformity；檢查 C5/C6 反射之肱二頭肌深腱反射。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_triceps_brachii",
+      "group_id": "triceps_brachii",
+      "name_en": "Left Triceps brachii",
+      "name_zh": "左側肱三頭肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA37696",
+        "FMA37698",
+        "FMA37700"
+      ],
+      "official_fma_names": [
+        "medial head of left triceps brachii",
+        "lateral head of left triceps brachii",
+        "long head of left triceps brachii"
+      ],
+      "source_obj_files": [
+        "FJ1480M.obj",
+        "FJ1477M.obj",
+        "FJ1479M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_triceps_brachii.glb",
+      "glb_bytes": 115728,
+      "vertex_count": 3402,
+      "face_count": 5026,
+      "bounds_min_m": [
+        0.13469,
+        1.02935,
+        0.01876
+      ],
+      "bounds_max_m": [
+        0.22801,
+        1.30075,
+        0.07188
+      ],
+      "centroid_m": [
+        0.19012,
+        1.15741,
+        0.0471
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "長頭：盂下結節；外側頭：肱骨螺旋溝上方；內側頭：肱骨螺旋溝下方",
+        "insertion": "尺骨鷹嘴突（Olecranon of ulna）",
+        "innervation": "Radial nerve (C6, C7, C8)",
+        "action": "肘關節主要伸展肌；長頭協助肩伸展與內收",
+        "blood_supply": "Profunda brachii artery (Deep brachial artery)",
+        "clinical_correlation": "腋下拐杖壓迫橈神經會使三頭肌無力；肱骨中段螺旋溝骨折多保留長頭分支，故肘伸展常部分保留（垂腕但可伸肘）。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_triceps_brachii",
+      "group_id": "triceps_brachii",
+      "name_en": "Right Triceps brachii",
+      "name_zh": "右側肱三頭肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA37695",
+        "FMA37697",
+        "FMA37699"
+      ],
+      "official_fma_names": [
+        "medial head of right triceps brachii",
+        "lateral head of right triceps brachii",
+        "long head of right triceps brachii"
+      ],
+      "source_obj_files": [
+        "FJ1480.obj",
+        "FJ1477.obj",
+        "FJ1479.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_triceps_brachii.glb",
+      "glb_bytes": 115748,
+      "vertex_count": 3403,
+      "face_count": 5026,
+      "bounds_min_m": [
+        -0.22801,
+        1.02935,
+        0.01876
+      ],
+      "bounds_max_m": [
+        -0.13469,
+        1.30075,
+        0.07188
+      ],
+      "centroid_m": [
+        -0.19012,
+        1.15741,
+        0.0471
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "長頭：盂下結節；外側頭：肱骨螺旋溝上方；內側頭：肱骨螺旋溝下方",
+        "insertion": "尺骨鷹嘴突（Olecranon of ulna）",
+        "innervation": "Radial nerve (C6, C7, C8)",
+        "action": "肘關節主要伸展肌；長頭協助肩伸展與內收",
+        "blood_supply": "Profunda brachii artery (Deep brachial artery)",
+        "clinical_correlation": "腋下拐杖壓迫橈神經會使三頭肌無力；肱骨中段螺旋溝骨折多保留長頭分支，故肘伸展常部分保留（垂腕但可伸肘）。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_axillary_artery",
+      "group_id": "axillary_artery",
+      "name_en": "Left Axillary artery",
+      "name_zh": "左側腋動脈",
+      "laterality": "left",
+      "system": "Cardiovascular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA22656"
+      ],
+      "official_fma_names": [
+        "left axillary artery"
+      ],
+      "source_obj_files": [
+        "FJ2216.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_axillary_artery.glb",
+      "glb_bytes": 37008,
+      "vertex_count": 902,
+      "face_count": 1800,
+      "bounds_min_m": [
+        0.07693,
+        1.25813,
+        0.08008
+      ],
+      "bounds_max_m": [
+        0.15146,
+        1.33984,
+        0.10642
+      ],
+      "centroid_m": [
+        0.12109,
+        1.30751,
+        0.09154
+      ],
+      "education": {
+        "category": "vessel",
+        "course": "由第 1 肋骨外緣延續自鎖骨下動脈，經胸小肌分為三段（1/2/3 分支數為 1-2-3 記憶法），至大圓肌下緣續為肱動脈",
+        "clinical_correlation": "第 3 段發出旋肱後動脈伴腋神經穿過四邊空間；肩胛動脈吻合網可在結紮後提供側枝循環。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_axillary_artery",
+      "group_id": "axillary_artery",
+      "name_en": "Right Axillary artery",
+      "name_zh": "右側腋動脈",
+      "laterality": "right",
+      "system": "Cardiovascular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA22655"
+      ],
+      "official_fma_names": [
+        "right axillary artery"
+      ],
+      "source_obj_files": [
+        "FJ2268.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_axillary_artery.glb",
+      "glb_bytes": 37532,
+      "vertex_count": 915,
+      "face_count": 1826,
+      "bounds_min_m": [
+        -0.15144,
+        1.25812,
+        0.08006
+      ],
+      "bounds_max_m": [
+        -0.07694,
+        1.33984,
+        0.10643
+      ],
+      "centroid_m": [
+        -0.12109,
+        1.30751,
+        0.09153
+      ],
+      "education": {
+        "category": "vessel",
+        "course": "由第 1 肋骨外緣延續自鎖骨下動脈，經胸小肌分為三段（1/2/3 分支數為 1-2-3 記憶法），至大圓肌下緣續為肱動脈",
+        "clinical_correlation": "第 3 段發出旋肱後動脈伴腋神經穿過四邊空間；肩胛動脈吻合網可在結紮後提供側枝循環。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_brachial_artery",
+      "group_id": "brachial_artery",
+      "name_en": "Left Brachial artery",
+      "name_zh": "左側肱動脈",
+      "laterality": "left",
+      "system": "Cardiovascular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA22692"
+      ],
+      "official_fma_names": [
+        "left brachial artery"
+      ],
+      "source_obj_files": [
+        "FJ2219.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_brachial_artery.glb",
+      "glb_bytes": 70412,
+      "vertex_count": 1737,
+      "face_count": 3470,
+      "bounds_min_m": [
+        0.14304,
+        1.0206,
+        0.07235
+      ],
+      "bounds_max_m": [
+        0.21745,
+        1.27435,
+        0.08897
+      ],
+      "centroid_m": [
+        0.17747,
+        1.15931,
+        0.08108
+      ],
+      "education": {
+        "category": "vessel",
+        "course": "大圓肌下緣延續腋動脈，沿肱二頭肌內側下行至肘窩（肱二頭肌腱內側）分為橈動脈與尺動脈",
+        "clinical_correlation": "量血壓聽診 Korotkoff 音之標準部位；肱骨髁上骨折可能壓迫肱動脈引發 Volkmann 缺血性攣縮。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_brachial_artery",
+      "group_id": "brachial_artery",
+      "name_en": "Right Brachial artery",
+      "name_zh": "右側肱動脈",
+      "laterality": "right",
+      "system": "Cardiovascular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA22691"
+      ],
+      "official_fma_names": [
+        "right brachial artery"
+      ],
+      "source_obj_files": [
+        "FJ2271.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_brachial_artery.glb",
+      "glb_bytes": 63256,
+      "vertex_count": 1558,
+      "face_count": 3112,
+      "bounds_min_m": [
+        -0.21747,
+        1.02059,
+        0.07235
+      ],
+      "bounds_max_m": [
+        -0.14304,
+        1.27435,
+        0.08897
+      ],
+      "centroid_m": [
+        -0.17747,
+        1.15933,
+        0.08108
+      ],
+      "education": {
+        "category": "vessel",
+        "course": "大圓肌下緣延續腋動脈，沿肱二頭肌內側下行至肘窩（肱二頭肌腱內側）分為橈動脈與尺動脈",
+        "clinical_correlation": "量血壓聽診 Korotkoff 音之標準部位；肱骨髁上骨折可能壓迫肱動脈引發 Volkmann 缺血性攣縮。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_radial_artery",
+      "group_id": "radial_artery",
+      "name_en": "Left Radial artery",
+      "name_zh": "左側橈動脈",
+      "laterality": "left",
+      "system": "Cardiovascular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA22734"
+      ],
+      "official_fma_names": [
+        "left radial artery"
+      ],
+      "source_obj_files": [
+        "FJ2231.obj",
+        "FJ2242.obj",
+        "FJ2243.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_radial_artery.glb",
+      "glb_bytes": 214988,
+      "vertex_count": 5358,
+      "face_count": 10690,
+      "bounds_min_m": [
+        0.21361,
+        0.78516,
+        0.05172
+      ],
+      "bounds_max_m": [
+        0.27951,
+        1.07528,
+        0.12713
+      ],
+      "centroid_m": [
+        0.25063,
+        0.94407,
+        0.09261
+      ],
+      "education": {
+        "category": "vessel",
+        "course": "沿肱橈肌深面下行至腕部橈側（FCR 外側），繞過解剖鼻煙壺（Anatomical snuffbox）形成深掌弓主力",
+        "clinical_correlation": "臨床最常用於觸診脈搏與動脈血氣體（ABG）採血；採血前須執行 Allen test 確認尺動脈側枝暢通。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_radial_artery",
+      "group_id": "radial_artery",
+      "name_en": "Right Radial artery",
+      "name_zh": "右側橈動脈",
+      "laterality": "right",
+      "system": "Cardiovascular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA22733"
+      ],
+      "official_fma_names": [
+        "right radial artery"
+      ],
+      "source_obj_files": [
+        "FJ2283.obj",
+        "FJ2294.obj",
+        "FJ2295.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_radial_artery.glb",
+      "glb_bytes": 208932,
+      "vertex_count": 5207,
+      "face_count": 10386,
+      "bounds_min_m": [
+        -0.27951,
+        0.78517,
+        0.05171
+      ],
+      "bounds_max_m": [
+        -0.21361,
+        1.07527,
+        0.12712
+      ],
+      "centroid_m": [
+        -0.25063,
+        0.94406,
+        0.09261
+      ],
+      "education": {
+        "category": "vessel",
+        "course": "沿肱橈肌深面下行至腕部橈側（FCR 外側），繞過解剖鼻煙壺（Anatomical snuffbox）形成深掌弓主力",
+        "clinical_correlation": "臨床最常用於觸診脈搏與動脈血氣體（ABG）採血；採血前須執行 Allen test 確認尺動脈側枝暢通。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_ulnar_artery",
+      "group_id": "ulnar_artery",
+      "name_en": "Left Ulnar artery",
+      "name_zh": "左側尺動脈",
+      "laterality": "left",
+      "system": "Cardiovascular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA22798"
+      ],
+      "official_fma_names": [
+        "left ulnar artery"
+      ],
+      "source_obj_files": [
+        "FJ2214.obj",
+        "FJ2223.obj",
+        "FJ2236.obj",
+        "FJ2241.obj",
+        "FJ2258.obj",
+        "FJ2259.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_ulnar_artery.glb",
+      "glb_bytes": 223652,
+      "vertex_count": 5604,
+      "face_count": 11084,
+      "bounds_min_m": [
+        0.18702,
+        0.78325,
+        0.05433
+      ],
+      "bounds_max_m": [
+        0.26072,
+        1.04146,
+        0.13107
+      ],
+      "centroid_m": [
+        0.22332,
+        0.92297,
+        0.0985
+      ],
+      "education": {
+        "category": "vessel",
+        "course": "發出總骨間動脈後沿 FCU 深面伴尺神經下行，經 Guyon canal 進入手掌形成淺掌弓（Superficial palmar arch）主力",
+        "clinical_correlation": "與橈動脈共同供應手部雙重血供；Allen test 用以驗證尺動脈是否足以單獨維持手掌灌流。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_ulnar_artery",
+      "group_id": "ulnar_artery",
+      "name_en": "Right Ulnar artery",
+      "name_zh": "右側尺動脈",
+      "laterality": "right",
+      "system": "Cardiovascular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA22797"
+      ],
+      "official_fma_names": [
+        "right ulnar artery"
+      ],
+      "source_obj_files": [
+        "FJ2266.obj",
+        "FJ2275.obj",
+        "FJ2288.obj",
+        "FJ2293.obj",
+        "FJ2310.obj",
+        "FJ2311.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_ulnar_artery.glb",
+      "glb_bytes": 219752,
+      "vertex_count": 5513,
+      "face_count": 10880,
+      "bounds_min_m": [
+        -0.26072,
+        0.78326,
+        0.05434
+      ],
+      "bounds_max_m": [
+        -0.18701,
+        1.04148,
+        0.13107
+      ],
+      "centroid_m": [
+        -0.22333,
+        0.92293,
+        0.09851
+      ],
+      "education": {
+        "category": "vessel",
+        "course": "發出總骨間動脈後沿 FCU 深面伴尺神經下行，經 Guyon canal 進入手掌形成淺掌弓（Superficial palmar arch）主力",
+        "clinical_correlation": "與橈動脈共同供應手部雙重血供；Allen test 用以驗證尺動脈是否足以單獨維持手掌灌流。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    }
+  ]
+}

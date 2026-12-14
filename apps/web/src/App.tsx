@@ -498,6 +498,7 @@ export default function App() {
             onRestoreJson={handleRestoreJson}
             onResetToFixtures={handleResetToFixtures}
             onUpdateSettings={handleUpdateSettings}
+            onRefreshFromDb={loadAllFromDb}
           />
         )}
       </main>

@@ -28,6 +28,8 @@ jobs:
           cache-dependency-path: apps/web/package-lock.json
       - name: Install & Test
         working-directory: apps/web
+        env:
+          VITE_GOOGLE_CLIENT_ID: 1089656728422-sv7qr5g73kt7n2472j4cd5irte8m289t.apps.googleusercontent.com
         run: |
           npm ci
           npm run test
