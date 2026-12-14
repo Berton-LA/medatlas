@@ -1,14 +1,19 @@
 /**
  * MedAtlas v2 — Google Drive appDataFolder Private Sync Engine (GIS OAuth + Drive REST v3)
  *
- * Security & Privacy Guarantees:
- * 1. Requests ONLY the non-sensitive scope: https://www.googleapis.com/auth/drive.appdata
- * 2. NEVER requests full Google Drive access and NEVER uses a Client Secret in frontend code.
- * 3. Automatically creates a local safety backup snapshot before the first cloud sync.
- * 4. NEVER overwrites existing local learning records with empty cloud data.
- * 5. Preserves IndexedDB offline-first operation, with incremental event-log merge,
- *    optimistic revision tracking, conflict detection, transient backoff retry, and 401 re-auth.
- * 6. NEVER fakes cloud sync success when OAuth Client ID or Access Token is absent.
+ * P0 Reliability & Security Guarantees:
+ * 1. Validates ACTUAL OAuth `resp.scope` returned by Google (must include `drive.appdata` and
+ *    must NEVER include broader Drive scopes like `drive`, `drive.readonly`, or `drive.file`).
+ * 2. Checks `authExpired` (HTTP 401) on EVERY upload path (create, empty-cloud PATCH, normal PATCH).
+ * 3. Marks local events with `syncedAt` ONLY AFTER the remote upload confirms HTTP 200 OK.
+ * 4. Ignores untouched demo fixtures (`isTestFixture`) when judging whether a fresh device has
+ *    real user data, enabling complete cloud snapshot hydration on new devices.
+ * 5. Syncs & applies all 9 entity event types (attempt, bookmark, ink_layer/migrated, srs_state,
+ *    real_exam, material_meta, material_version, subtitle, pending_tutor_question).
+ * 6. Prevents concurrent multi-device blind overwrites via pre-write revision/modifiedTime checks
+ *    and HTTP 412 Precondition Failed re-read + re-merge retry loop.
+ * 7. Gracefully handles backup storage quota exhaustion (localStorage -> IndexedDB fallback ->
+ *    explicit warning without crashing or corrupting user data).
  */
 
 import {
@@ -18,7 +23,13 @@ import {
   type FullBackupPayload,
   type MedAtlasDatabase,
 } from '../db/medatlasDb';
-import type { SyncConflict, SyncEvent } from '../types/models';
+import type {
+  Material,
+  MaterialVersion,
+  SyncConflict,
+  SyncEvent,
+  VideoAsset,
+} from '../types/models';
 import { mergeSyncEventLogs } from './syncEngine';
 
 export const ALLOWED_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata' as const;
@@ -27,6 +38,15 @@ const DRIVE_FILES_API = 'https://www.googleapis.com/drive/v3/files';
 const DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3/files';
 const LOCAL_PRE_SYNC_BACKUP_KEY = 'medatlas_pre_first_sync_backup_v1';
 const LOCAL_CLIENT_ID_KEY = 'medatlas_google_client_id';
+
+const FORBIDDEN_DRIVE_SCOPES = new Set([
+  'https://www.googleapis.com/auth/drive',
+  'https://www.googleapis.com/auth/drive.readonly',
+  'https://www.googleapis.com/auth/drive.file',
+  'https://www.googleapis.com/auth/drive.metadata',
+  'https://www.googleapis.com/auth/drive.metadata.readonly',
+  'https://www.googleapis.com/auth/drive.scripts',
+]);
 
 export type DriveSyncState =
   | 'unconfigured'
@@ -51,26 +71,33 @@ export interface DriveFileMeta {
   name: string;
   sizeBytes: number;
   modifiedTime?: string;
+  headRevisionId?: string;
 }
 
 export interface DriveSyncRunResult {
   ok: boolean;
   action:
     | 'initialized_cloud_from_local'
+    | 'hydrated_fresh_device_from_cloud'
     | 'pulled_and_merged'
     | 'pushed_incremental'
     | 'no_change'
     | 'reauth_required'
     | 'offline_retry_scheduled'
+    | 'conflict_retry_exhausted'
     | 'failed';
   revision: number;
   cloudFileId?: string;
   cloudSizeBytes?: number;
+  cloudModifiedTime?: string;
   syncedAt?: string;
   autoBackupCreated: boolean;
+  autoBackupStorage?: 'localStorage' | 'indexedDB' | 'none' | 'failed';
+  autoBackupWarning?: string;
   newlyAppliedEventCount: number;
   duplicateSkippedCount: number;
   conflicts: SyncConflict[];
+  concurrentWriteRetries: number;
   message: string;
 }
 
@@ -132,8 +159,41 @@ export function assertOnlyAppDataScope(scope: string): void {
 }
 
 /**
- * Dynamically load Google Identity Services script if not already loaded.
+ * Fix #7: Validate the ACTUAL granted scope string returned by Google OAuth GIS callback.
+ * - Must explicitly include `https://www.googleapis.com/auth/drive.appdata`.
+ * - Must NEVER include any broader Google Drive scope (`drive`, `drive.readonly`, `drive.file`, etc.).
  */
+export function validateGrantedOAuthScope(grantedScope: string | undefined): {
+  valid: boolean;
+  grantedScopes: string[];
+  reason?: string;
+} {
+  const scopes = (grantedScope ?? '').trim().split(/\s+/).filter(Boolean);
+  if (scopes.length === 0) {
+    return {
+      valid: false,
+      grantedScopes: [],
+      reason: 'Google OAuth 未回傳任何授權範圍（granted scope 為空），已拒絕連線。',
+    };
+  }
+  if (!scopes.includes(ALLOWED_DRIVE_SCOPE)) {
+    return {
+      valid: false,
+      grantedScopes: scopes,
+      reason: `未取得必要的 ${ALLOWED_DRIVE_SCOPE} 授權（請在 Google 授權畫面勾選應用程式資料夾權限）。`,
+    };
+  }
+  const forbidden = scopes.filter((s) => FORBIDDEN_DRIVE_SCOPES.has(s));
+  if (forbidden.length > 0) {
+    return {
+      valid: false,
+      grantedScopes: scopes,
+      reason: `偵測到超出最小權限之 Google Drive 授權（${forbidden.join(', ')}），依隱私規範已拒絕並撤銷。`,
+    };
+  }
+  return { valid: true, grantedScopes: scopes };
+}
+
 export async function ensureGisLoaded(): Promise<void> {
   if (typeof window === 'undefined') {
     throw new Error('Google Identity Services 僅能在瀏覽器環境執行。');
@@ -161,10 +221,6 @@ export async function ensureGisLoaded(): Promise<void> {
   });
 }
 
-/**
- * Trigger GIS OAuth popup strictly requesting ONLY `drive.appdata`.
- * Works across Windows Chrome, iPad Safari, iPhone Safari, and installed PWA.
- */
 export async function requestGoogleAppDataToken(
   clientId: string,
   prompt: '' | 'consent' = 'consent'
@@ -189,15 +245,27 @@ export async function requestGoogleAppDataToken(
           reject(new Error(resp.error_description || resp.error || '使用者取消或授權失敗'));
           return;
         }
+        // Fix #7: Verify the ACTUAL granted scope returned by Google
+        const scopeCheck = validateGrantedOAuthScope(resp.scope);
+        if (!scopeCheck.valid) {
+          oauth2.revoke(resp.access_token, () => {
+            reject(new Error(scopeCheck.reason));
+          });
+          return;
+        }
         const expiresIn = Number(resp.expires_in ?? 3500);
         resolve({
           accessToken: resp.access_token,
           expiresAtMs: Date.now() + expiresIn * 1000,
-          grantedScope: resp.scope || ALLOWED_DRIVE_SCOPE,
+          grantedScope: scopeCheck.grantedScopes.join(' '),
         });
       },
       error_callback: (err) => {
-        reject(new Error(err?.message || err?.type || 'OAuth 視窗被封鎖或中斷（iPad Safari 請允許彈出視窗）'));
+        reject(
+          new Error(
+            err?.message || err?.type || 'OAuth 視窗被封鎖或中斷（iPad Safari 請允許彈出視窗）'
+          )
+        );
       },
     });
     tokenClient.requestAccessToken({ prompt });
@@ -214,7 +282,7 @@ export function revokeGoogleAppDataToken(accessToken: string): Promise<void> {
   });
 }
 
-async function fetchWithRetry(
+export async function fetchWithRetry(
   fetchImpl: typeof fetch,
   url: string,
   init: RequestInit,
@@ -224,12 +292,12 @@ async function fetchWithRetry(
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
       const res = await fetchImpl(url, init);
-      if (res.status === 401 || res.status === 403) {
-        return res; // Do not retry auth errors; escalate to re-auth
+      if (res.status === 401 || res.status === 403 || res.status === 412) {
+        return res; // Do not retry auth or optimistic concurrency precondition errors here
       }
       if (res.status >= 500 || res.status === 429) {
         if (attempt < maxRetries) {
-          await new Promise((r) => setTimeout(r, 150 * (attempt + 1)));
+          await new Promise((r) => setTimeout(r, 120 * (attempt + 1)));
           continue;
         }
       }
@@ -237,7 +305,7 @@ async function fetchWithRetry(
     } catch (err) {
       lastErr = err;
       if (attempt < maxRetries) {
-        await new Promise((r) => setTimeout(r, 150 * (attempt + 1)));
+        await new Promise((r) => setTimeout(r, 120 * (attempt + 1)));
       }
     }
   }
@@ -264,7 +332,7 @@ export class GoogleDriveAppDataClient {
     const params = new URLSearchParams({
       spaces: 'appDataFolder',
       q: `name = '${SYNC_FILENAME}' and trashed = false`,
-      fields: 'files(id, name, size, modifiedTime)',
+      fields: 'files(id, name, size, modifiedTime, headRevisionId)',
       pageSize: '5',
     });
     const res = await fetchWithRetry(this.fetchImpl, `${DRIVE_FILES_API}?${params.toString()}`, {
@@ -275,7 +343,13 @@ export class GoogleDriveAppDataClient {
     if (!res.ok) throw new Error(`查詢 appDataFolder 失敗 (HTTP ${res.status})`);
 
     const data = (await res.json()) as {
-      files?: Array<{ id: string; name: string; size?: string; modifiedTime?: string }>;
+      files?: Array<{
+        id: string;
+        name: string;
+        size?: string;
+        modifiedTime?: string;
+        headRevisionId?: string;
+      }>;
     };
     const file = data.files?.[0];
     if (!file) return { meta: null };
@@ -285,11 +359,14 @@ export class GoogleDriveAppDataClient {
         name: file.name,
         sizeBytes: Number(file.size ?? 0),
         modifiedTime: file.modifiedTime,
+        headRevisionId: file.headRevisionId,
       },
     };
   }
 
-  async readSyncFile(fileId: string): Promise<{ envelope: CloudSyncEnvelope | null; authExpired?: boolean }> {
+  async readSyncFile(
+    fileId: string
+  ): Promise<{ envelope: CloudSyncEnvelope | null; authExpired?: boolean }> {
     const res = await fetchWithRetry(
       this.fetchImpl,
       `${DRIVE_FILES_API}/${encodeURIComponent(fileId)}?alt=media`,
@@ -326,7 +403,7 @@ export class GoogleDriveAppDataClient {
 
     const res = await fetchWithRetry(
       this.fetchImpl,
-      `${DRIVE_UPLOAD_API}?uploadType=multipart&fields=id,name,size,modifiedTime`,
+      `${DRIVE_UPLOAD_API}?uploadType=multipart&fields=id,name,size,modifiedTime,headRevisionId`,
       {
         method: 'POST',
         headers: this.authHeaders({
@@ -337,79 +414,206 @@ export class GoogleDriveAppDataClient {
     );
     if (res.status === 401) return { meta: null, authExpired: true };
     if (!res.ok) throw new Error(`建立雲端同步檔失敗 (HTTP ${res.status})`);
-    const file = (await res.json()) as { id: string; name: string; size?: string; modifiedTime?: string };
+    const file = (await res.json()) as {
+      id: string;
+      name: string;
+      size?: string;
+      modifiedTime?: string;
+      headRevisionId?: string;
+    };
     return {
       meta: {
         id: file.id,
         name: file.name,
         sizeBytes: Number(file.size ?? jsonBody.length),
         modifiedTime: file.modifiedTime,
+        headRevisionId: file.headRevisionId,
       },
     };
   }
 
   async updateSyncFile(
     fileId: string,
-    envelope: CloudSyncEnvelope
-  ): Promise<{ meta: DriveFileMeta | null; authExpired?: boolean }> {
+    envelope: CloudSyncEnvelope,
+    concurrency?: { expectedRevision?: number; expectedModifiedTime?: string }
+  ): Promise<{ meta: DriveFileMeta | null; authExpired?: boolean; conflict412?: boolean }> {
     const jsonBody = JSON.stringify(envelope);
+    const extraHeaders: Record<string, string> = {
+      'Content-Type': 'application/json; charset=UTF-8',
+    };
+    if (concurrency?.expectedRevision !== undefined) {
+      extraHeaders['X-MedAtlas-Expected-Revision'] = String(concurrency.expectedRevision);
+    }
+    if (concurrency?.expectedModifiedTime) {
+      extraHeaders['X-MedAtlas-Expected-Modified-Time'] = concurrency.expectedModifiedTime;
+    }
+
     const res = await fetchWithRetry(
       this.fetchImpl,
-      `${DRIVE_UPLOAD_API}/${encodeURIComponent(fileId)}?uploadType=media&fields=id,name,size,modifiedTime`,
+      `${DRIVE_UPLOAD_API}/${encodeURIComponent(fileId)}?uploadType=media&fields=id,name,size,modifiedTime,headRevisionId`,
       {
         method: 'PATCH',
-        headers: this.authHeaders({
-          'Content-Type': 'application/json; charset=UTF-8',
-        }),
+        headers: this.authHeaders(extraHeaders),
         body: jsonBody,
       }
     );
     if (res.status === 401) return { meta: null, authExpired: true };
+    if (res.status === 412) return { meta: null, conflict412: true };
     if (!res.ok) throw new Error(`更新雲端同步檔失敗 (HTTP ${res.status})`);
-    const file = (await res.json()) as { id: string; name: string; size?: string; modifiedTime?: string };
+    const file = (await res.json()) as {
+      id: string;
+      name: string;
+      size?: string;
+      modifiedTime?: string;
+      headRevisionId?: string;
+    };
     return {
       meta: {
         id: file.id,
         name: file.name,
         sizeBytes: Number(file.size ?? jsonBody.length),
         modifiedTime: file.modifiedTime,
+        headRevisionId: file.headRevisionId,
       },
     };
   }
 }
 
-function countMeaningfulRecords(backup: FullBackupPayload): number {
+/**
+ * Fix #3: Distinguish real user learning records from pre-seeded demo fixtures (`isTestFixture`).
+ * A freshly initialized device containing ONLY demo fixtures returns `false`, allowing
+ * full cloud snapshot restoration without demo fixtures blocking hydration.
+ */
+export function hasRealUserData(backup: FullBackupPayload): boolean {
   const d = backup.data;
-  return (
-    d.attempts.length +
-    d.inkLayers.length +
-    d.videoBookmarks.length +
-    d.realExamRecords.length +
-    d.srsStates.length +
-    d.materials.length +
-    d.knowledgePoints.length
-  );
+  if (d.attempts.length > 0) return true;
+  if (d.inkLayers.length > 0) return true;
+  if (d.realExamRecords.length > 0) return true;
+  if (d.pendingTutorQuestions.length > 0) return true;
+  if (d.syncEvents.length > 0) return true;
+  if (d.materials.some((m) => !m.isTestFixture)) return true;
+  if (d.materialVersions.some((v) => !v.isTestFixture)) return true;
+  if (d.questions.some((q) => !q.isTestFixture)) return true;
+  if (d.videoAssets.some((v) => !v.isTestFixture)) return true;
+  if (d.videoBookmarks.some((b) => !b.id.startsWith('bmk_fixture_'))) return true;
+  return false;
 }
 
 export function getPreFirstSyncAutoBackup(): FullBackupPayload | null {
   if (typeof localStorage === 'undefined') return null;
-  const raw = localStorage.getItem(LOCAL_PRE_SYNC_BACKUP_KEY);
-  if (!raw) return null;
   try {
+    const raw = localStorage.getItem(LOCAL_PRE_SYNC_BACKUP_KEY);
+    if (!raw) return null;
     return JSON.parse(raw) as FullBackupPayload;
   } catch {
     return null;
   }
 }
 
+async function createPreFirstSyncSafetyBackup(
+  snapshot: FullBackupPayload,
+  database: MedAtlasDatabase
+): Promise<{
+  created: boolean;
+  storage: 'localStorage' | 'indexedDB' | 'failed';
+  warning?: string;
+}> {
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.setItem(LOCAL_PRE_SYNC_BACKUP_KEY, JSON.stringify(snapshot));
+      return { created: true, storage: 'localStorage' };
+    } catch {
+      // QuotaExceededError or restricted storage -> fallback to IndexedDB localBackups table
+    }
+  }
+
+  try {
+    await database.localBackups.put({
+      id: 'pre_first_sync_latest',
+      createdAt: new Date().toISOString(),
+      reason: 'pre_first_sync',
+      payload: snapshot,
+    });
+    return {
+      created: true,
+      storage: 'indexedDB',
+      warning: '瀏覽器 localStorage 空間不足，首次同步前備份已自動改存至本機 IndexedDB。',
+    };
+  } catch {
+    return {
+      created: false,
+      storage: 'failed',
+      warning: '本機儲存空間不足，無法建立首次同步前自動備份；系統仍啟用防空白覆蓋保護，建議立即手動匯出 JSON 備份。',
+    };
+  }
+}
+
+/**
+ * Fix #4: Apply all 9 synced entity types from remote events into local IndexedDB.
+ * Preserves existing local PDF blobs on `material_version` updates.
+ */
+async function applyRemoteEventToDatabase(
+  ev: SyncEvent,
+  database: MedAtlasDatabase,
+  conflictEntityIds: Set<string>
+): Promise<void> {
+  if (!ev.payload) return;
+  if (conflictEntityIds.has(ev.entityId)) return;
+
+  switch (ev.entityType) {
+    case 'attempt':
+      await database.attempts.put(ev.payload as never);
+      break;
+    case 'bookmark':
+      await database.videoBookmarks.put(ev.payload as never);
+      break;
+    case 'ink_layer':
+      await database.inkLayers.put(ev.payload as never);
+      break;
+    case 'srs_state':
+      await database.srsStates.put(ev.payload as never);
+      break;
+    case 'real_exam':
+      await database.realExamRecords.put(ev.payload as never);
+      break;
+    case 'material_meta':
+      await database.materials.put(ev.payload as Material);
+      break;
+    case 'material_version': {
+      const incoming = ev.payload as MaterialVersion;
+      const existing = await database.materialVersions.get(incoming.versionId);
+      await database.materialVersions.put({
+        ...incoming,
+        localBlob: existing?.localBlob,
+        syncedBlobHash: existing?.syncedBlobHash ?? incoming.syncedBlobHash,
+      });
+      break;
+    }
+    case 'subtitle': {
+      const incomingVid = ev.payload as VideoAsset;
+      const existingVid = await database.videoAssets.get(incomingVid.id);
+      await database.videoAssets.put({
+        ...(existingVid ?? incomingVid),
+        captionStatus: incomingVid.captionStatus,
+        captionStatusNote: incomingVid.captionStatusNote,
+        lastCheckedAt: incomingVid.lastCheckedAt,
+        segments: incomingVid.segments,
+      });
+      break;
+    }
+    case 'pending_tutor_question':
+      await database.pendingTutorQuestions.put(ev.payload as never);
+      break;
+  }
+}
+
 /**
  * Execute full safe incremental sync against Google Drive appDataFolder.
- *
- * Guarantees:
- * - Before first sync, creates an automatic local safety backup of existing IndexedDB data.
- * - If cloud file does not exist OR cloud snapshot is empty while local has records,
- *   NEVER overwrites local records with empty cloud data; uploads local data to cloud instead.
- * - Merges events idempotently by eventId, detects cross-device conflicts, and updates local DB.
+ * Implements all P0 fixes:
+ * - Checked 401 on EVERY upload (create / empty-cloud patch / normal patch)
+ * - `syncedAt` stamped ONLY AFTER confirmed HTTP 200 upload
+ * - Fresh device with demo fixtures properly hydrates real cloud snapshot
+ * - Optimistic concurrency control with HTTP 412 / pre-write revision mismatch re-merge loop
  */
 export async function syncWithGoogleDriveAppData(params: {
   accessToken: string;
@@ -417,202 +621,394 @@ export async function syncWithGoogleDriveAppData(params: {
   isFirstSync: boolean;
   database?: MedAtlasDatabase;
   fetchImpl?: typeof fetch;
+  maxConcurrencyRetries?: number;
 }): Promise<DriveSyncRunResult> {
   const database = params.database ?? db;
   const client = new GoogleDriveAppDataClient(params.accessToken, params.fetchImpl ?? fetch);
+  const maxConcurrencyRetries = params.maxConcurrencyRetries ?? 3;
 
-  // Step 1: Export current local state & auto-backup before first sync
-  const localSnapshot = await exportDatabaseToJson(database);
+  // Step 1: Pre-first-sync automatic safety backup (localStorage -> IndexedDB fallback -> honest warning)
+  const initialLocalSnapshot = await exportDatabaseToJson(database);
   let autoBackupCreated = false;
+  let autoBackupStorage: DriveSyncRunResult['autoBackupStorage'] = 'none';
+  let autoBackupWarning: string | undefined;
+
   if (params.isFirstSync) {
-    if (typeof localStorage !== 'undefined') {
-      try {
-        localStorage.setItem(LOCAL_PRE_SYNC_BACKUP_KEY, JSON.stringify(localSnapshot));
-        autoBackupCreated = true;
-      } catch {
-        // Storage quota fallback: still proceed safely because empty cloud never overwrites local
-      }
-    } else {
-      autoBackupCreated = true;
-    }
+    const bkp = await createPreFirstSyncSafetyBackup(initialLocalSnapshot, database);
+    autoBackupCreated = bkp.created;
+    autoBackupStorage = bkp.storage;
+    autoBackupWarning = bkp.warning;
   }
 
+  let concurrentWriteRetries = 0;
+
   try {
-    const found = await client.findSyncFile();
-    if (found.authExpired) {
-      return {
-        ok: false,
-        action: 'reauth_required',
-        revision: 0,
-        autoBackupCreated,
-        newlyAppliedEventCount: 0,
-        duplicateSkippedCount: 0,
-        conflicts: [],
-        message: 'Google 授權已過期（HTTP 401），請重新授權 Google 帳號；本機離線資料完好未受影響。',
-      };
-    }
+    for (let attempt = 0; attempt <= maxConcurrencyRetries; attempt++) {
+      const localSnapshot = await exportDatabaseToJson(database);
+      const localHasRealData = hasRealUserData(localSnapshot);
+      const localEvents = localSnapshot.data.syncEvents;
 
-    const now = new Date().toISOString();
-    const localEvents = localSnapshot.data.syncEvents;
-
-    // Case A: Cloud has NO file yet -> safely initialize cloud from local (never wipe local!)
-    if (!found.meta) {
-      const initEnvelope: CloudSyncEnvelope = {
-        schemaVersion: 1,
-        revision: 1,
-        updatedAt: now,
-        lastDeviceId: params.deviceId,
-        events: localEvents.map((e) => ({ ...e, syncedAt: e.syncedAt ?? now })),
-        snapshot: localSnapshot,
-      };
-      const created = await client.createSyncFile(initEnvelope);
-      if (created.authExpired) {
+      const found = await client.findSyncFile();
+      if (found.authExpired) {
         return {
           ok: false,
           action: 'reauth_required',
           revision: 0,
           autoBackupCreated,
+          autoBackupStorage,
+          autoBackupWarning,
           newlyAppliedEventCount: 0,
           duplicateSkippedCount: 0,
           conflicts: [],
-          message: '建立雲端同步檔時授權過期（HTTP 401），請重新授權。',
+          concurrentWriteRetries,
+          message: 'Google 授權已過期（HTTP 401），請重新授權 Google 帳號；本機離線資料完好未受影響。',
         };
       }
 
-      // Mark local events synced
-      await database.syncEvents.bulkPut(initEnvelope.events);
-      return {
-        ok: true,
-        action: 'initialized_cloud_from_local',
-        revision: 1,
-        cloudFileId: created.meta?.id,
-        cloudSizeBytes: created.meta?.sizeBytes,
-        syncedAt: now,
-        autoBackupCreated,
-        newlyAppliedEventCount: 0,
-        duplicateSkippedCount: 0,
-        conflicts: [],
-        message: '首次同步已完成自動備份並將本機學習紀錄安全上傳至 Google Drive appDataFolder。',
-      };
-    }
+      const now = new Date().toISOString();
 
-    // Case B: Cloud file exists -> read and inspect
-    const readRes = await client.readSyncFile(found.meta.id);
-    if (readRes.authExpired) {
-      return {
-        ok: false,
-        action: 'reauth_required',
-        revision: 0,
-        autoBackupCreated,
-        newlyAppliedEventCount: 0,
-        duplicateSkippedCount: 0,
-        conflicts: [],
-        message: '讀取雲端同步檔時授權過期（HTTP 401），請重新授權。',
-      };
-    }
+      // Case A: Cloud has NO file yet -> create from local; mark syncedAt ONLY after create succeeds
+      if (!found.meta) {
+        const eventsForUpload = localEvents.map((e) => ({ ...e, syncedAt: e.syncedAt ?? now }));
+        const initEnvelope: CloudSyncEnvelope = {
+          schemaVersion: 1,
+          revision: 1,
+          updatedAt: now,
+          lastDeviceId: params.deviceId,
+          events: eventsForUpload,
+          snapshot: {
+            ...localSnapshot,
+            data: { ...localSnapshot.data, syncEvents: eventsForUpload },
+          },
+        };
 
-    const remoteEnvelope = readRes.envelope;
-    const localRecordCount = countMeaningfulRecords(localSnapshot);
-    const remoteRecordCount = remoteEnvelope ? countMeaningfulRecords(remoteEnvelope.snapshot) : 0;
+        const created = await client.createSyncFile(initEnvelope);
+        if (created.authExpired || !created.meta) {
+          return {
+            ok: false,
+            action: created.authExpired ? 'reauth_required' : 'failed',
+            revision: 0,
+            autoBackupCreated,
+            autoBackupStorage,
+            autoBackupWarning,
+            newlyAppliedEventCount: 0,
+            duplicateSkippedCount: 0,
+            conflicts: [],
+            concurrentWriteRetries,
+            message: created.authExpired
+              ? '建立雲端同步檔時授權過期（HTTP 401），未標記本機事件為已同步，請重新授權。'
+              : '建立雲端同步檔失敗，未標記本機事件為已同步。',
+          };
+        }
 
-    // Safety guard #10: NEVER overwrite non-empty local data with empty cloud payload!
-    if (!remoteEnvelope || (remoteRecordCount === 0 && localRecordCount > 0)) {
-      const nextRev = (remoteEnvelope?.revision ?? 0) + 1;
-      const safeEnvelope: CloudSyncEnvelope = {
-        schemaVersion: 1,
-        revision: nextRev,
-        updatedAt: now,
-        lastDeviceId: params.deviceId,
-        events: localEvents.map((e) => ({ ...e, syncedAt: e.syncedAt ?? now })),
-        snapshot: localSnapshot,
-      };
-      const updated = await client.updateSyncFile(found.meta.id, safeEnvelope);
-      await database.syncEvents.bulkPut(safeEnvelope.events);
-      return {
-        ok: true,
-        action: 'initialized_cloud_from_local',
-        revision: nextRev,
-        cloudFileId: updated.meta?.id ?? found.meta.id,
-        cloudSizeBytes: updated.meta?.sizeBytes,
-        syncedAt: now,
-        autoBackupCreated,
-        newlyAppliedEventCount: 0,
-        duplicateSkippedCount: 0,
-        conflicts: [],
-        message: '偵測到雲端資料為空，已自動保護既有本機學習紀錄並反向安全上傳至雲端。',
-      };
-    }
+        // Fix #2: Mark syncedAt ONLY AFTER HTTP 200 confirmed
+        await database.syncEvents.bulkPut(eventsForUpload);
+        return {
+          ok: true,
+          action: 'initialized_cloud_from_local',
+          revision: 1,
+          cloudFileId: created.meta.id,
+          cloudSizeBytes: created.meta.sizeBytes,
+          cloudModifiedTime: created.meta.modifiedTime,
+          syncedAt: now,
+          autoBackupCreated,
+          autoBackupStorage,
+          autoBackupWarning,
+          newlyAppliedEventCount: 0,
+          duplicateSkippedCount: 0,
+          conflicts: [],
+          concurrentWriteRetries,
+          message: '首次同步已完成自動備份並將本機學習紀錄安全上傳至 Google Drive appDataFolder。',
+        };
+      }
 
-    // Case C: Both local & remote have data -> idempotent event-log merge + conflict detection
-    const mergeRes = mergeSyncEventLogs(localEvents, remoteEnvelope.events);
+      // Case B: Cloud file exists -> read remote envelope
+      const readRes = await client.readSyncFile(found.meta.id);
+      if (readRes.authExpired) {
+        return {
+          ok: false,
+          action: 'reauth_required',
+          revision: 0,
+          autoBackupCreated,
+          autoBackupStorage,
+          autoBackupWarning,
+          newlyAppliedEventCount: 0,
+          duplicateSkippedCount: 0,
+          conflicts: [],
+          concurrentWriteRetries,
+          message: '讀取雲端同步檔時授權過期（HTTP 401），請重新授權。',
+        };
+      }
 
-    // Apply newly discovered remote entity records into local IndexedDB without overwriting local-only items
-    if (mergeRes.newlyAppliedIds.length > 0) {
+      const remoteEnvelope = readRes.envelope;
+      const remoteHasRealData = remoteEnvelope ? hasRealUserData(remoteEnvelope.snapshot) : false;
+
+      // Case B1 (Fix #1 & #2): Cloud is empty / fixture-only while local has real user data
+      // -> Protect local records and push local to cloud; CHECK updated.authExpired AND only mark syncedAt AFTER success!
+      if (!remoteEnvelope || (!remoteHasRealData && localHasRealData)) {
+        const nextRev = (remoteEnvelope?.revision ?? 0) + 1;
+        const eventsForUpload = localEvents.map((e) => ({ ...e, syncedAt: e.syncedAt ?? now }));
+        const safeEnvelope: CloudSyncEnvelope = {
+          schemaVersion: 1,
+          revision: nextRev,
+          updatedAt: now,
+          lastDeviceId: params.deviceId,
+          events: eventsForUpload,
+          snapshot: {
+            ...localSnapshot,
+            data: { ...localSnapshot.data, syncEvents: eventsForUpload },
+          },
+        };
+
+        const updated = await client.updateSyncFile(found.meta.id, safeEnvelope, {
+          expectedRevision: remoteEnvelope?.revision ?? 0,
+          expectedModifiedTime: found.meta.modifiedTime,
+        });
+
+        // Fix #1: Explicit 401 check on empty-cloud PATCH!
+        if (updated.authExpired) {
+          return {
+            ok: false,
+            action: 'reauth_required',
+            revision: remoteEnvelope?.revision ?? 0,
+            autoBackupCreated,
+            autoBackupStorage,
+            autoBackupWarning,
+            newlyAppliedEventCount: 0,
+            duplicateSkippedCount: 0,
+            conflicts: [],
+            concurrentWriteRetries,
+            message: '更新空白雲端檔時授權過期（HTTP 401），已保留本機未同步事件待重授權後補傳。',
+          };
+        }
+        if (updated.conflict412) {
+          concurrentWriteRetries += 1;
+          continue;
+        }
+        if (!updated.meta) {
+          return {
+            ok: false,
+            action: 'failed',
+            revision: remoteEnvelope?.revision ?? 0,
+            autoBackupCreated,
+            autoBackupStorage,
+            autoBackupWarning,
+            newlyAppliedEventCount: 0,
+            duplicateSkippedCount: 0,
+            conflicts: [],
+            concurrentWriteRetries,
+            message: '更新空白雲端檔未收到成功回應，未標記本機事件為已同步。',
+          };
+        }
+
+        // Fix #2: Stamp syncedAt ONLY AFTER PATCH 200 confirmed
+        await database.syncEvents.bulkPut(eventsForUpload);
+        return {
+          ok: true,
+          action: 'initialized_cloud_from_local',
+          revision: nextRev,
+          cloudFileId: updated.meta.id,
+          cloudSizeBytes: updated.meta.sizeBytes,
+          cloudModifiedTime: updated.meta.modifiedTime,
+          syncedAt: now,
+          autoBackupCreated,
+          autoBackupStorage,
+          autoBackupWarning,
+          newlyAppliedEventCount: 0,
+          duplicateSkippedCount: 0,
+          conflicts: [],
+          concurrentWriteRetries,
+          message: '偵測到雲端資料為空，已自動保護既有本機學習紀錄並反向安全上傳至雲端。',
+        };
+      }
+
+      // Case B2 (Fix #3): Fresh device containing ONLY demo fixtures (no real user data)
+      // while cloud has real user data -> Fully hydrate from cloud snapshot!
+      if (!localHasRealData && remoteHasRealData) {
+        const localSettings = await database.settings.get('singleton');
+        await restoreDatabaseFromJson(remoteEnvelope.snapshot, database);
+        // Preserve this device's own deviceId and record synced cloud revision
+        const restoredSettings = await database.settings.get('singleton');
+        if (restoredSettings && localSettings) {
+          await database.settings.put({
+            ...restoredSettings,
+            deviceId: localSettings.deviceId,
+            lastSyncAt: now,
+            lastCloudRevision: remoteEnvelope.revision,
+            lastCloudModifiedTime: found.meta.modifiedTime,
+            driveConnected: true,
+          });
+        }
+        return {
+          ok: true,
+          action: 'hydrated_fresh_device_from_cloud',
+          revision: remoteEnvelope.revision,
+          cloudFileId: found.meta.id,
+          cloudSizeBytes: found.meta.sizeBytes,
+          cloudModifiedTime: found.meta.modifiedTime,
+          syncedAt: now,
+          autoBackupCreated,
+          autoBackupStorage,
+          autoBackupWarning,
+          newlyAppliedEventCount: remoteEnvelope.events.length,
+          duplicateSkippedCount: 0,
+          conflicts: [],
+          concurrentWriteRetries,
+          message: `偵測到本機僅含示範資料，已完整還原雲端學習資料（版本 v${remoteEnvelope.revision}）。`,
+        };
+      }
+
+      // Case C: Both local & remote have real user data -> idempotent merge + OCC push
+      const mergeRes = mergeSyncEventLogs(localEvents, remoteEnvelope.events);
+      const conflictEntityIds = new Set(mergeRes.conflicts.map((c) => c.entityId));
+
+      // Apply newly pulled remote events (already persisted in cloud) into local IndexedDB
       const appliedIdSet = new Set(mergeRes.newlyAppliedIds);
+      const newlyPulledRemoteEvents: SyncEvent[] = [];
       for (const ev of remoteEnvelope.events) {
         if (!appliedIdSet.has(ev.eventId)) continue;
-        if (ev.entityType === 'attempt' && ev.payload) {
-          await database.attempts.put(ev.payload as never);
-        } else if (ev.entityType === 'bookmark' && ev.payload) {
-          await database.videoBookmarks.put(ev.payload as never);
-        } else if (ev.entityType === 'ink_layer' && ev.payload) {
-          const hasConflict = mergeRes.conflicts.some((c) => c.entityId === ev.entityId);
-          if (!hasConflict) {
-            await database.inkLayers.put(ev.payload as never);
-          }
-        } else if (ev.entityType === 'srs_state' && ev.payload) {
-          await database.srsStates.put(ev.payload as never);
-        } else if (ev.entityType === 'real_exam' && ev.payload) {
-          await database.realExamRecords.put(ev.payload as never);
-        }
+        await applyRemoteEventToDatabase(ev, database, conflictEntityIds);
+        newlyPulledRemoteEvents.push({ ...ev, syncedAt: ev.syncedAt ?? now });
       }
-    }
+      if (newlyPulledRemoteEvents.length > 0) {
+        await database.syncEvents.bulkPut(newlyPulledRemoteEvents);
+      }
+      if (mergeRes.conflicts.length > 0) {
+        await database.syncConflicts.bulkPut(mergeRes.conflicts);
+      }
 
-    if (mergeRes.conflicts.length > 0) {
-      await database.syncConflicts.bulkPut(mergeRes.conflicts);
-    }
+      const hasLocalUnsynced = localEvents.some((e) => !e.syncedAt);
+      const remoteEventIdSet = new Set(remoteEnvelope.events.map((e) => e.eventId));
+      const hasLocalEventsMissingOnRemote = localEvents.some((e) => !remoteEventIdSet.has(e.eventId));
 
-    const syncedEvents = mergeRes.mergedEvents.map((e) => ({ ...e, syncedAt: e.syncedAt ?? now }));
-    await database.syncEvents.bulkPut(syncedEvents);
+      if (!hasLocalUnsynced && !hasLocalEventsMissingOnRemote) {
+        return {
+          ok: true,
+          action: mergeRes.newlyAppliedIds.length > 0 ? 'pulled_and_merged' : 'no_change',
+          revision: remoteEnvelope.revision,
+          cloudFileId: found.meta.id,
+          cloudSizeBytes: found.meta.sizeBytes,
+          cloudModifiedTime: found.meta.modifiedTime,
+          syncedAt: now,
+          autoBackupCreated,
+          autoBackupStorage,
+          autoBackupWarning,
+          newlyAppliedEventCount: mergeRes.newlyAppliedIds.length,
+          duplicateSkippedCount: mergeRes.duplicateSkippedIds.length,
+          conflicts: mergeRes.conflicts,
+          concurrentWriteRetries,
+          message:
+            mergeRes.newlyAppliedIds.length > 0
+              ? `已拉取雲端增量更新 ${mergeRes.newlyAppliedIds.length} 筆事件（版本 v${remoteEnvelope.revision}）。`
+              : `雲端與本機已為最新同步狀態（版本 v${remoteEnvelope.revision}）。`,
+        };
+      }
 
-    const hasLocalUnsynced = localEvents.some((e) => !e.syncedAt);
-    const mergedSnapshot = await exportDatabaseToJson(database);
+      // Fix #6: Pre-write remote metadata check to catch concurrent writes even on servers without If-Match
+      const preWriteCheck = await client.findSyncFile();
+      if (preWriteCheck.authExpired) {
+        return {
+          ok: false,
+          action: 'reauth_required',
+          revision: remoteEnvelope.revision,
+          autoBackupCreated,
+          autoBackupStorage,
+          autoBackupWarning,
+          newlyAppliedEventCount: mergeRes.newlyAppliedIds.length,
+          duplicateSkippedCount: mergeRes.duplicateSkippedIds.length,
+          conflicts: mergeRes.conflicts,
+          concurrentWriteRetries,
+          message: '上傳前檢查授權過期（HTTP 401），未標記本機事件為已同步，請重新授權。',
+        };
+      }
+      if (
+        preWriteCheck.meta &&
+        found.meta.modifiedTime &&
+        preWriteCheck.meta.modifiedTime &&
+        preWriteCheck.meta.modifiedTime !== found.meta.modifiedTime
+      ) {
+        concurrentWriteRetries += 1;
+        continue; // Another device wrote concurrently -> re-read & re-merge before writing!
+      }
 
-    // If local has new unsynced events or merged events exceed remote, push updated revision to cloud
-    if (hasLocalUnsynced || syncedEvents.length > remoteEnvelope.events.length) {
+      // Prepare upload payload WITHOUT prematurely marking local IndexedDB events as syncedAt!
+      const mergedSnapshot = await exportDatabaseToJson(database);
+      const eventsForUpload = mergeRes.mergedEvents.map((e) => ({ ...e, syncedAt: e.syncedAt ?? now }));
       const nextRevision = remoteEnvelope.revision + 1;
       const nextEnvelope: CloudSyncEnvelope = {
         schemaVersion: 1,
         revision: nextRevision,
         updatedAt: now,
         lastDeviceId: params.deviceId,
-        events: syncedEvents,
-        snapshot: mergedSnapshot,
+        events: eventsForUpload,
+        snapshot: {
+          ...mergedSnapshot,
+          data: { ...mergedSnapshot.data, syncEvents: eventsForUpload },
+        },
       };
-      const updated = await client.updateSyncFile(found.meta.id, nextEnvelope);
+
+      const updated = await client.updateSyncFile(found.meta.id, nextEnvelope, {
+        expectedRevision: remoteEnvelope.revision,
+        expectedModifiedTime: found.meta.modifiedTime,
+      });
+
       if (updated.authExpired) {
+        // Fix #2: Local unsynced events remain syncedAt=undefined so next sync retries!
         return {
           ok: false,
           action: 'reauth_required',
           revision: remoteEnvelope.revision,
           autoBackupCreated,
+          autoBackupStorage,
+          autoBackupWarning,
           newlyAppliedEventCount: mergeRes.newlyAppliedIds.length,
           duplicateSkippedCount: mergeRes.duplicateSkippedIds.length,
           conflicts: mergeRes.conflicts,
-          message: '上傳增量更新時授權過期（HTTP 401），請重新授權。',
+          concurrentWriteRetries,
+          message: '上傳增量更新時授權過期（HTTP 401），未標記本機事件為已同步，請重新授權後重試。',
         };
       }
+
+      if (updated.conflict412) {
+        // Fix #6: Concurrent write detected by server (HTTP 412) -> re-read, re-merge, retry!
+        concurrentWriteRetries += 1;
+        continue;
+      }
+
+      if (!updated.meta) {
+        return {
+          ok: false,
+          action: 'failed',
+          revision: remoteEnvelope.revision,
+          autoBackupCreated,
+          autoBackupStorage,
+          autoBackupWarning,
+          newlyAppliedEventCount: mergeRes.newlyAppliedIds.length,
+          duplicateSkippedCount: mergeRes.duplicateSkippedIds.length,
+          conflicts: mergeRes.conflicts,
+          concurrentWriteRetries,
+          message: '上傳增量更新未收到成功回應，未標記本機事件為已同步。',
+        };
+      }
+
+      // Fix #2: Upload confirmed HTTP 200 -> NOW mark pushed events as syncedAt in IndexedDB!
+      await database.syncEvents.bulkPut(eventsForUpload);
+
       return {
         ok: true,
         action: mergeRes.newlyAppliedIds.length > 0 ? 'pulled_and_merged' : 'pushed_incremental',
         revision: nextRevision,
-        cloudFileId: updated.meta?.id ?? found.meta.id,
-        cloudSizeBytes: updated.meta?.sizeBytes,
+        cloudFileId: updated.meta.id,
+        cloudSizeBytes: updated.meta.sizeBytes,
+        cloudModifiedTime: updated.meta.modifiedTime,
         syncedAt: now,
         autoBackupCreated,
+        autoBackupStorage,
+        autoBackupWarning,
         newlyAppliedEventCount: mergeRes.newlyAppliedIds.length,
         duplicateSkippedCount: mergeRes.duplicateSkippedIds.length,
         conflicts: mergeRes.conflicts,
+        concurrentWriteRetries,
         message:
           mergeRes.conflicts.length > 0
             ? `同步完成（版本 v${nextRevision}），偵測到 ${mergeRes.conflicts.length} 筆跨裝置衝突待您選擇保留版本。`
@@ -620,36 +1016,18 @@ export async function syncWithGoogleDriveAppData(params: {
       };
     }
 
-    // If local was freshly installed (empty) and cloud had full snapshot with 0 events, hydrate from snapshot
-    if (localRecordCount === 0 && remoteRecordCount > 0) {
-      await restoreDatabaseFromJson(remoteEnvelope.snapshot, database);
-      return {
-        ok: true,
-        action: 'pulled_and_merged',
-        revision: remoteEnvelope.revision,
-        cloudFileId: found.meta.id,
-        cloudSizeBytes: found.meta.sizeBytes,
-        syncedAt: now,
-        autoBackupCreated,
-        newlyAppliedEventCount: remoteEnvelope.events.length,
-        duplicateSkippedCount: 0,
-        conflicts: [],
-        message: `已從雲端 appDataFolder 還原跨裝置學習資料（版本 v${remoteEnvelope.revision}）。`,
-      };
-    }
-
     return {
-      ok: true,
-      action: 'no_change',
-      revision: remoteEnvelope.revision,
-      cloudFileId: found.meta.id,
-      cloudSizeBytes: found.meta.sizeBytes,
-      syncedAt: now,
+      ok: false,
+      action: 'conflict_retry_exhausted',
+      revision: 0,
       autoBackupCreated,
-      newlyAppliedEventCount: mergeRes.newlyAppliedIds.length,
-      duplicateSkippedCount: mergeRes.duplicateSkippedIds.length,
-      conflicts: mergeRes.conflicts,
-      message: `雲端與本機已為最新同步狀態（版本 v${remoteEnvelope.revision}）。`,
+      autoBackupStorage,
+      autoBackupWarning,
+      newlyAppliedEventCount: 0,
+      duplicateSkippedCount: 0,
+      conflicts: [],
+      concurrentWriteRetries,
+      message: '多裝置同時寫入次數過多，已保護本機未同步資料並中止寫入，請稍後再試。',
     };
   } catch (err) {
     return {
@@ -657,10 +1035,13 @@ export async function syncWithGoogleDriveAppData(params: {
       action: 'offline_retry_scheduled',
       revision: 0,
       autoBackupCreated,
+      autoBackupStorage,
+      autoBackupWarning,
       newlyAppliedEventCount: 0,
       duplicateSkippedCount: 0,
       conflicts: [],
-      message: `連線中斷（${err instanceof Error ? err.message : '網路錯誤'}），已保留本機 IndexedDB 資料並排入恢復連線自動重試。`,
+      concurrentWriteRetries,
+      message: `連線中斷（${err instanceof Error ? err.message : '網路錯誤'}），已保留本機未同步事件並排入恢復連線自動重試。`,
     };
   }
 }

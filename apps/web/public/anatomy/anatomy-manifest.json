@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "generated_at": "2026-12-14T15:57:16.320425+00:00",
+  "generated_at": "2026-12-14T16:24:29.930513+00:00",
   "active_stage": "Stage 1: Upper Limb (Official BodyParts3D 4.0 CC BY 4.0)",
   "license_and_source": {
     "source_name": "BodyParts3D 4.0 (DBCLS / NBDC LSDB Archive)",
@@ -50,7 +50,7 @@
   "taxonomy": {
     "systems": {
       "Skeletal System": 498,
-      "Muscular System": 266,
+      "Muscular System": 403,
       "Nervous System": 132,
       "Cardiovascular System": 1151,
       "Respiratory System": 93,
@@ -61,11 +61,11 @@
       "Lymphatic System": 1
     },
     "regions": {
-      "Head and Neck": 322,
+      "Head and Neck": 308,
       "Thorax": 298,
-      "Abdomen": 133,
+      "Abdomen": 130,
       "Pelvis": 46,
-      "Upper Limb": 340,
+      "Upper Limb": 424,
       "Lower Limb": 209,
       "Back": 115
     }
@@ -74,9 +74,9 @@
     "downloaded_obj_count": 2234,
     "matched_obj_count": 2234,
     "unidentified_obj_count": 0,
-    "converted_glb_count": 38,
-    "total_glb_size_bytes": 3847692,
-    "upper_limb_matched_groups": 19,
+    "converted_glb_count": 88,
+    "total_glb_size_bytes": 7357180,
+    "upper_limb_matched_groups": 44,
     "upper_limb_missing_groups": 6
   },
   "structures": [
@@ -2039,6 +2039,2678 @@
         "action": "肘關節主要伸展肌；長頭協助肩伸展與內收",
         "blood_supply": "Profunda brachii artery (Deep brachial artery)",
         "clinical_correlation": "腋下拐杖壓迫橈神經會使三頭肌無力；肱骨中段螺旋溝骨折多保留長頭分支，故肘伸展常部分保留（垂腕但可伸肘）。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_brachialis",
+      "group_id": "brachialis",
+      "name_en": "Left Brachialis",
+      "name_zh": "左側肱肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA37669"
+      ],
+      "official_fma_names": [
+        "left brachialis"
+      ],
+      "source_obj_files": [
+        "FJ1486M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_brachialis.glb",
+      "glb_bytes": 42020,
+      "vertex_count": 1256,
+      "face_count": 1746,
+      "bounds_min_m": [
+        0.17639,
+        0.99536,
+        0.06057
+      ],
+      "bounds_max_m": [
+        0.23512,
+        1.2202,
+        0.0864
+      ],
+      "centroid_m": [
+        0.2064,
+        1.11516,
+        0.07529
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肱骨遠端前側面（Distal half of anterior humerus）",
+        "insertion": "尺骨冠狀突與尺骨粗隆（Coronoid process & ulnar tuberosity）",
+        "innervation": "Musculocutaneous nerve (C5, C6)；外側少部分由 Radial nerve (C7) 供應本體感覺",
+        "action": "所有前臂旋轉位置下最主要之肘關節屈曲肌（Workhorse of elbow flexion）",
+        "blood_supply": "Brachial artery & Radial recurrent artery",
+        "clinical_correlation": "與肱二頭肌、喙肱肌合稱上臂前側三肌（BBC）；肌皮神經損傷時肘屈曲仍可部分由肱橈肌代償。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_brachialis",
+      "group_id": "brachialis",
+      "name_en": "Right Brachialis",
+      "name_zh": "右側肱肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA37668"
+      ],
+      "official_fma_names": [
+        "right brachialis"
+      ],
+      "source_obj_files": [
+        "FJ1486.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_brachialis.glb",
+      "glb_bytes": 42184,
+      "vertex_count": 1266,
+      "face_count": 1746,
+      "bounds_min_m": [
+        -0.23512,
+        0.99536,
+        0.06057
+      ],
+      "bounds_max_m": [
+        -0.17639,
+        1.2202,
+        0.0864
+      ],
+      "centroid_m": [
+        -0.2064,
+        1.11518,
+        0.07529
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肱骨遠端前側面（Distal half of anterior humerus）",
+        "insertion": "尺骨冠狀突與尺骨粗隆（Coronoid process & ulnar tuberosity）",
+        "innervation": "Musculocutaneous nerve (C5, C6)；外側少部分由 Radial nerve (C7) 供應本體感覺",
+        "action": "所有前臂旋轉位置下最主要之肘關節屈曲肌（Workhorse of elbow flexion）",
+        "blood_supply": "Brachial artery & Radial recurrent artery",
+        "clinical_correlation": "與肱二頭肌、喙肱肌合稱上臂前側三肌（BBC）；肌皮神經損傷時肘屈曲仍可部分由肱橈肌代償。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_coracobrachialis",
+      "group_id": "coracobrachialis",
+      "name_en": "Left Coracobrachialis",
+      "name_zh": "左側喙肱肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA37666"
+      ],
+      "official_fma_names": [
+        "left coracobrachialis"
+      ],
+      "source_obj_files": [
+        "FJ1488M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_coracobrachialis.glb",
+      "glb_bytes": 13488,
+      "vertex_count": 449,
+      "face_count": 444,
+      "bounds_min_m": [
+        0.13015,
+        1.17013,
+        0.06686
+      ],
+      "bounds_max_m": [
+        0.18943,
+        1.32787,
+        0.10617
+      ],
+      "centroid_m": [
+        0.15918,
+        1.25104,
+        0.0844
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肩胛骨喙突尖端（Tip of coracoid process）",
+        "insertion": "肱骨幹內側面中 1/3",
+        "innervation": "Musculocutaneous nerve (C5, C6, C7)（神經直接穿過此肌腹）",
+        "action": "肩關節屈曲與內收，抵抗肱骨頭向下脫位",
+        "blood_supply": "Muscular branches of brachial artery",
+        "clinical_correlation": "肌皮神經穿過喙肱肌為解剖重要地標；外傷或手術牽拉此處易造成上臂前側肌群麻痺。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_coracobrachialis",
+      "group_id": "coracobrachialis",
+      "name_en": "Right Coracobrachialis",
+      "name_zh": "右側喙肱肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA37665"
+      ],
+      "official_fma_names": [
+        "right coracobrachialis"
+      ],
+      "source_obj_files": [
+        "FJ1488.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_coracobrachialis.glb",
+      "glb_bytes": 13524,
+      "vertex_count": 451,
+      "face_count": 444,
+      "bounds_min_m": [
+        -0.18943,
+        1.17013,
+        0.06686
+      ],
+      "bounds_max_m": [
+        -0.13015,
+        1.32787,
+        0.10617
+      ],
+      "centroid_m": [
+        -0.15918,
+        1.25103,
+        0.0844
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肩胛骨喙突尖端（Tip of coracoid process）",
+        "insertion": "肱骨幹內側面中 1/3",
+        "innervation": "Musculocutaneous nerve (C5, C6, C7)（神經直接穿過此肌腹）",
+        "action": "肩關節屈曲與內收，抵抗肱骨頭向下脫位",
+        "blood_supply": "Muscular branches of brachial artery",
+        "clinical_correlation": "肌皮神經穿過喙肱肌為解剖重要地標；外傷或手術牽拉此處易造成上臂前側肌群麻痺。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_pronator_teres",
+      "group_id": "pronator_teres",
+      "name_en": "Left Pronator teres",
+      "name_zh": "左側旋前圓肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38561",
+        "FMA38563"
+      ],
+      "official_fma_names": [
+        "humeral head of left pronator teres",
+        "ulnar head of left pronator teres"
+      ],
+      "source_obj_files": [
+        "FJ1474M.obj",
+        "FJ1516M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_pronator_teres.glb",
+      "glb_bytes": 73852,
+      "vertex_count": 2390,
+      "face_count": 2886,
+      "bounds_min_m": [
+        0.18742,
+        0.91665,
+        0.06769
+      ],
+      "bounds_max_m": [
+        0.25732,
+        1.06538,
+        0.10255
+      ],
+      "centroid_m": [
+        0.23105,
+        0.99239,
+        0.09102
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肱骨頭：肱骨內上髁；尺骨頭：尺骨冠狀突",
+        "insertion": "橈骨幹外側中段粗糙面",
+        "innervation": "Median nerve (C6, C7)",
+        "action": "前臂旋前（Pronation）與協助肘關節屈曲（構成肘窩內側界）",
+        "blood_supply": "Ulnar & Radial arteries",
+        "clinical_correlation": "正中神經穿過旋前圓肌兩頭之間，受壓形成旋前圓肌症候群（Pronator teres syndrome），與腕隧道症候群差別在於掌皮支感覺亦受損。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_pronator_teres",
+      "group_id": "pronator_teres",
+      "name_en": "Right Pronator teres",
+      "name_zh": "右側旋前圓肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38560",
+        "FMA38562"
+      ],
+      "official_fma_names": [
+        "humeral head of right pronator teres",
+        "ulnar head of right pronator teres"
+      ],
+      "source_obj_files": [
+        "FJ1474.obj",
+        "FJ1516.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_pronator_teres.glb",
+      "glb_bytes": 73680,
+      "vertex_count": 2379,
+      "face_count": 2886,
+      "bounds_min_m": [
+        -0.25732,
+        0.91665,
+        0.06769
+      ],
+      "bounds_max_m": [
+        -0.18742,
+        1.06538,
+        0.10255
+      ],
+      "centroid_m": [
+        -0.23105,
+        0.99238,
+        0.09102
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肱骨頭：肱骨內上髁；尺骨頭：尺骨冠狀突",
+        "insertion": "橈骨幹外側中段粗糙面",
+        "innervation": "Median nerve (C6, C7)",
+        "action": "前臂旋前（Pronation）與協助肘關節屈曲（構成肘窩內側界）",
+        "blood_supply": "Ulnar & Radial arteries",
+        "clinical_correlation": "正中神經穿過旋前圓肌兩頭之間，受壓形成旋前圓肌症候群（Pronator teres syndrome），與腕隧道症候群差別在於掌皮支感覺亦受損。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_flexor_carpi_radialis",
+      "group_id": "flexor_carpi_radialis",
+      "name_en": "Left Flexor carpi radialis",
+      "name_zh": "左側橈側屈腕肌（FCR）",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38461"
+      ],
+      "official_fma_names": [
+        "left flexor carpi radialis"
+      ],
+      "source_obj_files": [
+        "FJ1496M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_flexor_carpi_radialis.glb",
+      "glb_bytes": 27868,
+      "vertex_count": 819,
+      "face_count": 1148,
+      "bounds_min_m": [
+        0.18436,
+        0.7807,
+        0.07087
+      ],
+      "bounds_max_m": [
+        0.27211,
+        1.05748,
+        0.13641
+      ],
+      "centroid_m": [
+        0.22409,
+        0.93775,
+        0.11118
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肱骨內上髁（Common flexor origin）",
+        "insertion": "第 2（及部分第 3）掌骨基部掌面",
+        "innervation": "Median nerve (C6, C7)",
+        "action": "腕關節屈曲與橈側偏移（外展）",
+        "blood_supply": "Radial artery",
+        "clinical_correlation": "腕部觸診橈動脈脈搏之關鍵地標：橈動脈即位於 FCR 肌腱外側。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_flexor_carpi_radialis",
+      "group_id": "flexor_carpi_radialis",
+      "name_en": "Right Flexor carpi radialis",
+      "name_zh": "右側橈側屈腕肌（FCR）",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38460"
+      ],
+      "official_fma_names": [
+        "right flexor carpi radialis"
+      ],
+      "source_obj_files": [
+        "FJ1496.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_flexor_carpi_radialis.glb",
+      "glb_bytes": 27872,
+      "vertex_count": 819,
+      "face_count": 1148,
+      "bounds_min_m": [
+        -0.27211,
+        0.7807,
+        0.07087
+      ],
+      "bounds_max_m": [
+        -0.18436,
+        1.05748,
+        0.13641
+      ],
+      "centroid_m": [
+        -0.22409,
+        0.93775,
+        0.11118
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肱骨內上髁（Common flexor origin）",
+        "insertion": "第 2（及部分第 3）掌骨基部掌面",
+        "innervation": "Median nerve (C6, C7)",
+        "action": "腕關節屈曲與橈側偏移（外展）",
+        "blood_supply": "Radial artery",
+        "clinical_correlation": "腕部觸診橈動脈脈搏之關鍵地標：橈動脈即位於 FCR 肌腱外側。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_palmaris_longus",
+      "group_id": "palmaris_longus",
+      "name_en": "Left Palmaris longus",
+      "name_zh": "左側掌長肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38464"
+      ],
+      "official_fma_names": [
+        "left palmaris longus"
+      ],
+      "source_obj_files": [
+        "FJ1502M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_palmaris_longus.glb",
+      "glb_bytes": 132104,
+      "vertex_count": 4469,
+      "face_count": 4968,
+      "bounds_min_m": [
+        0.17943,
+        0.73301,
+        0.07161
+      ],
+      "bounds_max_m": [
+        0.29062,
+        1.0538,
+        0.14969
+      ],
+      "centroid_m": [
+        0.2276,
+        0.87613,
+        0.12054
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肱骨內上髁（Common flexor origin）",
+        "insertion": "屈肌支持帶（Flexor retinaculum）與掌腱膜（Palmar aponeurosis）",
+        "innervation": "Median nerve (C7, C8)",
+        "action": "微弱屈腕並拉緊張掌腱膜",
+        "blood_supply": "Anterior ulnar recurrent artery",
+        "clinical_correlation": "約 10–15% 人口先天缺如而不影響手部功能，為肌腱移植常用供體；正中神經行於腕部掌長肌腱深面。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_palmaris_longus",
+      "group_id": "palmaris_longus",
+      "name_en": "Right Palmaris longus",
+      "name_zh": "右側掌長肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38463"
+      ],
+      "official_fma_names": [
+        "right palmaris longus"
+      ],
+      "source_obj_files": [
+        "FJ1502.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_palmaris_longus.glb",
+      "glb_bytes": 132140,
+      "vertex_count": 4471,
+      "face_count": 4968,
+      "bounds_min_m": [
+        -0.29062,
+        0.73301,
+        0.07161
+      ],
+      "bounds_max_m": [
+        -0.17943,
+        1.0538,
+        0.14969
+      ],
+      "centroid_m": [
+        -0.2276,
+        0.87614,
+        0.12054
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肱骨內上髁（Common flexor origin）",
+        "insertion": "屈肌支持帶（Flexor retinaculum）與掌腱膜（Palmar aponeurosis）",
+        "innervation": "Median nerve (C7, C8)",
+        "action": "微弱屈腕並拉緊張掌腱膜",
+        "blood_supply": "Anterior ulnar recurrent artery",
+        "clinical_correlation": "約 10–15% 人口先天缺如而不影響手部功能，為肌腱移植常用供體；正中神經行於腕部掌長肌腱深面。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_flexor_carpi_ulnaris",
+      "group_id": "flexor_carpi_ulnaris",
+      "name_en": "Left Flexor carpi ulnaris",
+      "name_zh": "左側尺側屈腕肌（FCU）",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38618",
+        "FMA38620"
+      ],
+      "official_fma_names": [
+        "humeral head of left flexor carpi ulnaris",
+        "ulnar head of left flexor carpi ulnaris"
+      ],
+      "source_obj_files": [
+        "FJ1473M.obj",
+        "FJ1518M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_flexor_carpi_ulnaris.glb",
+      "glb_bytes": 108940,
+      "vertex_count": 3601,
+      "face_count": 4194,
+      "bounds_min_m": [
+        0.17783,
+        0.78155,
+        0.0474
+      ],
+      "bounds_max_m": [
+        0.24645,
+        1.04834,
+        0.13657
+      ],
+      "centroid_m": [
+        0.2044,
+        0.94322,
+        0.08329
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肱骨頭：內上髁；尺骨頭：鷹嘴突與尺骨後緣上 2/3",
+        "insertion": "豆狀骨（Pisiform）、鉤狀骨鉤與第 5 掌骨基部",
+        "innervation": "Ulnar nerve (C7, C8, T1)",
+        "action": "腕關節屈曲與尺側偏移（內收）",
+        "blood_supply": "Posterior ulnar recurrent artery & Ulnar artery",
+        "clinical_correlation": "尺神經穿過 FCU 兩頭之間的肘隧道（Osborne's arcade）進入前臂，為前臂淺層屈肌中唯一由尺神經支配者。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_flexor_carpi_ulnaris",
+      "group_id": "flexor_carpi_ulnaris",
+      "name_en": "Right Flexor carpi ulnaris",
+      "name_zh": "右側尺側屈腕肌（FCU）",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38617",
+        "FMA38619"
+      ],
+      "official_fma_names": [
+        "humeral head of right flexor carpi ulnaris",
+        "ulnar head of right flexor carpi ulnaris"
+      ],
+      "source_obj_files": [
+        "FJ1473.obj",
+        "FJ1518.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_flexor_carpi_ulnaris.glb",
+      "glb_bytes": 108960,
+      "vertex_count": 3602,
+      "face_count": 4194,
+      "bounds_min_m": [
+        -0.24645,
+        0.78155,
+        0.0474
+      ],
+      "bounds_max_m": [
+        -0.17783,
+        1.04834,
+        0.13657
+      ],
+      "centroid_m": [
+        -0.2044,
+        0.94323,
+        0.08329
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肱骨頭：內上髁；尺骨頭：鷹嘴突與尺骨後緣上 2/3",
+        "insertion": "豆狀骨（Pisiform）、鉤狀骨鉤與第 5 掌骨基部",
+        "innervation": "Ulnar nerve (C7, C8, T1)",
+        "action": "腕關節屈曲與尺側偏移（內收）",
+        "blood_supply": "Posterior ulnar recurrent artery & Ulnar artery",
+        "clinical_correlation": "尺神經穿過 FCU 兩頭之間的肘隧道（Osborne's arcade）進入前臂，為前臂淺層屈肌中唯一由尺神經支配者。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_flexor_digitorum_superficialis",
+      "group_id": "flexor_digitorum_superficialis",
+      "name_en": "Left Flexor digitorum superficialis",
+      "name_zh": "左側指淺屈肌（FDS）",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38471"
+      ],
+      "official_fma_names": [
+        "left flexor digitorum superficialis"
+      ],
+      "source_obj_files": [
+        "FJ1475M.obj",
+        "FJ1499M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_flexor_digitorum_superficialis.glb",
+      "glb_bytes": 223656,
+      "vertex_count": 6742,
+      "face_count": 9564,
+      "bounds_min_m": [
+        0.17811,
+        0.67581,
+        0.06758
+      ],
+      "bounds_max_m": [
+        0.30587,
+        1.05308,
+        0.16785
+      ],
+      "centroid_m": [
+        0.23001,
+        0.89942,
+        0.10935
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肱尺頭：內上髁與尺骨冠狀突；橈骨頭：橈骨前上斜線",
+        "insertion": "第 2–5 指中段指骨兩側（分叉形成 Camper's chiasm 讓 FDP 穿過）",
+        "innervation": "Median nerve (C7, C8, T1)",
+        "action": "屈曲第 2–5 指近端指間關節（PIP）與掌指關節（MCP）",
+        "blood_supply": "Ulnar & Radial arteries",
+        "clinical_correlation": "臨床檢查單指 PIP 屈曲（固定其他手指伸直）可單獨評估 FDS 肌腱完整性。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_flexor_digitorum_superficialis",
+      "group_id": "flexor_digitorum_superficialis",
+      "name_en": "Right Flexor digitorum superficialis",
+      "name_zh": "右側指淺屈肌（FDS）",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38470"
+      ],
+      "official_fma_names": [
+        "right flexor digitorum superficialis"
+      ],
+      "source_obj_files": [
+        "FJ1475.obj",
+        "FJ1499.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_flexor_digitorum_superficialis.glb",
+      "glb_bytes": 223708,
+      "vertex_count": 6745,
+      "face_count": 9564,
+      "bounds_min_m": [
+        -0.30587,
+        0.67581,
+        0.06758
+      ],
+      "bounds_max_m": [
+        -0.17811,
+        1.05308,
+        0.16785
+      ],
+      "centroid_m": [
+        -0.23001,
+        0.89942,
+        0.10935
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肱尺頭：內上髁與尺骨冠狀突；橈骨頭：橈骨前上斜線",
+        "insertion": "第 2–5 指中段指骨兩側（分叉形成 Camper's chiasm 讓 FDP 穿過）",
+        "innervation": "Median nerve (C7, C8, T1)",
+        "action": "屈曲第 2–5 指近端指間關節（PIP）與掌指關節（MCP）",
+        "blood_supply": "Ulnar & Radial arteries",
+        "clinical_correlation": "臨床檢查單指 PIP 屈曲（固定其他手指伸直）可單獨評估 FDS 肌腱完整性。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_flexor_digitorum_profundus",
+      "group_id": "flexor_digitorum_profundus",
+      "name_en": "Left Flexor digitorum profundus",
+      "name_zh": "左側指深屈肌（FDP）",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38480"
+      ],
+      "official_fma_names": [
+        "left flexor digitorum profundus"
+      ],
+      "source_obj_files": [
+        "FJ1497M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_flexor_digitorum_profundus.glb",
+      "glb_bytes": 120692,
+      "vertex_count": 3852,
+      "face_count": 4838,
+      "bounds_min_m": [
+        0.20388,
+        0.66554,
+        0.06873
+      ],
+      "bounds_max_m": [
+        0.30693,
+        1.01886,
+        0.18688
+      ],
+      "centroid_m": [
+        0.23769,
+        0.86442,
+        0.11211
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "尺骨近端 3/4 前內側面與前臂骨間膜",
+        "insertion": "第 2–5 指遠端指骨基部掌面",
+        "innervation": "雙重神經支配：橈側半（第 2–3 指）由正中神經分支 Anterior interosseous nerve (C8, T1)；尺側半（第 4–5 指）由 Ulnar nerve (C8, T1)",
+        "action": "唯一能屈曲遠端指間關節（DIP）之肌肉",
+        "blood_supply": "Anterior interosseous artery & Ulnar artery",
+        "clinical_correlation": "前骨間神經（AIN）受損時無法做出標準 OK 手勢（食指 DIP 與拇指 IP 無法屈曲）；高位尺神經病變因尺側半 FDP 無力反而使爪形手較輕（Ulnar paradox）。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_flexor_digitorum_profundus",
+      "group_id": "flexor_digitorum_profundus",
+      "name_en": "Right Flexor digitorum profundus",
+      "name_zh": "右側指深屈肌（FDP）",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38479"
+      ],
+      "official_fma_names": [
+        "right flexor digitorum profundus"
+      ],
+      "source_obj_files": [
+        "FJ1497.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_flexor_digitorum_profundus.glb",
+      "glb_bytes": 120776,
+      "vertex_count": 3857,
+      "face_count": 4838,
+      "bounds_min_m": [
+        -0.30693,
+        0.66554,
+        0.06873
+      ],
+      "bounds_max_m": [
+        -0.20388,
+        1.01886,
+        0.18688
+      ],
+      "centroid_m": [
+        -0.23769,
+        0.86441,
+        0.11211
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "尺骨近端 3/4 前內側面與前臂骨間膜",
+        "insertion": "第 2–5 指遠端指骨基部掌面",
+        "innervation": "雙重神經支配：橈側半（第 2–3 指）由正中神經分支 Anterior interosseous nerve (C8, T1)；尺側半（第 4–5 指）由 Ulnar nerve (C8, T1)",
+        "action": "唯一能屈曲遠端指間關節（DIP）之肌肉",
+        "blood_supply": "Anterior interosseous artery & Ulnar artery",
+        "clinical_correlation": "前骨間神經（AIN）受損時無法做出標準 OK 手勢（食指 DIP 與拇指 IP 無法屈曲）；高位尺神經病變因尺側半 FDP 無力反而使爪形手較輕（Ulnar paradox）。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_flexor_pollicis_longus",
+      "group_id": "flexor_pollicis_longus",
+      "name_en": "Left Flexor pollicis longus",
+      "name_zh": "左側拇長屈肌（FPL）",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38484"
+      ],
+      "official_fma_names": [
+        "left flexor pollicis longus"
+      ],
+      "source_obj_files": [
+        "FJ1498M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_flexor_pollicis_longus.glb",
+      "glb_bytes": 46828,
+      "vertex_count": 1783,
+      "face_count": 1442,
+      "bounds_min_m": [
+        0.2385,
+        0.73522,
+        0.08763
+      ],
+      "bounds_max_m": [
+        0.31405,
+        0.96591,
+        0.16588
+      ],
+      "centroid_m": [
+        0.25839,
+        0.87514,
+        0.10739
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "橈骨前側面與鄰近骨間膜",
+        "insertion": "拇指遠端指骨基部掌面",
+        "innervation": "Anterior interosseous nerve (branch of Median nerve, C8, T1)",
+        "action": "屈曲拇指指間關節（IP joint）",
+        "blood_supply": "Anterior interosseous artery",
+        "clinical_correlation": "Kiloh-Nevin syndrome（前骨間神經症候群）壓迫時，FPL、食指 FDP 與旋前方肌無力，出現捏夾扁平（Pinch deformity），但無感覺缺失。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_flexor_pollicis_longus",
+      "group_id": "flexor_pollicis_longus",
+      "name_en": "Right Flexor pollicis longus",
+      "name_zh": "右側拇長屈肌（FPL）",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38482"
+      ],
+      "official_fma_names": [
+        "right flexor pollicis longus"
+      ],
+      "source_obj_files": [
+        "FJ1498.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_flexor_pollicis_longus.glb",
+      "glb_bytes": 46800,
+      "vertex_count": 1781,
+      "face_count": 1442,
+      "bounds_min_m": [
+        -0.31405,
+        0.73522,
+        0.08763
+      ],
+      "bounds_max_m": [
+        -0.2385,
+        0.96591,
+        0.16588
+      ],
+      "centroid_m": [
+        -0.25839,
+        0.87514,
+        0.10739
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "橈骨前側面與鄰近骨間膜",
+        "insertion": "拇指遠端指骨基部掌面",
+        "innervation": "Anterior interosseous nerve (branch of Median nerve, C8, T1)",
+        "action": "屈曲拇指指間關節（IP joint）",
+        "blood_supply": "Anterior interosseous artery",
+        "clinical_correlation": "Kiloh-Nevin syndrome（前骨間神經症候群）壓迫時，FPL、食指 FDP 與旋前方肌無力，出現捏夾扁平（Pinch deformity），但無感覺缺失。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_pronator_quadratus",
+      "group_id": "pronator_quadratus",
+      "name_en": "Left Pronator quadratus",
+      "name_zh": "左側旋前方肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38455"
+      ],
+      "official_fma_names": [
+        "left pronator quadratus"
+      ],
+      "source_obj_files": [
+        "FJ1503M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_pronator_quadratus.glb",
+      "glb_bytes": 59184,
+      "vertex_count": 2259,
+      "face_count": 1838,
+      "bounds_min_m": [
+        0.2261,
+        0.82046,
+        0.10255
+      ],
+      "bounds_max_m": [
+        0.27177,
+        0.87057,
+        0.12618
+      ],
+      "centroid_m": [
+        0.24733,
+        0.84446,
+        0.11403
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "尺骨遠端 1/4 前側面",
+        "insertion": "橈骨遠端 1/4 前側面",
+        "innervation": "Anterior interosseous nerve (Median nerve, C8, T1)",
+        "action": "前臂主要旋前肌（Prime mover of pronation），並穩定遠端橈尺關節",
+        "blood_supply": "Anterior interosseous artery",
+        "clinical_correlation": "腕部 X 光檢查中，旋前方肌脂肪墊（Pronator quadratus fat pad）移位或消失提示隱匿性遠端橈骨骨折。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_pronator_quadratus",
+      "group_id": "pronator_quadratus",
+      "name_en": "Right Pronator quadratus",
+      "name_zh": "右側旋前方肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38454"
+      ],
+      "official_fma_names": [
+        "right pronator quadratus"
+      ],
+      "source_obj_files": [
+        "FJ1503.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_pronator_quadratus.glb",
+      "glb_bytes": 59156,
+      "vertex_count": 2257,
+      "face_count": 1838,
+      "bounds_min_m": [
+        -0.27177,
+        0.82046,
+        0.10255
+      ],
+      "bounds_max_m": [
+        -0.2261,
+        0.87057,
+        0.12618
+      ],
+      "centroid_m": [
+        -0.24733,
+        0.84446,
+        0.11403
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "尺骨遠端 1/4 前側面",
+        "insertion": "橈骨遠端 1/4 前側面",
+        "innervation": "Anterior interosseous nerve (Median nerve, C8, T1)",
+        "action": "前臂主要旋前肌（Prime mover of pronation），並穩定遠端橈尺關節",
+        "blood_supply": "Anterior interosseous artery",
+        "clinical_correlation": "腕部 X 光檢查中，旋前方肌脂肪墊（Pronator quadratus fat pad）移位或消失提示隱匿性遠端橈骨骨折。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_brachioradialis",
+      "group_id": "brachioradialis",
+      "name_en": "Left Brachioradialis",
+      "name_zh": "左側肱橈肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38487"
+      ],
+      "official_fma_names": [
+        "left brachioradialis"
+      ],
+      "source_obj_files": [
+        "FJ1487M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_brachioradialis.glb",
+      "glb_bytes": 111824,
+      "vertex_count": 3272,
+      "face_count": 4874,
+      "bounds_min_m": [
+        0.20816,
+        0.80971,
+        0.05582
+      ],
+      "bounds_max_m": [
+        0.28059,
+        1.14761,
+        0.12288
+      ],
+      "centroid_m": [
+        0.24912,
+        0.99917,
+        0.08885
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肱骨外側髁上嵴近端 2/3",
+        "insertion": "橈骨莖突基部外側（Styloid process of radius）",
+        "innervation": "Radial nerve (C5, C6, C7)",
+        "action": "前臂半旋前位（中立位，如握手姿勢）下屈曲肘關節",
+        "blood_supply": "Radial recurrent artery",
+        "clinical_correlation": "雖位於前臂後側室且由橈神經支配，卻是肘關節屈肌；叩診其遠端肌腱可測試 C5/C6 肱橈肌反射。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_brachioradialis",
+      "group_id": "brachioradialis",
+      "name_en": "Right Brachioradialis",
+      "name_zh": "右側肱橈肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38486"
+      ],
+      "official_fma_names": [
+        "right brachioradialis"
+      ],
+      "source_obj_files": [
+        "FJ1487.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_brachioradialis.glb",
+      "glb_bytes": 111796,
+      "vertex_count": 3270,
+      "face_count": 4874,
+      "bounds_min_m": [
+        -0.28059,
+        0.80971,
+        0.05582
+      ],
+      "bounds_max_m": [
+        -0.20816,
+        1.14761,
+        0.12288
+      ],
+      "centroid_m": [
+        -0.24912,
+        0.99917,
+        0.08885
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肱骨外側髁上嵴近端 2/3",
+        "insertion": "橈骨莖突基部外側（Styloid process of radius）",
+        "innervation": "Radial nerve (C5, C6, C7)",
+        "action": "前臂半旋前位（中立位，如握手姿勢）下屈曲肘關節",
+        "blood_supply": "Radial recurrent artery",
+        "clinical_correlation": "雖位於前臂後側室且由橈神經支配，卻是肘關節屈肌；叩診其遠端肌腱可測試 C5/C6 肱橈肌反射。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_extensor_carpi_radialis_longus",
+      "group_id": "extensor_carpi_radialis_longus",
+      "name_en": "Left Extensor carpi radialis longus",
+      "name_zh": "左側橈側伸腕長肌（ECRL）",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38496"
+      ],
+      "official_fma_names": [
+        "left extensor carpi radialis longus"
+      ],
+      "source_obj_files": [
+        "FJ1490M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_extensor_carpi_radialis_longus.glb",
+      "glb_bytes": 57932,
+      "vertex_count": 1702,
+      "face_count": 2474,
+      "bounds_min_m": [
+        0.22007,
+        0.77914,
+        0.05321
+      ],
+      "bounds_max_m": [
+        0.27786,
+        1.10161,
+        0.12098
+      ],
+      "centroid_m": [
+        0.25623,
+        0.97495,
+        0.07493
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肱骨外側髁上嵴遠端 1/3",
+        "insertion": "第 2 掌骨基部背面",
+        "innervation": "Radial nerve (C6, C7)（於分為 PIN 前即發出分支）",
+        "action": "伸腕與腕關節橈側偏移（外展）；握拳時穩定腕關節",
+        "blood_supply": "Radial artery",
+        "clinical_correlation": "後骨間神經（PIN）受損時，因 ECRL 仍由橈神經主幹支配，病患雖無力伸指，但仍可做橈側偏斜之伸腕（與高位橈神經垂腕不同）。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_extensor_carpi_radialis_longus",
+      "group_id": "extensor_carpi_radialis_longus",
+      "name_en": "Right Extensor carpi radialis longus",
+      "name_zh": "右側橈側伸腕長肌（ECRL）",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38495"
+      ],
+      "official_fma_names": [
+        "right extensor carpi radialis longus"
+      ],
+      "source_obj_files": [
+        "FJ1490.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_extensor_carpi_radialis_longus.glb",
+      "glb_bytes": 57836,
+      "vertex_count": 1696,
+      "face_count": 2474,
+      "bounds_min_m": [
+        -0.27786,
+        0.77914,
+        0.05321
+      ],
+      "bounds_max_m": [
+        -0.22009,
+        1.10161,
+        0.12098
+      ],
+      "centroid_m": [
+        -0.25623,
+        0.97495,
+        0.07493
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肱骨外側髁上嵴遠端 1/3",
+        "insertion": "第 2 掌骨基部背面",
+        "innervation": "Radial nerve (C6, C7)（於分為 PIN 前即發出分支）",
+        "action": "伸腕與腕關節橈側偏移（外展）；握拳時穩定腕關節",
+        "blood_supply": "Radial artery",
+        "clinical_correlation": "後骨間神經（PIN）受損時，因 ECRL 仍由橈神經主幹支配，病患雖無力伸指，但仍可做橈側偏斜之伸腕（與高位橈神經垂腕不同）。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_extensor_carpi_radialis_brevis",
+      "group_id": "extensor_carpi_radialis_brevis",
+      "name_en": "Left Extensor carpi radialis brevis",
+      "name_zh": "左側橈側伸腕短肌（ECRB）",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38499"
+      ],
+      "official_fma_names": [
+        "left extensor carpi radialis brevis"
+      ],
+      "source_obj_files": [
+        "FJ1489M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_extensor_carpi_radialis_brevis.glb",
+      "glb_bytes": 51208,
+      "vertex_count": 1564,
+      "face_count": 2098,
+      "bounds_min_m": [
+        0.22836,
+        0.77605,
+        0.05026
+      ],
+      "bounds_max_m": [
+        0.27264,
+        1.07871,
+        0.11574
+      ],
+      "centroid_m": [
+        0.25046,
+        0.95314,
+        0.07364
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肱骨外上髁（Common extensor origin）",
+        "insertion": "第 3 掌骨基部背面",
+        "innervation": "Deep branch of radial nerve (C7, C8)",
+        "action": "伸腕與橈側偏移",
+        "blood_supply": "Radial artery",
+        "clinical_correlation": "網球肘（外上髁炎 Lateral epicondylitis）最常受累之起點肌腱。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_extensor_carpi_radialis_brevis",
+      "group_id": "extensor_carpi_radialis_brevis",
+      "name_en": "Right Extensor carpi radialis brevis",
+      "name_zh": "右側橈側伸腕短肌（ECRB）",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38498"
+      ],
+      "official_fma_names": [
+        "right extensor carpi radialis brevis"
+      ],
+      "source_obj_files": [
+        "FJ1489.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_extensor_carpi_radialis_brevis.glb",
+      "glb_bytes": 51212,
+      "vertex_count": 1564,
+      "face_count": 2098,
+      "bounds_min_m": [
+        -0.27264,
+        0.77605,
+        0.05026
+      ],
+      "bounds_max_m": [
+        -0.22836,
+        1.07871,
+        0.11574
+      ],
+      "centroid_m": [
+        -0.25046,
+        0.95314,
+        0.07364
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肱骨外上髁（Common extensor origin）",
+        "insertion": "第 3 掌骨基部背面",
+        "innervation": "Deep branch of radial nerve (C7, C8)",
+        "action": "伸腕與橈側偏移",
+        "blood_supply": "Radial artery",
+        "clinical_correlation": "網球肘（外上髁炎 Lateral epicondylitis）最常受累之起點肌腱。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_extensor_digitorum",
+      "group_id": "extensor_digitorum",
+      "name_en": "Left Extensor digitorum",
+      "name_zh": "左側伸指肌（ED）",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38502"
+      ],
+      "official_fma_names": [
+        "left extensor digitorum"
+      ],
+      "source_obj_files": [
+        "FJ1492M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_extensor_digitorum.glb",
+      "glb_bytes": 106116,
+      "vertex_count": 3350,
+      "face_count": 4294,
+      "bounds_min_m": [
+        0.22248,
+        0.67798,
+        0.04531
+      ],
+      "bounds_max_m": [
+        0.30505,
+        1.05996,
+        0.16253
+      ],
+      "centroid_m": [
+        0.24973,
+        0.865,
+        0.08913
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肱骨外上髁（Common extensor origin）",
+        "insertion": "第 2–5 指伸肌擴張部（Extensor expansions）",
+        "innervation": "Posterior interosseous nerve (Radial nerve, C7, C8)",
+        "action": "主要伸展第 2–5 指掌指關節（MCP），協助伸展指間關節與腕關節",
+        "blood_supply": "Posterior interosseous artery",
+        "clinical_correlation": "後骨間神經症候群會導致「垂指（Finger drop）」，即 MCP 無法伸直但手腕仍可微伸。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_extensor_digitorum",
+      "group_id": "extensor_digitorum",
+      "name_en": "Right Extensor digitorum",
+      "name_zh": "右側伸指肌（ED）",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38501"
+      ],
+      "official_fma_names": [
+        "right extensor digitorum"
+      ],
+      "source_obj_files": [
+        "FJ1492.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_extensor_digitorum.glb",
+      "glb_bytes": 106200,
+      "vertex_count": 3355,
+      "face_count": 4294,
+      "bounds_min_m": [
+        -0.30505,
+        0.67798,
+        0.04531
+      ],
+      "bounds_max_m": [
+        -0.22248,
+        1.05996,
+        0.16253
+      ],
+      "centroid_m": [
+        -0.24973,
+        0.865,
+        0.08912
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肱骨外上髁（Common extensor origin）",
+        "insertion": "第 2–5 指伸肌擴張部（Extensor expansions）",
+        "innervation": "Posterior interosseous nerve (Radial nerve, C7, C8)",
+        "action": "主要伸展第 2–5 指掌指關節（MCP），協助伸展指間關節與腕關節",
+        "blood_supply": "Posterior interosseous artery",
+        "clinical_correlation": "後骨間神經症候群會導致「垂指（Finger drop）」，即 MCP 無法伸直但手腕仍可微伸。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_extensor_carpi_ulnaris",
+      "group_id": "extensor_carpi_ulnaris",
+      "name_en": "Left Extensor carpi ulnaris",
+      "name_zh": "左側尺側伸腕肌（ECU）",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38508"
+      ],
+      "official_fma_names": [
+        "left extensor carpi ulnaris"
+      ],
+      "source_obj_files": [
+        "FJ1472M.obj",
+        "FJ1517M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_extensor_carpi_ulnaris.glb",
+      "glb_bytes": 107308,
+      "vertex_count": 4099,
+      "face_count": 3394,
+      "bounds_min_m": [
+        0.21948,
+        0.77117,
+        0.04968
+      ],
+      "bounds_max_m": [
+        0.23743,
+        1.05887,
+        0.1268
+      ],
+      "centroid_m": [
+        0.22956,
+        0.90889,
+        0.0794
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肱骨外上髁與尺骨後緣",
+        "insertion": "第 5 掌骨基部背面尺側",
+        "innervation": "Posterior interosseous nerve (C7, C8)",
+        "action": "伸腕與腕關節尺側偏移（內收）",
+        "blood_supply": "Ulnar & Posterior interosseous arteries",
+        "clinical_correlation": "經腕背第 6 伸肌室，尺骨頭脫位或網球雙手反拍易引發 ECU 肌腱半脫位。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_extensor_carpi_ulnaris",
+      "group_id": "extensor_carpi_ulnaris",
+      "name_en": "Right Extensor carpi ulnaris",
+      "name_zh": "右側尺側伸腕肌（ECU）",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38507"
+      ],
+      "official_fma_names": [
+        "right extensor carpi ulnaris"
+      ],
+      "source_obj_files": [
+        "FJ1472.obj",
+        "FJ1517.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_extensor_carpi_ulnaris.glb",
+      "glb_bytes": 107152,
+      "vertex_count": 4089,
+      "face_count": 3394,
+      "bounds_min_m": [
+        -0.23743,
+        0.77117,
+        0.04968
+      ],
+      "bounds_max_m": [
+        -0.21948,
+        1.05887,
+        0.1268
+      ],
+      "centroid_m": [
+        -0.22956,
+        0.9089,
+        0.07939
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肱骨外上髁與尺骨後緣",
+        "insertion": "第 5 掌骨基部背面尺側",
+        "innervation": "Posterior interosseous nerve (C7, C8)",
+        "action": "伸腕與腕關節尺側偏移（內收）",
+        "blood_supply": "Ulnar & Posterior interosseous arteries",
+        "clinical_correlation": "經腕背第 6 伸肌室，尺骨頭脫位或網球雙手反拍易引發 ECU 肌腱半脫位。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_supinator",
+      "group_id": "supinator",
+      "name_en": "Left Supinator",
+      "name_zh": "左側旋後肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38514"
+      ],
+      "official_fma_names": [
+        "left supinator"
+      ],
+      "source_obj_files": [
+        "FJ1505M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_supinator.glb",
+      "glb_bytes": 76348,
+      "vertex_count": 2379,
+      "face_count": 3110,
+      "bounds_min_m": [
+        0.22236,
+        0.93253,
+        0.05626
+      ],
+      "bounds_max_m": [
+        0.25409,
+        1.05638,
+        0.09055
+      ],
+      "centroid_m": [
+        0.23968,
+        0.99623,
+        0.07238
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肱骨外上髁、橈側副韌帶、環狀韌帶與尺骨旋後肌嵴",
+        "insertion": "橈骨近端 1/3 外側、後側與前側面",
+        "innervation": "Deep branch of radial nerve (C6, C7)",
+        "action": "緩慢或無阻力狀態下前臂旋後（強力抗阻旋後由肱二頭肌接手）",
+        "blood_supply": "Radial recurrent & Posterior interosseous arteries",
+        "clinical_correlation": "橈神經深支穿過旋後肌兩層之間（Arcade of Frohse）成為後骨間神經（PIN），此處為旋後肌症候群常見壓迫點。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_supinator",
+      "group_id": "supinator",
+      "name_en": "Right Supinator",
+      "name_zh": "右側旋後肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38513"
+      ],
+      "official_fma_names": [
+        "right supinator"
+      ],
+      "source_obj_files": [
+        "FJ1505.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_supinator.glb",
+      "glb_bytes": 76176,
+      "vertex_count": 2368,
+      "face_count": 3110,
+      "bounds_min_m": [
+        -0.25409,
+        0.93253,
+        0.05626
+      ],
+      "bounds_max_m": [
+        -0.22236,
+        1.05638,
+        0.09055
+      ],
+      "centroid_m": [
+        -0.23968,
+        0.99622,
+        0.07238
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "肱骨外上髁、橈側副韌帶、環狀韌帶與尺骨旋後肌嵴",
+        "insertion": "橈骨近端 1/3 外側、後側與前側面",
+        "innervation": "Deep branch of radial nerve (C6, C7)",
+        "action": "緩慢或無阻力狀態下前臂旋後（強力抗阻旋後由肱二頭肌接手）",
+        "blood_supply": "Radial recurrent & Posterior interosseous arteries",
+        "clinical_correlation": "橈神經深支穿過旋後肌兩層之間（Arcade of Frohse）成為後骨間神經（PIN），此處為旋後肌症候群常見壓迫點。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_abductor_pollicis_longus",
+      "group_id": "abductor_pollicis_longus",
+      "name_en": "Left Abductor pollicis longus",
+      "name_zh": "左側拇長外展肌（APL）",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38517"
+      ],
+      "official_fma_names": [
+        "left abductor pollicis longus"
+      ],
+      "source_obj_files": [
+        "FJ1484M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_abductor_pollicis_longus.glb",
+      "glb_bytes": 46512,
+      "vertex_count": 1439,
+      "face_count": 1874,
+      "bounds_min_m": [
+        0.22754,
+        0.78875,
+        0.07005
+      ],
+      "bounds_max_m": [
+        0.28943,
+        0.97078,
+        0.13178
+      ],
+      "centroid_m": [
+        0.24813,
+        0.89402,
+        0.08764
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "尺骨與橈骨近端背面及骨間膜",
+        "insertion": "第 1 掌骨基部外側",
+        "innervation": "Posterior interosseous nerve (C7, C8)",
+        "action": "外展並伸展拇指腕掌關節（CMC）",
+        "blood_supply": "Posterior interosseous artery",
+        "clinical_correlation": "與拇短伸肌（EPB）共同構成解剖鼻煙壺外側界（第 1 伸肌室）；媽媽手（De Quervain tenosynovitis）即為此肌腱鞘發炎，Finkelstein test 陽性。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_abductor_pollicis_longus",
+      "group_id": "abductor_pollicis_longus",
+      "name_en": "Right Abductor pollicis longus",
+      "name_zh": "右側拇長外展肌（APL）",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38516"
+      ],
+      "official_fma_names": [
+        "right abductor pollicis longus"
+      ],
+      "source_obj_files": [
+        "FJ1484.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_abductor_pollicis_longus.glb",
+      "glb_bytes": 46516,
+      "vertex_count": 1439,
+      "face_count": 1874,
+      "bounds_min_m": [
+        -0.28943,
+        0.78875,
+        0.07005
+      ],
+      "bounds_max_m": [
+        -0.22754,
+        0.97078,
+        0.13178
+      ],
+      "centroid_m": [
+        -0.24813,
+        0.89402,
+        0.08764
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "尺骨與橈骨近端背面及骨間膜",
+        "insertion": "第 1 掌骨基部外側",
+        "innervation": "Posterior interosseous nerve (C7, C8)",
+        "action": "外展並伸展拇指腕掌關節（CMC）",
+        "blood_supply": "Posterior interosseous artery",
+        "clinical_correlation": "與拇短伸肌（EPB）共同構成解剖鼻煙壺外側界（第 1 伸肌室）；媽媽手（De Quervain tenosynovitis）即為此肌腱鞘發炎，Finkelstein test 陽性。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_extensor_pollicis_longus",
+      "group_id": "extensor_pollicis_longus",
+      "name_en": "Left Extensor pollicis longus",
+      "name_zh": "左側拇長伸肌（EPL）",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38523"
+      ],
+      "official_fma_names": [
+        "left extensor pollicis longus"
+      ],
+      "source_obj_files": [
+        "FJ1495M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_extensor_pollicis_longus.glb",
+      "glb_bytes": 35756,
+      "vertex_count": 1178,
+      "face_count": 1326,
+      "bounds_min_m": [
+        0.22463,
+        0.73304,
+        0.07569
+      ],
+      "bounds_max_m": [
+        0.31938,
+        0.93509,
+        0.16338
+      ],
+      "centroid_m": [
+        0.25323,
+        0.84645,
+        0.10349
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "尺骨中段 1/3 背面與骨間膜",
+        "insertion": "拇指遠端指骨基部背面（繞過 Lister's tubercle 轉向）",
+        "innervation": "Posterior interosseous nerve (C7, C8)",
+        "action": "伸展拇指遠端指間關節（IP）、MCP 與 CMC",
+        "blood_supply": "Posterior interosseous artery",
+        "clinical_correlation": "構成解剖鼻煙壺內側（尺側）界；遠端橈骨 Colles 骨折後可能因 Lister's tubercle 摩擦引發延遲性 EPL 肌腱斷裂。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_extensor_pollicis_longus",
+      "group_id": "extensor_pollicis_longus",
+      "name_en": "Right Extensor pollicis longus",
+      "name_zh": "右側拇長伸肌（EPL）",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA38522"
+      ],
+      "official_fma_names": [
+        "right extensor pollicis longus"
+      ],
+      "source_obj_files": [
+        "FJ1495.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_extensor_pollicis_longus.glb",
+      "glb_bytes": 35744,
+      "vertex_count": 1177,
+      "face_count": 1326,
+      "bounds_min_m": [
+        -0.31938,
+        0.73304,
+        0.07569
+      ],
+      "bounds_max_m": [
+        -0.22463,
+        0.93509,
+        0.16338
+      ],
+      "centroid_m": [
+        -0.25322,
+        0.84645,
+        0.10349
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "尺骨中段 1/3 背面與骨間膜",
+        "insertion": "拇指遠端指骨基部背面（繞過 Lister's tubercle 轉向）",
+        "innervation": "Posterior interosseous nerve (C7, C8)",
+        "action": "伸展拇指遠端指間關節（IP）、MCP 與 CMC",
+        "blood_supply": "Posterior interosseous artery",
+        "clinical_correlation": "構成解剖鼻煙壺內側（尺側）界；遠端橈骨 Colles 骨折後可能因 Lister's tubercle 摩擦引發延遲性 EPL 肌腱斷裂。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_dorsal_interossei_hand",
+      "group_id": "dorsal_interossei_hand",
+      "name_en": "Left Dorsal interossei of hand",
+      "name_zh": "左側手部背側骨間肌（DAB）",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA42405"
+      ],
+      "official_fma_names": [
+        "set of dorsal interossei of left hand"
+      ],
+      "source_obj_files": [
+        "FJ1509M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_dorsal_interossei_hand.glb",
+      "glb_bytes": 92508,
+      "vertex_count": 3756,
+      "face_count": 2618,
+      "bounds_min_m": [
+        0.23525,
+        0.71668,
+        0.11912
+      ],
+      "bounds_max_m": [
+        0.29695,
+        0.78556,
+        0.14486
+      ],
+      "centroid_m": [
+        0.26927,
+        0.7484,
+        0.1284
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "相鄰兩掌骨側面（雙羽狀，共 4 塊）",
+        "insertion": "第 2–4 指近端指骨基部與伸肌擴張部（遠離中指軸線）",
+        "innervation": "Deep branch of ulnar nerve (C8, T1)",
+        "action": "外展第 2–4 指（DAB = Dorsal ABduct），並協同蚓狀肌屈曲 MCP、伸展 PIP/DIP",
+        "blood_supply": "Deep palmar arch & Dorsal metacarpal arteries",
+        "clinical_correlation": "尺神經病變早期可見第一背側骨間肌（虎口處）明顯萎縮凹陷，且手指無法抵抗外力分開。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_dorsal_interossei_hand",
+      "group_id": "dorsal_interossei_hand",
+      "name_en": "Right Dorsal interossei of hand",
+      "name_zh": "右側手部背側骨間肌（DAB）",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA42404"
+      ],
+      "official_fma_names": [
+        "set of dorsal interossei of right hand"
+      ],
+      "source_obj_files": [
+        "FJ1509.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_dorsal_interossei_hand.glb",
+      "glb_bytes": 92608,
+      "vertex_count": 3762,
+      "face_count": 2618,
+      "bounds_min_m": [
+        -0.29695,
+        0.71668,
+        0.11912
+      ],
+      "bounds_max_m": [
+        -0.23525,
+        0.78556,
+        0.14486
+      ],
+      "centroid_m": [
+        -0.26927,
+        0.7484,
+        0.1284
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "相鄰兩掌骨側面（雙羽狀，共 4 塊）",
+        "insertion": "第 2–4 指近端指骨基部與伸肌擴張部（遠離中指軸線）",
+        "innervation": "Deep branch of ulnar nerve (C8, T1)",
+        "action": "外展第 2–4 指（DAB = Dorsal ABduct），並協同蚓狀肌屈曲 MCP、伸展 PIP/DIP",
+        "blood_supply": "Deep palmar arch & Dorsal metacarpal arteries",
+        "clinical_correlation": "尺神經病變早期可見第一背側骨間肌（虎口處）明顯萎縮凹陷，且手指無法抵抗外力分開。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_palmar_interossei_hand",
+      "group_id": "palmar_interossei_hand",
+      "name_en": "Left Palmar interossei of hand",
+      "name_zh": "左側手部掌側骨間肌（PAD）",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA42403"
+      ],
+      "official_fma_names": [
+        "set of palmar interossei of left hand"
+      ],
+      "source_obj_files": [
+        "FJ1511M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_palmar_interossei_hand.glb",
+      "glb_bytes": 32472,
+      "vertex_count": 1243,
+      "face_count": 966,
+      "bounds_min_m": [
+        0.2342,
+        0.71561,
+        0.12432
+      ],
+      "bounds_max_m": [
+        0.28147,
+        0.76708,
+        0.14647
+      ],
+      "centroid_m": [
+        0.2572,
+        0.74426,
+        0.13512
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "第 2、4、5 掌骨面向中指之掌側面（單羽狀，共 3 塊）",
+        "insertion": "第 2、4、5 指近端指骨基部與伸肌擴張部（朝向中指軸線）",
+        "innervation": "Deep branch of ulnar nerve (C8, T1)",
+        "action": "內收手指朝向中指（PAD = Palmar ADduct），並協助屈曲 MCP、伸展 IP",
+        "blood_supply": "Palmar metacarpal arteries (from Deep palmar arch)",
+        "clinical_correlation": "夾紙測試（Card test）無法夾住紙張即代表掌側骨間肌無力，指向尺神經深支受損。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_palmar_interossei_hand",
+      "group_id": "palmar_interossei_hand",
+      "name_en": "Right Palmar interossei of hand",
+      "name_zh": "右側手部掌側骨間肌（PAD）",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA42402"
+      ],
+      "official_fma_names": [
+        "set of palmar interossei of right hand"
+      ],
+      "source_obj_files": [
+        "FJ1511.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_palmar_interossei_hand.glb",
+      "glb_bytes": 32412,
+      "vertex_count": 1239,
+      "face_count": 966,
+      "bounds_min_m": [
+        -0.28147,
+        0.71561,
+        0.12432
+      ],
+      "bounds_max_m": [
+        -0.2342,
+        0.76708,
+        0.14647
+      ],
+      "centroid_m": [
+        -0.2572,
+        0.74425,
+        0.13512
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "第 2、4、5 掌骨面向中指之掌側面（單羽狀，共 3 塊）",
+        "insertion": "第 2、4、5 指近端指骨基部與伸肌擴張部（朝向中指軸線）",
+        "innervation": "Deep branch of ulnar nerve (C8, T1)",
+        "action": "內收手指朝向中指（PAD = Palmar ADduct），並協助屈曲 MCP、伸展 IP",
+        "blood_supply": "Palmar metacarpal arteries (from Deep palmar arch)",
+        "clinical_correlation": "夾紙測試（Card test）無法夾住紙張即代表掌側骨間肌無力，指向尺神經深支受損。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_lumbricals_hand",
+      "group_id": "lumbricals_hand",
+      "name_en": "Left Lumbricals of hand",
+      "name_zh": "左側手部蚓狀肌（Lumbricals）",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA42399"
+      ],
+      "official_fma_names": [
+        "set of lumbricals of left hand"
+      ],
+      "source_obj_files": [
+        "FJ1510M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_lumbricals_hand.glb",
+      "glb_bytes": 81188,
+      "vertex_count": 3012,
+      "face_count": 2668,
+      "bounds_min_m": [
+        0.22417,
+        0.68488,
+        0.12689
+      ],
+      "bounds_max_m": [
+        0.30004,
+        0.77491,
+        0.15828
+      ],
+      "centroid_m": [
+        0.26219,
+        0.73541,
+        0.13894
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "指深屈肌（FDP）肌腱（起於肌腱、止於肌腱擴張部之特殊構造）",
+        "insertion": "第 2–5 指伸肌擴張部橈側緣",
+        "innervation": "第 1–2 蚓狀肌（橈側）：Median nerve (C8, T1)；第 3–4 蚓狀肌（尺側）：Deep branch of Ulnar nerve (C8, T1)",
+        "action": "屈曲掌指關節（MCP）同時伸展指間關節（PIP & DIP，寫字姿勢）",
+        "blood_supply": "Superficial & Deep palmar arches",
+        "clinical_correlation": "尺神經受損導致第 3–4 蚓狀肌與骨間肌麻痺，使無名指與小指呈現 MCP 過伸、IP 屈曲之「尺爪手（Ulnar claw）」畸形。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_lumbricals_hand",
+      "group_id": "lumbricals_hand",
+      "name_en": "Right Lumbricals of hand",
+      "name_zh": "右側手部蚓狀肌（Lumbricals）",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA42398"
+      ],
+      "official_fma_names": [
+        "set of lumbricals of right hand"
+      ],
+      "source_obj_files": [
+        "FJ1510.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_lumbricals_hand.glb",
+      "glb_bytes": 81128,
+      "vertex_count": 3008,
+      "face_count": 2668,
+      "bounds_min_m": [
+        -0.30004,
+        0.68488,
+        0.12689
+      ],
+      "bounds_max_m": [
+        -0.22417,
+        0.77491,
+        0.15828
+      ],
+      "centroid_m": [
+        -0.26219,
+        0.7354,
+        0.13894
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "指深屈肌（FDP）肌腱（起於肌腱、止於肌腱擴張部之特殊構造）",
+        "insertion": "第 2–5 指伸肌擴張部橈側緣",
+        "innervation": "第 1–2 蚓狀肌（橈側）：Median nerve (C8, T1)；第 3–4 蚓狀肌（尺側）：Deep branch of Ulnar nerve (C8, T1)",
+        "action": "屈曲掌指關節（MCP）同時伸展指間關節（PIP & DIP，寫字姿勢）",
+        "blood_supply": "Superficial & Deep palmar arches",
+        "clinical_correlation": "尺神經受損導致第 3–4 蚓狀肌與骨間肌麻痺，使無名指與小指呈現 MCP 過伸、IP 屈曲之「尺爪手（Ulnar claw）」畸形。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_adductor_pollicis",
+      "group_id": "adductor_pollicis",
+      "name_en": "Left Adductor pollicis",
+      "name_zh": "左側拇收肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA46122",
+        "FMA46124"
+      ],
+      "official_fma_names": [
+        "oblique head of left adductor pollicis",
+        "transverse head of left adductor pollicis"
+      ],
+      "source_obj_files": [
+        "FJ1481M.obj",
+        "FJ1515M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_adductor_pollicis.glb",
+      "glb_bytes": 39976,
+      "vertex_count": 1378,
+      "face_count": 1412,
+      "bounds_min_m": [
+        0.25653,
+        0.73863,
+        0.12316
+      ],
+      "bounds_max_m": [
+        0.29976,
+        0.78978,
+        0.14707
+      ],
+      "centroid_m": [
+        0.27653,
+        0.76567,
+        0.13317
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "斜頭：第 2–3 掌骨基部與頭狀骨；橫頭：第 3 掌骨幹掌面",
+        "insertion": "拇指近端指骨基部內側（尺側）與內側籽骨",
+        "innervation": "Deep branch of ulnar nerve (C8, T1)",
+        "action": "強力內收拇指朝向掌心（捏紙動作主力）",
+        "blood_supply": "Deep palmar arch（橈動脈穿過斜頭與橫頭之間進入手掌）",
+        "clinical_correlation": "尺神經受損時拇收肌麻痺，病患捏紙時被迫改以正中神經支配的拇長屈肌（FPL）屈曲拇指 IP 代償，稱為 Froment sign 陽性。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_adductor_pollicis",
+      "group_id": "adductor_pollicis",
+      "name_en": "Right Adductor pollicis",
+      "name_zh": "右側拇收肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA46121",
+        "FMA46123"
+      ],
+      "official_fma_names": [
+        "oblique head of right adductor pollicis",
+        "transverse head of right adductor pollicis"
+      ],
+      "source_obj_files": [
+        "FJ1481.obj",
+        "FJ1515.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_adductor_pollicis.glb",
+      "glb_bytes": 39996,
+      "vertex_count": 1379,
+      "face_count": 1412,
+      "bounds_min_m": [
+        -0.29976,
+        0.73863,
+        0.12316
+      ],
+      "bounds_max_m": [
+        -0.25653,
+        0.78978,
+        0.14707
+      ],
+      "centroid_m": [
+        -0.27653,
+        0.76567,
+        0.13317
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "斜頭：第 2–3 掌骨基部與頭狀骨；橫頭：第 3 掌骨幹掌面",
+        "insertion": "拇指近端指骨基部內側（尺側）與內側籽骨",
+        "innervation": "Deep branch of ulnar nerve (C8, T1)",
+        "action": "強力內收拇指朝向掌心（捏紙動作主力）",
+        "blood_supply": "Deep palmar arch（橈動脈穿過斜頭與橫頭之間進入手掌）",
+        "clinical_correlation": "尺神經受損時拇收肌麻痺，病患捏紙時被迫改以正中神經支配的拇長屈肌（FPL）屈曲拇指 IP 代償，稱為 Froment sign 陽性。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_abductor_pollicis_brevis",
+      "group_id": "abductor_pollicis_brevis",
+      "name_en": "Left Abductor pollicis brevis",
+      "name_zh": "左側拇短外展肌（APB）",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA37387"
+      ],
+      "official_fma_names": [
+        "left abductor pollicis brevis"
+      ],
+      "source_obj_files": [
+        "FJ1483M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_abductor_pollicis_brevis.glb",
+      "glb_bytes": 21296,
+      "vertex_count": 711,
+      "face_count": 744,
+      "bounds_min_m": [
+        0.26335,
+        0.76991,
+        0.12302
+      ],
+      "bounds_max_m": [
+        0.30254,
+        0.80809,
+        0.15274
+      ],
+      "centroid_m": [
+        0.27993,
+        0.79256,
+        0.14222
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "屈肌支持帶、舟狀骨結節與大多角骨結節",
+        "insertion": "拇指近端指骨基部外側",
+        "innervation": "Recurrent branch of median nerve (C8, T1)",
+        "action": "外展拇指（垂直手掌平面抬起，Palmar abduction）並協助對掌",
+        "blood_supply": "Superficial palmar branch of radial artery",
+        "clinical_correlation": "腕隧道症候群（Carpal tunnel syndrome）長期壓迫正中神經會造成大魚際肌（以 APB 最易觀察）萎縮扁平。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_abductor_pollicis_brevis",
+      "group_id": "abductor_pollicis_brevis",
+      "name_en": "Right Abductor pollicis brevis",
+      "name_zh": "右側拇短外展肌（APB）",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA37386"
+      ],
+      "official_fma_names": [
+        "right abductor pollicis brevis"
+      ],
+      "source_obj_files": [
+        "FJ1483.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_abductor_pollicis_brevis.glb",
+      "glb_bytes": 21332,
+      "vertex_count": 713,
+      "face_count": 744,
+      "bounds_min_m": [
+        -0.30254,
+        0.76991,
+        0.12302
+      ],
+      "bounds_max_m": [
+        -0.26335,
+        0.80809,
+        0.15274
+      ],
+      "centroid_m": [
+        -0.27993,
+        0.79256,
+        0.14221
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "屈肌支持帶、舟狀骨結節與大多角骨結節",
+        "insertion": "拇指近端指骨基部外側",
+        "innervation": "Recurrent branch of median nerve (C8, T1)",
+        "action": "外展拇指（垂直手掌平面抬起，Palmar abduction）並協助對掌",
+        "blood_supply": "Superficial palmar branch of radial artery",
+        "clinical_correlation": "腕隧道症候群（Carpal tunnel syndrome）長期壓迫正中神經會造成大魚際肌（以 APB 最易觀察）萎縮扁平。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_opponens_pollicis",
+      "group_id": "opponens_pollicis",
+      "name_en": "Left Opponens pollicis",
+      "name_zh": "左側拇對掌肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA37391"
+      ],
+      "official_fma_names": [
+        "left opponens pollicis"
+      ],
+      "source_obj_files": [
+        "FJ1501M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_opponens_pollicis.glb",
+      "glb_bytes": 28696,
+      "vertex_count": 1015,
+      "face_count": 956,
+      "bounds_min_m": [
+        0.25804,
+        0.77383,
+        0.13038
+      ],
+      "bounds_max_m": [
+        0.30586,
+        0.806,
+        0.14897
+      ],
+      "centroid_m": [
+        0.27987,
+        0.78901,
+        0.14032
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "屈肌支持帶與大多角骨結節",
+        "insertion": "第 1 掌骨外側緣全長",
+        "innervation": "Recurrent branch of median nerve (C8, T1)",
+        "action": "拇指對掌（Opposition：內轉並橫越手掌觸碰其他指腹）",
+        "blood_supply": "Superficial palmar branch of radial artery",
+        "clinical_correlation": "正中神經反支表淺易於大魚際外傷受損（Million-dollar nerve），受損後喪失精細對掌捏握並形成猿手（Ape hand）。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_opponens_pollicis",
+      "group_id": "opponens_pollicis",
+      "name_en": "Right Opponens pollicis",
+      "name_zh": "右側拇對掌肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA37390"
+      ],
+      "official_fma_names": [
+        "right opponens pollicis"
+      ],
+      "source_obj_files": [
+        "FJ1501.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_opponens_pollicis.glb",
+      "glb_bytes": 28700,
+      "vertex_count": 1015,
+      "face_count": 956,
+      "bounds_min_m": [
+        -0.30586,
+        0.77383,
+        0.13038
+      ],
+      "bounds_max_m": [
+        -0.25804,
+        0.806,
+        0.14897
+      ],
+      "centroid_m": [
+        -0.27987,
+        0.78901,
+        0.14032
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "屈肌支持帶與大多角骨結節",
+        "insertion": "第 1 掌骨外側緣全長",
+        "innervation": "Recurrent branch of median nerve (C8, T1)",
+        "action": "拇指對掌（Opposition：內轉並橫越手掌觸碰其他指腹）",
+        "blood_supply": "Superficial palmar branch of radial artery",
+        "clinical_correlation": "正中神經反支表淺易於大魚際外傷受損（Million-dollar nerve），受損後喪失精細對掌捏握並形成猿手（Ape hand）。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "left_abductor_digiti_minimi_hand",
+      "group_id": "abductor_digiti_minimi_hand",
+      "name_en": "Left Abductor digiti minimi of hand",
+      "name_zh": "左側小指外展肌（ADM）",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA37397"
+      ],
+      "official_fma_names": [
+        "abductor digiti minimi of left hand"
+      ],
+      "source_obj_files": [
+        "FJ1466M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/left_abductor_digiti_minimi_hand.glb",
+      "glb_bytes": 17012,
+      "vertex_count": 620,
+      "face_count": 508,
+      "bounds_min_m": [
+        0.22082,
+        0.72964,
+        0.13062
+      ],
+      "bounds_max_m": [
+        0.23818,
+        0.79468,
+        0.14891
+      ],
+      "centroid_m": [
+        0.22833,
+        0.76325,
+        0.14118
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "豆狀骨（Pisiform）與 FCU 肌腱",
+        "insertion": "第 5 指近端指骨基部尺側與伸肌擴張部",
+        "innervation": "Deep branch of ulnar nerve (C8, T1)",
+        "action": "外展小指並協助屈曲第 5 掌指關節",
+        "blood_supply": "Deep palmar branch of ulnar artery",
+        "clinical_correlation": "為小魚際（Hypothenar）最表淺之肌肉，臨床神經傳導檢查（NCS）常於 ADM 置放電極測尺神經運動傳導速度。",
+        "sources": [
+          "Gray's Anatomy 42nd Ed.",
+          "Moore's Clinically Oriented Anatomy",
+          "FMA / BodyParts3D 4.0"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
+    },
+    {
+      "structure_id": "right_abductor_digiti_minimi_hand",
+      "group_id": "abductor_digiti_minimi_hand",
+      "name_en": "Right Abductor digiti minimi of hand",
+      "name_zh": "右側小指外展肌（ADM）",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Upper Limb",
+      "fma_ids": [
+        "FMA37396"
+      ],
+      "official_fma_names": [
+        "abductor digiti minimi of right hand"
+      ],
+      "source_obj_files": [
+        "FJ1466.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/upper_limb/right_abductor_digiti_minimi_hand.glb",
+      "glb_bytes": 17096,
+      "vertex_count": 625,
+      "face_count": 508,
+      "bounds_min_m": [
+        -0.23818,
+        0.72964,
+        0.13062
+      ],
+      "bounds_max_m": [
+        -0.22082,
+        0.79468,
+        0.14891
+      ],
+      "centroid_m": [
+        -0.22833,
+        0.76325,
+        0.14118
+      ],
+      "education": {
+        "category": "muscle",
+        "origin": "豆狀骨（Pisiform）與 FCU 肌腱",
+        "insertion": "第 5 指近端指骨基部尺側與伸肌擴張部",
+        "innervation": "Deep branch of ulnar nerve (C8, T1)",
+        "action": "外展小指並協助屈曲第 5 掌指關節",
+        "blood_supply": "Deep palmar branch of ulnar artery",
+        "clinical_correlation": "為小魚際（Hypothenar）最表淺之肌肉，臨床神經傳導檢查（NCS）常於 ADM 置放電極測尺神經運動傳導速度。",
         "sources": [
           "Gray's Anatomy 42nd Ed.",
           "Moore's Clinically Oriented Anatomy",

@@ -217,7 +217,19 @@ export default function App() {
   };
 
   const handleMigrateVersionInk = async (migratedLayers: InkLayer[], _targetVersionId: string) => {
+    const now = new Date().toISOString();
     await db.inkLayers.bulkPut(migratedLayers);
+    await db.syncEvents.bulkPut(
+      migratedLayers.map((layer) => ({
+        eventId: generateEventId('evt_mig_ink'),
+        deviceId: settings.deviceId,
+        entityType: 'ink_layer' as const,
+        entityId: layer.id,
+        op: 'upsert' as const,
+        payload: layer,
+        createdAt: now,
+      }))
+    );
     setInkLayers(await db.inkLayers.toArray());
   };
 
@@ -238,15 +250,25 @@ export default function App() {
   const handleImportSubtitles = async (videoId: string, rawText: string) => {
     const vid = await db.videoAssets.get(videoId);
     if (!vid) return;
+    const now = new Date().toISOString();
     const segments = parseAuthorizedVttOrSrt(rawText);
     const updated: VideoAsset = {
       ...vid,
       captionStatus: 'verified_by_user',
       captionStatusNote: `已匯入授權字幕共 ${segments.length} 段（保留繁中／英文醫學縮寫）`,
-      lastCheckedAt: new Date().toISOString(),
+      lastCheckedAt: now,
       segments,
     };
     await db.videoAssets.put(updated);
+    await db.syncEvents.put({
+      eventId: generateEventId('evt_sub'),
+      deviceId: settings.deviceId,
+      entityType: 'subtitle',
+      entityId: updated.id,
+      op: 'upsert',
+      payload: updated,
+      createdAt: now,
+    });
     setVideos(await db.videoAssets.toArray());
   };
 
@@ -263,6 +285,15 @@ export default function App() {
     });
     if (nextSrs) {
       await db.srsStates.put(nextSrs);
+      await db.syncEvents.put({
+        eventId: generateEventId('evt_srs'),
+        deviceId: settings.deviceId,
+        entityType: 'srs_state',
+        entityId: nextSrs.knowledgePointId,
+        op: 'upsert',
+        payload: nextSrs,
+        createdAt: new Date().toISOString(),
+      });
     }
     setAttempts(await db.attempts.toArray());
     setSrsStates(await db.srsStates.toArray());
@@ -270,17 +301,73 @@ export default function App() {
 
   const handleUpdateSrs = async (state: SrsState) => {
     await db.srsStates.put(state);
+    await db.syncEvents.put({
+      eventId: generateEventId('evt_srs'),
+      deviceId: settings.deviceId,
+      entityType: 'srs_state',
+      entityId: state.knowledgePointId,
+      op: 'upsert',
+      payload: state,
+      createdAt: new Date().toISOString(),
+    });
     setSrsStates(await db.srsStates.toArray());
   };
 
   const handleAddRealExamRecord = async (rec: RealExamRecord) => {
     await db.realExamRecords.put(rec);
+    await db.syncEvents.put({
+      eventId: generateEventId('evt_real'),
+      deviceId: settings.deviceId,
+      entityType: 'real_exam',
+      entityId: rec.id,
+      op: 'upsert',
+      payload: rec,
+      createdAt: new Date().toISOString(),
+    });
     setRealExamRecords(await db.realExamRecords.toArray());
   };
 
   const handleQueueTutorQuestion = async (q: PendingTutorQuestion) => {
     await db.pendingTutorQuestions.put(q);
+    await db.syncEvents.put({
+      eventId: generateEventId('evt_ptq'),
+      deviceId: settings.deviceId,
+      entityType: 'pending_tutor_question',
+      entityId: q.id,
+      op: 'upsert',
+      payload: q,
+      createdAt: q.createdAt,
+    });
     setPendingQuestions(await db.pendingTutorQuestions.toArray());
+  };
+
+  const handleSaveMaterialVersion = async (material: Material, version: MaterialVersion) => {
+    const now = new Date().toISOString();
+    await db.materials.put(material);
+    await db.materialVersions.put(version);
+    const { localBlob: _omitBlob, ...versionMeta } = version;
+    await db.syncEvents.bulkPut([
+      {
+        eventId: generateEventId('evt_mat'),
+        deviceId: settings.deviceId,
+        entityType: 'material_meta',
+        entityId: material.id,
+        op: 'upsert',
+        payload: material,
+        createdAt: now,
+      },
+      {
+        eventId: generateEventId('evt_mver'),
+        deviceId: settings.deviceId,
+        entityType: 'material_version',
+        entityId: version.versionId,
+        op: 'upsert',
+        payload: versionMeta,
+        createdAt: now,
+      },
+    ]);
+    setMaterials(await db.materials.toArray());
+    setVersions(await db.materialVersions.toArray());
   };
 
   const handleExportJson = async () => {
@@ -450,6 +537,7 @@ export default function App() {
             onQueueTutorQuestion={handleQueueTutorQuestion}
             onUpdateSettings={handleUpdateSettings}
             onMigrateVersionInk={handleMigrateVersionInk}
+            onSaveMaterialVersion={handleSaveMaterialVersion}
           />
         )}
 

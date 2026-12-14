@@ -97,6 +97,8 @@ export interface MaterialVersion {
   };
   /** Optional local PDF blob stored in IndexedDB (never bundled in public build) */
   localBlob?: Blob;
+  /** Verified SHA-256 once cross-device blob upload/download succeeds */
+  syncedBlobHash?: string;
   isTestFixture?: boolean;
 }
 
@@ -305,7 +307,16 @@ export interface RealExamRecord {
 export interface SyncEvent {
   eventId: string;
   deviceId: string;
-  entityType: 'attempt' | 'ink_layer' | 'bookmark' | 'srs_state' | 'real_exam' | 'material_meta';
+  entityType:
+    | 'attempt'
+    | 'ink_layer'
+    | 'bookmark'
+    | 'srs_state'
+    | 'real_exam'
+    | 'material_meta'
+    | 'material_version'
+    | 'subtitle'
+    | 'pending_tutor_question';
   entityId: string;
   op: 'upsert' | 'delete';
   payload: unknown;
@@ -334,6 +345,13 @@ export interface PendingTutorQuestion {
   answer?: string;
 }
 
+export interface LocalBackupRecord {
+  id: string;
+  createdAt: string;
+  reason: 'pre_first_sync' | 'manual';
+  payload: unknown;
+}
+
 export interface AppSettings {
   id: 'singleton';
   deviceId: string;
@@ -351,5 +369,7 @@ export interface AppSettings {
     updatedAt: string;
   };
   lastSyncAt?: string;
+  lastCloudRevision?: number;
+  lastCloudModifiedTime?: string;
   driveConnected: boolean;
 }

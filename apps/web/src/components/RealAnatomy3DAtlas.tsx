@@ -726,7 +726,7 @@ export const RealAnatomy3DAtlas: React.FC = () => {
               真實 3D 人體解剖圖譜｜第一階段：上肢解剖（BodyParts3D 4.0 · CC BY 4.0）
             </h2>
             <span className="small muted">
-              已載入真實 GLB：{loadedCount} / {activeStructures.length} 個（總計 38 雙側構造 · 保留原始解剖空間關係）
+              已載入真實 GLB：{loadedCount} / {activeStructures.length} 個（總計 {manifest?.structures.length ?? 0} 雙側構造 · 保留原始解剖空間關係）
               {loadMs !== null ? ` · 載入耗時 ${loadMs} ms` : ''}
             </span>
           </div>

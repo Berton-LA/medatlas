@@ -116,6 +116,52 @@ def validate_models(data_dir: Path, web_public_anatomy_dir: Path, repo_root: Pat
                 }
             )
 
+    # P1: Check Hand Interossei / Lumbricals / Adductor pollicis anatomical proximity to Metacarpals (< 0.08 m)
+    for side in ("right", "left"):
+        mc = centroids_by_id.get(f"{side}_metacarpals")
+        if mc:
+            for hand_muscle, label in (
+                ("dorsal_interossei_hand", "Dorsal Interossei"),
+                ("palmar_interossei_hand", "Palmar Interossei"),
+                ("lumbricals_hand", "Lumbricals"),
+                ("adductor_pollicis", "Adductor Pollicis"),
+            ):
+                hm = centroids_by_id.get(f"{side}_{hand_muscle}")
+                if hm:
+                    dist = float(np.linalg.norm(np.array(mc) - np.array(hm)))
+                    spatial_checks.append(
+                        {
+                            "check": f"{side.upper()} {label} proximity to Metacarpals (< 0.08 m)",
+                            "passed": dist < 0.08,
+                            "distance_m": round(dist, 4),
+                        }
+                    )
+
+    # P1: Check Forearm Flexor/Extensor muscles Y-centroid strictly between Humerus and Carpal bones
+    for side in ("right", "left"):
+        hum = centroids_by_id.get(f"{side}_humerus")
+        carp = centroids_by_id.get(f"{side}_carpal_bones")
+        if hum and carp:
+            forearm_ids = [
+                f"{side}_pronator_teres",
+                f"{side}_flexor_carpi_radialis",
+                f"{side}_flexor_carpi_ulnaris",
+                f"{side}_flexor_digitorum_superficialis",
+                f"{side}_flexor_digitorum_profundus",
+                f"{side}_brachioradialis",
+                f"{side}_extensor_digitorum",
+                f"{side}_supinator",
+            ]
+            ys_forearm = {sid: round(centroids_by_id[sid][1], 4) for sid in forearm_ids if sid in centroids_by_id}
+            in_range = bool(ys_forearm) and all(hum[1] > y > carp[1] for y in ys_forearm.values())
+            spatial_checks.append(
+                {
+                    "check": f"{side.upper()} Forearm muscles Y-centroids strictly between Humerus ({hum[1]:.3f}m) and Carpals ({carp[1]:.3f}m)",
+                    "passed": in_range,
+                    "y_centroids_m": ys_forearm,
+                }
+            )
+
     all_spatial_passed = all(c["passed"] for c in spatial_checks)
     now = datetime.now(timezone.utc).isoformat()
 

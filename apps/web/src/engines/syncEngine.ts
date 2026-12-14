@@ -19,6 +19,15 @@ export interface MergeResult {
  * - Detects concurrent edits to the same mutable entity (e.g. ink_layer) from different devices
  *   within an overlapping window and emits a non-destructive SyncConflict instead of silent overwrite.
  */
+const MUTABLE_ENTITY_TYPES = new Set<SyncEvent['entityType']>([
+  'ink_layer',
+  'srs_state',
+  'real_exam',
+  'material_version',
+  'subtitle',
+  'pending_tutor_question',
+]);
+
 export function mergeSyncEventLogs(
   localEvents: SyncEvent[],
   remoteEvents: SyncEvent[]
@@ -35,7 +44,7 @@ export function mergeSyncEventLogs(
   // Track latest local event per mutable entity for conflict detection
   const latestLocalByEntity = new Map<string, SyncEvent>();
   for (const ev of localEvents) {
-    if (ev.entityType === 'ink_layer' || ev.entityType === 'srs_state') {
+    if (MUTABLE_ENTITY_TYPES.has(ev.entityType)) {
       const key = `${ev.entityType}::${ev.entityId}`;
       const existing = latestLocalByEntity.get(key);
       if (!existing || ev.createdAt > existing.createdAt) {
@@ -51,7 +60,7 @@ export function mergeSyncEventLogs(
     }
 
     // Check concurrent conflict on same mutable entity from a different device
-    if (rem.entityType === 'ink_layer' || rem.entityType === 'srs_state') {
+    if (MUTABLE_ENTITY_TYPES.has(rem.entityType)) {
       const key = `${rem.entityType}::${rem.entityId}`;
       const localMatch = latestLocalByEntity.get(key);
       if (

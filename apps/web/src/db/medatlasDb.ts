@@ -5,6 +5,7 @@ import type {
   ExamPaper,
   InkLayer,
   KnowledgePoint,
+  LocalBackupRecord,
   Material,
   MaterialVersion,
   PendingTutorQuestion,
@@ -32,6 +33,7 @@ export class MedAtlasDatabase extends Dexie {
   syncEvents!: Table<SyncEvent, string>;
   syncConflicts!: Table<SyncConflict, string>;
   pendingTutorQuestions!: Table<PendingTutorQuestion, string>;
+  localBackups!: Table<LocalBackupRecord, string>;
   settings!: Table<AppSettings, string>;
 
   constructor(dbName = 'MedAtlasV2DB') {
@@ -52,6 +54,9 @@ export class MedAtlasDatabase extends Dexie {
       syncConflicts: 'id, entityType, entityId, resolved',
       pendingTutorQuestions: 'id, status, createdAt',
       settings: 'id',
+    });
+    this.version(2).stores({
+      localBackups: 'id, createdAt, reason',
     });
   }
 }

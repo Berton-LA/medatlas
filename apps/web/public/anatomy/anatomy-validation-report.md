@@ -1,6 +1,6 @@
 # MedAtlas 3D Anatomy Validation Report
 
-- **Generated (UTC)**: `2026-12-14T15:57:17.879033+00:00`
+- **Generated (UTC)**: `2026-12-14T16:24:32.114135+00:00`
 - **Primary Official Dataset**: BodyParts3D 4.0 (DBCLS, CC BY 4.0)
 
 ## 1. Summary Metrics
@@ -8,8 +8,8 @@
 - Official OBJ files extracted (`partof` + `isa`): **2234**
 - Official OBJ files matched to FMA concepts: **2234**
 - Unidentified OBJ files: **0**
-- Stage 1 Upper Limb GLB models converted: **38** (3.67 MB total)
-- Technical GLB geometry integrity checks passed: **38 / 38**
+- Stage 1 Upper Limb GLB models converted: **88** (7.02 MB total)
+- Technical GLB geometry integrity checks passed: **88 / 88**
 - Automated anatomical spatial & laterality checks passed: **YES**
 - Stage 1 target structures missing from BodyParts3D 4.0: **6** (see `missing-structures.json`)
 
@@ -17,7 +17,7 @@
 
 | Layer | Status | Details |
 |---|---|---|
-| **Technical Load & Mesh Integrity** | `PASSED` | All 38 GLB meshes reload cleanly via `trimesh`, have finite coordinates, valid bounding extents, and zero per-mesh centering distortion. |
+| **Technical Load & Mesh Integrity** | `PASSED` | All 88 GLB meshes reload cleanly via `trimesh`, have finite coordinates, valid bounding extents, and zero per-mesh centering distortion. |
 | **Automated Anatomical Spatial & Laterality Rules** | `PASSED` | Verified `+X = Patient Left / -X = Patient Right`, `Clavicle > Humerus > Radius > Carpals > Metacarpals > Phalanges` superior-inferior ordering, and rotator cuff proximity to scapula. |
 | **Clinical Visual Sign-Off (Instructor / Medical Student Review)** | `PENDING_USER_REVIEW` | Technical & FMA spatial checks passed; final clinical sign-off on visual details & iPad Safari real-device touch performance remains user-verified. |
 
@@ -31,6 +31,26 @@
   - Distance: `0.0475 m`
 - **PASS** — LEFT Supraspinatus anatomical proximity to Scapula (< 0.15 m)
   - Distance: `0.0475 m`
+- **PASS** — RIGHT Dorsal Interossei proximity to Metacarpals (< 0.08 m)
+  - Distance: `0.0114 m`
+- **PASS** — RIGHT Palmar Interossei proximity to Metacarpals (< 0.08 m)
+  - Distance: `0.0168 m`
+- **PASS** — RIGHT Lumbricals proximity to Metacarpals (< 0.08 m)
+  - Distance: `0.0249 m`
+- **PASS** — RIGHT Adductor Pollicis proximity to Metacarpals (< 0.08 m)
+  - Distance: `0.0145 m`
+- **PASS** — LEFT Dorsal Interossei proximity to Metacarpals (< 0.08 m)
+  - Distance: `0.0114 m`
+- **PASS** — LEFT Palmar Interossei proximity to Metacarpals (< 0.08 m)
+  - Distance: `0.0168 m`
+- **PASS** — LEFT Lumbricals proximity to Metacarpals (< 0.08 m)
+  - Distance: `0.025 m`
+- **PASS** — LEFT Adductor Pollicis proximity to Metacarpals (< 0.08 m)
+  - Distance: `0.0145 m`
+- **PASS** — RIGHT Forearm muscles Y-centroids strictly between Humerus (1.187m) and Carpals (0.796m)
+  - Centroid Y (m): `{"right_pronator_teres": 0.9924, "right_flexor_carpi_radialis": 0.9377, "right_flexor_carpi_ulnaris": 0.9432, "right_flexor_digitorum_superficialis": 0.8994, "right_flexor_digitorum_profundus": 0.8644, "right_brachioradialis": 0.9992, "right_extensor_digitorum": 0.865, "right_supinator": 0.9962}`
+- **PASS** — LEFT Forearm muscles Y-centroids strictly between Humerus (1.187m) and Carpals (0.796m)
+  - Centroid Y (m): `{"left_pronator_teres": 0.9924, "left_flexor_carpi_radialis": 0.9378, "left_flexor_carpi_ulnaris": 0.9432, "left_flexor_digitorum_superficialis": 0.8994, "left_flexor_digitorum_profundus": 0.8644, "left_brachioradialis": 0.9992, "left_extensor_digitorum": 0.865, "left_supinator": 0.9962}`
 
 ## 4. Converted Stage 1 Upper Limb GLB Inventory
 
@@ -66,6 +86,56 @@
 | `right_biceps_brachii` | Right Biceps brachii | 右側肱二頭肌 | Muscular System | 2,792 | 3,282 | 83.0 | PASS |
 | `left_triceps_brachii` | Left Triceps brachii | 左側肱三頭肌 | Muscular System | 3,402 | 5,026 | 113.0 | PASS |
 | `right_triceps_brachii` | Right Triceps brachii | 右側肱三頭肌 | Muscular System | 3,403 | 5,026 | 113.0 | PASS |
+| `left_brachialis` | Left Brachialis | 左側肱肌 | Muscular System | 1,256 | 1,746 | 41.0 | PASS |
+| `right_brachialis` | Right Brachialis | 右側肱肌 | Muscular System | 1,266 | 1,746 | 41.2 | PASS |
+| `left_coracobrachialis` | Left Coracobrachialis | 左側喙肱肌 | Muscular System | 449 | 444 | 13.2 | PASS |
+| `right_coracobrachialis` | Right Coracobrachialis | 右側喙肱肌 | Muscular System | 451 | 444 | 13.2 | PASS |
+| `left_pronator_teres` | Left Pronator teres | 左側旋前圓肌 | Muscular System | 2,390 | 2,886 | 72.1 | PASS |
+| `right_pronator_teres` | Right Pronator teres | 右側旋前圓肌 | Muscular System | 2,379 | 2,886 | 72.0 | PASS |
+| `left_flexor_carpi_radialis` | Left Flexor carpi radialis | 左側橈側屈腕肌（FCR） | Muscular System | 819 | 1,148 | 27.2 | PASS |
+| `right_flexor_carpi_radialis` | Right Flexor carpi radialis | 右側橈側屈腕肌（FCR） | Muscular System | 819 | 1,148 | 27.2 | PASS |
+| `left_palmaris_longus` | Left Palmaris longus | 左側掌長肌 | Muscular System | 4,469 | 4,968 | 129.0 | PASS |
+| `right_palmaris_longus` | Right Palmaris longus | 右側掌長肌 | Muscular System | 4,471 | 4,968 | 129.0 | PASS |
+| `left_flexor_carpi_ulnaris` | Left Flexor carpi ulnaris | 左側尺側屈腕肌（FCU） | Muscular System | 3,601 | 4,194 | 106.4 | PASS |
+| `right_flexor_carpi_ulnaris` | Right Flexor carpi ulnaris | 右側尺側屈腕肌（FCU） | Muscular System | 3,602 | 4,194 | 106.4 | PASS |
+| `left_flexor_digitorum_superficialis` | Left Flexor digitorum superficialis | 左側指淺屈肌（FDS） | Muscular System | 6,742 | 9,564 | 218.4 | PASS |
+| `right_flexor_digitorum_superficialis` | Right Flexor digitorum superficialis | 右側指淺屈肌（FDS） | Muscular System | 6,745 | 9,564 | 218.5 | PASS |
+| `left_flexor_digitorum_profundus` | Left Flexor digitorum profundus | 左側指深屈肌（FDP） | Muscular System | 3,852 | 4,838 | 117.9 | PASS |
+| `right_flexor_digitorum_profundus` | Right Flexor digitorum profundus | 右側指深屈肌（FDP） | Muscular System | 3,857 | 4,838 | 117.9 | PASS |
+| `left_flexor_pollicis_longus` | Left Flexor pollicis longus | 左側拇長屈肌（FPL） | Muscular System | 1,783 | 1,442 | 45.7 | PASS |
+| `right_flexor_pollicis_longus` | Right Flexor pollicis longus | 右側拇長屈肌（FPL） | Muscular System | 1,781 | 1,442 | 45.7 | PASS |
+| `left_pronator_quadratus` | Left Pronator quadratus | 左側旋前方肌 | Muscular System | 2,259 | 1,838 | 57.8 | PASS |
+| `right_pronator_quadratus` | Right Pronator quadratus | 右側旋前方肌 | Muscular System | 2,257 | 1,838 | 57.8 | PASS |
+| `left_brachioradialis` | Left Brachioradialis | 左側肱橈肌 | Muscular System | 3,272 | 4,874 | 109.2 | PASS |
+| `right_brachioradialis` | Right Brachioradialis | 右側肱橈肌 | Muscular System | 3,270 | 4,874 | 109.2 | PASS |
+| `left_extensor_carpi_radialis_longus` | Left Extensor carpi radialis longus | 左側橈側伸腕長肌（ECRL） | Muscular System | 1,702 | 2,474 | 56.6 | PASS |
+| `right_extensor_carpi_radialis_longus` | Right Extensor carpi radialis longus | 右側橈側伸腕長肌（ECRL） | Muscular System | 1,696 | 2,474 | 56.5 | PASS |
+| `left_extensor_carpi_radialis_brevis` | Left Extensor carpi radialis brevis | 左側橈側伸腕短肌（ECRB） | Muscular System | 1,564 | 2,098 | 50.0 | PASS |
+| `right_extensor_carpi_radialis_brevis` | Right Extensor carpi radialis brevis | 右側橈側伸腕短肌（ECRB） | Muscular System | 1,564 | 2,098 | 50.0 | PASS |
+| `left_extensor_digitorum` | Left Extensor digitorum | 左側伸指肌（ED） | Muscular System | 3,350 | 4,294 | 103.6 | PASS |
+| `right_extensor_digitorum` | Right Extensor digitorum | 右側伸指肌（ED） | Muscular System | 3,355 | 4,294 | 103.7 | PASS |
+| `left_extensor_carpi_ulnaris` | Left Extensor carpi ulnaris | 左側尺側伸腕肌（ECU） | Muscular System | 4,099 | 3,394 | 104.8 | PASS |
+| `right_extensor_carpi_ulnaris` | Right Extensor carpi ulnaris | 右側尺側伸腕肌（ECU） | Muscular System | 4,089 | 3,394 | 104.6 | PASS |
+| `left_supinator` | Left Supinator | 左側旋後肌 | Muscular System | 2,379 | 3,110 | 74.6 | PASS |
+| `right_supinator` | Right Supinator | 右側旋後肌 | Muscular System | 2,368 | 3,110 | 74.4 | PASS |
+| `left_abductor_pollicis_longus` | Left Abductor pollicis longus | 左側拇長外展肌（APL） | Muscular System | 1,439 | 1,874 | 45.4 | PASS |
+| `right_abductor_pollicis_longus` | Right Abductor pollicis longus | 右側拇長外展肌（APL） | Muscular System | 1,439 | 1,874 | 45.4 | PASS |
+| `left_extensor_pollicis_longus` | Left Extensor pollicis longus | 左側拇長伸肌（EPL） | Muscular System | 1,178 | 1,326 | 34.9 | PASS |
+| `right_extensor_pollicis_longus` | Right Extensor pollicis longus | 右側拇長伸肌（EPL） | Muscular System | 1,177 | 1,326 | 34.9 | PASS |
+| `left_dorsal_interossei_hand` | Left Dorsal interossei of hand | 左側手部背側骨間肌（DAB） | Muscular System | 3,756 | 2,618 | 90.3 | PASS |
+| `right_dorsal_interossei_hand` | Right Dorsal interossei of hand | 右側手部背側骨間肌（DAB） | Muscular System | 3,762 | 2,618 | 90.4 | PASS |
+| `left_palmar_interossei_hand` | Left Palmar interossei of hand | 左側手部掌側骨間肌（PAD） | Muscular System | 1,243 | 966 | 31.7 | PASS |
+| `right_palmar_interossei_hand` | Right Palmar interossei of hand | 右側手部掌側骨間肌（PAD） | Muscular System | 1,239 | 966 | 31.7 | PASS |
+| `left_lumbricals_hand` | Left Lumbricals of hand | 左側手部蚓狀肌（Lumbricals） | Muscular System | 3,012 | 2,668 | 79.3 | PASS |
+| `right_lumbricals_hand` | Right Lumbricals of hand | 右側手部蚓狀肌（Lumbricals） | Muscular System | 3,008 | 2,668 | 79.2 | PASS |
+| `left_adductor_pollicis` | Left Adductor pollicis | 左側拇收肌 | Muscular System | 1,378 | 1,412 | 39.0 | PASS |
+| `right_adductor_pollicis` | Right Adductor pollicis | 右側拇收肌 | Muscular System | 1,379 | 1,412 | 39.1 | PASS |
+| `left_abductor_pollicis_brevis` | Left Abductor pollicis brevis | 左側拇短外展肌（APB） | Muscular System | 711 | 744 | 20.8 | PASS |
+| `right_abductor_pollicis_brevis` | Right Abductor pollicis brevis | 右側拇短外展肌（APB） | Muscular System | 713 | 744 | 20.8 | PASS |
+| `left_opponens_pollicis` | Left Opponens pollicis | 左側拇對掌肌 | Muscular System | 1,015 | 956 | 28.0 | PASS |
+| `right_opponens_pollicis` | Right Opponens pollicis | 右側拇對掌肌 | Muscular System | 1,015 | 956 | 28.0 | PASS |
+| `left_abductor_digiti_minimi_hand` | Left Abductor digiti minimi of hand | 左側小指外展肌（ADM） | Muscular System | 620 | 508 | 16.6 | PASS |
+| `right_abductor_digiti_minimi_hand` | Right Abductor digiti minimi of hand | 右側小指外展肌（ADM） | Muscular System | 625 | 508 | 16.7 | PASS |
 | `left_axillary_artery` | Left Axillary artery | 左側腋動脈 | Cardiovascular System | 902 | 1,800 | 36.1 | PASS |
 | `right_axillary_artery` | Right Axillary artery | 右側腋動脈 | Cardiovascular System | 915 | 1,826 | 36.7 | PASS |
 | `left_brachial_artery` | Left Brachial artery | 左側肱動脈 | Cardiovascular System | 1,737 | 3,470 | 68.8 | PASS |

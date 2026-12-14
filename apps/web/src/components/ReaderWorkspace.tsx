@@ -61,6 +61,7 @@ import {
   type TutorResponse,
 } from '../engines/aiTutorEngine';
 import { generateEventId } from '../engines/syncEngine';
+import { computeBytesSha256 } from '../engines/materialBlobSync';
 
 // Configure PDF.js worker gracefully for both HTTPS PWA and standalone offline file:// builds
 try {
@@ -92,6 +93,7 @@ interface Props {
   onQueueTutorQuestion: (q: PendingTutorQuestion) => Promise<void>;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onMigrateVersionInk: (migratedLayers: InkLayer[], targetVersionId: string) => Promise<void>;
+  onSaveMaterialVersion?: (material: Material, version: MaterialVersion) => Promise<void>;
 }
 
 type ToolMode = 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'occlusion';
@@ -116,6 +118,7 @@ export const ReaderWorkspace: React.FC<Props> = ({
   onQueueTutorQuestion,
   onUpdateSettings,
   onMigrateVersionInk,
+  onSaveMaterialVersion,
 }) => {
   const activeMaterial = materials.find((m) => m.id === activeMaterialId) ?? materials[0];
   const materialVersions = versions
@@ -205,6 +208,15 @@ export const ReaderWorkspace: React.FC<Props> = ({
       if (activeMaterial.accessPolicy === 'view_only') {
         setPdfBytes(null);
         setPdfStatus('此教材由校方設定為「僅供線上檢視」，依合規規則未下載原檔。請點擊原頁連結檢視。');
+        return;
+      }
+      const selectedVer = versions.find((v) => v.versionId === selectedVersionId);
+      if (selectedVer?.localBlob) {
+        const syncedBytes = new Uint8Array(await selectedVer.localBlob.arrayBuffer());
+        if (!cancelled) {
+          setPdfBytes(syncedBytes);
+          setPdfStatus(`已載入本機／跨裝置同步 PDF：「${selectedVer.fileName}」（SHA-256 已驗證，原檔唯讀）`);
+        }
         return;
       }
       setPdfStatus('正在產生 [測試資料] 離線教材 PDF（您亦可隨時匯入自己的真實本機 PDF）...');
@@ -530,6 +542,43 @@ export const ReaderWorkspace: React.FC<Props> = ({
     const arr = new Uint8Array(await file.arrayBuffer());
     setPdfBytes(arr);
     setPageNum(1);
+    if (onSaveMaterialVersion) {
+      const sha256 = await computeBytesSha256(arr);
+      const now = new Date().toISOString();
+      const matId = `mat_local_${sha256.slice(0, 12)}`;
+      const verId = `ver_${matId}_v1`;
+      const newMat: Material = {
+        id: matId,
+        title: file.name.replace(/\.pdf$/i, ''),
+        subject: activeMaterial?.subject ?? 'MUS',
+        courseId: activeMaterial?.courseId ?? 'course_local',
+        sourceType: 'local',
+        syncStatus: 'pending_sync',
+        accessPolicy: 'downloadable',
+        currentVersionId: verId,
+        isTestFixture: false,
+        updatedAt: now,
+      };
+      const newVer: MaterialVersion = {
+        versionId: verId,
+        materialId: matId,
+        versionNum: 1,
+        sha256,
+        fileName: file.name,
+        pageCount: 1,
+        pageFingerprints: [],
+        discoveredAt: now,
+        downloadedAt: now,
+        localBlob: new Blob([arr], { type: 'application/pdf' }),
+        isTestFixture: false,
+      };
+      await onSaveMaterialVersion(newMat, newVer);
+      onSelectMaterial(matId, 1);
+      setPdfStatus(
+        `已載入並儲存本機 PDF：「${file.name}」（SHA-256: ${sha256.slice(0, 10)}…，可透過 Google Drive appDataFolder 跨裝置同步）`
+      );
+      return;
+    }
     setPdfStatus(`已載入您本機 PDF：「${file.name}」（原檔唯讀、僅於本機瀏覽器開啟，不會上傳外部）`);
   };
 

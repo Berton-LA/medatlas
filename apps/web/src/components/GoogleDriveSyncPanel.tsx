@@ -22,6 +22,7 @@ import {
   syncWithGoogleDriveAppData,
   type DriveSyncState,
 } from '../engines/googleDriveSync';
+import { syncMaterialBlobsWithAppData } from '../engines/materialBlobSync';
 import type { AppSettings, SyncConflict } from '../types/models';
 import { db } from '../db/medatlasDb';
 
@@ -59,13 +60,12 @@ export const GoogleDriveSyncPanel: React.FC<Props> = ({
     getConfiguredGoogleClientId() ? 'disconnected' : 'unconfigured'
   );
   const [cloudSizeBytes, setCloudSizeBytes] = useState<number | undefined>(undefined);
-  const [cloudRevision, setCloudRevision] = useState<number>(0);
+  const [cloudRevision, setCloudRevision] = useState<number>(settings.lastCloudRevision ?? 0);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [hasAutoBackup, setHasAutoBackup] = useState<boolean>(() => Boolean(getPreFirstSyncAutoBackup()));
 
   const unresolvedConflicts = syncConflicts.filter((c) => !c.resolved);
 
-  // Automatic retry when browser returns online if a previous sync was queued offline
   useEffect(() => {
     if (isOnline && syncState === 'offline_queued' && accessToken) {
       handleSyncNow();
@@ -96,7 +96,7 @@ export const GoogleDriveSyncPanel: React.FC<Props> = ({
       setSyncState('connected_idle');
       onUpdateSettings({ driveConnected: true });
       setFeedback(
-        `已完成 Google Identity Services 授權（僅申請 ${ALLOWED_DRIVE_SCOPE}）。現在可點擊「立即同步」。`
+        `已完成 Google Identity Services 授權（已實測核對回傳權限：${tokenInfo.grantedScope}）。現在可點擊「立即同步」。`
       );
     } catch (err) {
       setSyncState('disconnected');
@@ -128,15 +128,37 @@ export const GoogleDriveSyncPanel: React.FC<Props> = ({
     if (res.autoBackupCreated) setHasAutoBackup(true);
 
     if (res.ok) {
+      // Run independent cross-device Material Blob Sync for eligible downloadable PDFs
+      const blobRes = await syncMaterialBlobsWithAppData({
+        accessToken,
+        database: db,
+      });
+
+      if (blobRes.authExpired) {
+        setAccessToken('');
+        setSyncState('reauth_required');
+        setFeedback('教材檔案同步時授權過期（HTTP 401），請重新授權。');
+        return;
+      }
+
+      const totalBytes = (res.cloudSizeBytes ?? 0) + blobRes.totalCloudBlobBytes;
       setSyncState('connected_idle');
-      setCloudSizeBytes(res.cloudSizeBytes);
+      setCloudSizeBytes(totalBytes);
       setCloudRevision(res.revision);
       onUpdateSettings({
         driveConnected: true,
         lastSyncAt: res.syncedAt ?? new Date().toISOString(),
+        lastCloudRevision: res.revision,
+        lastCloudModifiedTime: res.cloudModifiedTime,
       });
       await onRefreshFromDb();
-      setFeedback(res.message);
+
+      const blobSummary =
+        blobRes.uploadedCount + blobRes.downloadedCount + blobRes.dedupedSkippedCount > 0
+          ? `｜教材檔同步：上傳 ${blobRes.uploadedCount}、下載 ${blobRes.downloadedCount}、雜湊去重跳過 ${blobRes.dedupedSkippedCount}`
+          : '';
+      const warnSuffix = res.autoBackupWarning ? `（注意：${res.autoBackupWarning}）` : '';
+      setFeedback(`${res.message}${blobSummary}${warnSuffix}`);
     } else if (res.action === 'reauth_required') {
       setAccessToken('');
       setSyncState('reauth_required');
