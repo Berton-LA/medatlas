@@ -5,6 +5,7 @@ import {
   RefreshCw,
   LogOut,
   ShieldCheck,
+  ShieldOff,
   AlertTriangle,
   Download,
   Upload,
@@ -13,15 +14,19 @@ import {
 } from 'lucide-react';
 import {
   ALLOWED_DRIVE_SCOPE,
+  ensureGisLoaded,
   formatBytes,
   getConfiguredGoogleClientId,
   getPreFirstSyncAutoBackup,
-  requestGoogleAppDataToken,
-  revokeGoogleAppDataToken,
   saveRuntimeGoogleClientId,
   syncWithGoogleDriveAppData,
   type DriveSyncState,
 } from '../engines/googleDriveSync';
+import {
+  AUTH_STATE_LABELS,
+  googleAuthManager,
+  type AuthChannelSnapshot,
+} from '../engines/googleAuthManager';
 import { syncMaterialBlobsWithAppData } from '../engines/materialBlobSync';
 import type { AppSettings, SyncConflict } from '../types/models';
 import { db } from '../db/medatlasDb';
@@ -54,11 +59,13 @@ export const GoogleDriveSyncPanel: React.FC<Props> = ({
   onRefreshFromDb,
 }) => {
   const [clientId, setClientId] = useState<string>(() => getConfiguredGoogleClientId());
-  const [accessToken, setAccessToken] = useState<string>('');
-  const [tokenExpiresAt, setTokenExpiresAt] = useState<number>(0);
-  const [syncState, setSyncState] = useState<DriveSyncState>(() =>
-    getConfiguredGoogleClientId() ? 'disconnected' : 'unconfigured'
+  const [authSnap, setAuthSnap] = useState<AuthChannelSnapshot>(
+    () => googleAuthManager.getSnapshot().appdata
   );
+  const [syncState, setSyncState] = useState<DriveSyncState>(() => {
+    if (!getConfiguredGoogleClientId()) return 'unconfigured';
+    return googleAuthManager.getValidToken('appdata') ? 'connected_idle' : 'disconnected';
+  });
   const [cloudSizeBytes, setCloudSizeBytes] = useState<number | undefined>(undefined);
   const [cloudRevision, setCloudRevision] = useState<number>(settings.lastCloudRevision ?? 0);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -67,7 +74,18 @@ export const GoogleDriveSyncPanel: React.FC<Props> = ({
   const unresolvedConflicts = syncConflicts.filter((c) => !c.resolved);
 
   useEffect(() => {
-    if (isOnline && syncState === 'offline_queued' && accessToken) {
+    const unsub = googleAuthManager.subscribe((snap) => {
+      setAuthSnap(snap.appdata);
+      if (snap.appdata.hasValidToken && syncState !== 'syncing') {
+        setSyncState('connected_idle');
+      }
+    });
+    googleAuthManager.setOnlineStatus(isOnline);
+    return unsub;
+  }, [isOnline]);
+
+  useEffect(() => {
+    if (isOnline && syncState === 'offline_queued' && googleAuthManager.getValidToken('appdata')) {
       handleSyncNow();
     }
   }, [isOnline]);
@@ -82,7 +100,7 @@ export const GoogleDriveSyncPanel: React.FC<Props> = ({
     );
   };
 
-  const handleConnectGoogle = async () => {
+  const handleConnectGoogle = async (forceConsent = false) => {
     if (!clientId.trim()) {
       setSyncState('unconfigured');
       setFeedback('尚未填入 Google OAuth Client ID（VITE_GOOGLE_CLIENT_ID），無法連線；本系統絕不以模擬成功取代真實授權。');
@@ -90,36 +108,59 @@ export const GoogleDriveSyncPanel: React.FC<Props> = ({
     }
     try {
       setSyncState('syncing');
-      const tokenInfo = await requestGoogleAppDataToken(clientId.trim(), 'consent');
-      setAccessToken(tokenInfo.accessToken);
-      setTokenExpiresAt(tokenInfo.expiresAtMs);
+      await ensureGisLoaded();
+      const promptUsed = googleAuthManager.resolvePromptMode('appdata', forceConsent);
+      await googleAuthManager.acquireAccessToken({
+        channel: 'appdata',
+        clientId: clientId.trim(),
+        forceConsent,
+        forceRefresh: true,
+      });
+      const snap = googleAuthManager.getSnapshot().appdata;
       setSyncState('connected_idle');
       onUpdateSettings({ driveConnected: true });
       setFeedback(
-        `已完成 Google Identity Services 授權（已實測核對回傳權限：${tokenInfo.grantedScope}）。現在可點擊「立即同步」。`
+        `已完成 Google Identity Services 授權（prompt: '${promptUsed}'，核對回傳權限：${snap.grantedScope}；Token 存於全域記憶體，切換閱讀器與 3D 解剖不遺失）。`
       );
     } catch (err) {
-      setSyncState('disconnected');
+      setSyncState(authSnap.everAuthorized ? 'reauth_required' : 'disconnected');
       setFeedback(`Google 授權未完成：${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
   const handleSyncNow = async () => {
-    if (!accessToken || Date.now() >= tokenExpiresAt) {
-      setSyncState('reauth_required');
-      setFeedback('尚未取得有效授權或 Access Token 已過期，請點擊「連結／重新授權 Google 帳號」。');
-      return;
-    }
     if (!isOnline) {
       setSyncState('offline_queued');
-      setFeedback('目前處於離線狀態，已保留本機 IndexedDB 資料，將於恢復連線後自動重試同步。');
+      setFeedback('目前處於離線狀態，已保留所有本機 IndexedDB 資料，將於恢復連線後重試同步。');
       return;
+    }
+
+    let token = googleAuthManager.getValidToken('appdata');
+    if (!token) {
+      if (!clientId.trim()) {
+        setSyncState('unconfigured');
+        return;
+      }
+      // Re-acquire smoothly with prompt: '' when previously authorized (no forced repeat consent!)
+      try {
+        setSyncState('syncing');
+        await ensureGisLoaded();
+        token = await googleAuthManager.acquireAccessToken({
+          channel: 'appdata',
+          clientId: clientId.trim(),
+          forceConsent: false,
+        });
+      } catch (err) {
+        setSyncState('reauth_required');
+        setFeedback(`Access Token 過期且需重新驗證（已保留所有未同步本機資料）：${err instanceof Error ? err.message : String(err)}`);
+        return;
+      }
     }
 
     setSyncState('syncing');
     const isFirstSync = !settings.lastSyncAt;
     const res = await syncWithGoogleDriveAppData({
-      accessToken,
+      accessToken: token,
       deviceId: settings.deviceId,
       isFirstSync,
       database: db,
@@ -128,16 +169,15 @@ export const GoogleDriveSyncPanel: React.FC<Props> = ({
     if (res.autoBackupCreated) setHasAutoBackup(true);
 
     if (res.ok) {
-      // Run independent cross-device Material Blob Sync for eligible downloadable PDFs
       const blobRes = await syncMaterialBlobsWithAppData({
-        accessToken,
+        accessToken: token,
         database: db,
       });
 
       if (blobRes.authExpired) {
-        setAccessToken('');
+        googleAuthManager.markTokenExpired('appdata', '教材檔案同步時 Access Token 過期（HTTP 401）');
         setSyncState('reauth_required');
-        setFeedback('教材檔案同步時授權過期（HTTP 401），請重新授權。');
+        setFeedback('教材檔案同步時授權過期（HTTP 401），已保留所有本機資料，請重新取得 Token。');
         return;
       }
 
@@ -160,7 +200,7 @@ export const GoogleDriveSyncPanel: React.FC<Props> = ({
       const warnSuffix = res.autoBackupWarning ? `（注意：${res.autoBackupWarning}）` : '';
       setFeedback(`${res.message}${blobSummary}${warnSuffix}`);
     } else if (res.action === 'reauth_required') {
-      setAccessToken('');
+      googleAuthManager.markTokenExpired('appdata', res.message);
       setSyncState('reauth_required');
       setFeedback(res.message);
     } else if (res.action === 'offline_retry_scheduled') {
@@ -172,14 +212,20 @@ export const GoogleDriveSyncPanel: React.FC<Props> = ({
     }
   };
 
-  const handleDisconnect = async () => {
-    await revokeGoogleAppDataToken(accessToken);
-    setAccessToken('');
-    setTokenExpiresAt(0);
+  /** Normal Sign-Out: clears local memory token ONLY without revoking Google grant! */
+  const handleSignOutLocal = () => {
+    googleAuthManager.signOutLocalSession('appdata');
+    setSyncState('disconnected');
+    setFeedback('已登出本裝置同步工作階段（未撤銷 Google 授權；下次點「恢復連線」採 prompt: "" 免重複同意）。');
+  };
+
+  /** Explicit Revoke Grant: permanently revokes Google OAuth grant for drive.appdata */
+  const handleRevokeGrant = async () => {
+    await googleAuthManager.revokeGoogleGrant('appdata');
     setCloudSizeBytes(undefined);
     setSyncState(clientId.trim() ? 'disconnected' : 'unconfigured');
     onUpdateSettings({ driveConnected: false });
-    setFeedback('已中斷 Google Drive 連結並撤銷本次 Access Token；本機離線學習資料完整保留。');
+    setFeedback('已正式撤銷 Google Drive 私人同步授權（本機離線學習資料完整保留）。');
   };
 
   const handleResolveConflict = async (conflict: SyncConflict, choice: 'local' | 'remote') => {
@@ -205,38 +251,43 @@ export const GoogleDriveSyncPanel: React.FC<Props> = ({
     URL.revokeObjectURL(url);
   };
 
-  const stateLabelMap: Record<DriveSyncState, { text: string; cls: string }> = {
-    unconfigured: { text: '未設定 Client ID', cls: 'badge badge-warn' },
-    disconnected: { text: '未連結 Google 帳號', cls: 'badge' },
-    connected_idle: { text: `已連線（版本 v${cloudRevision || 1}）`, cls: 'badge badge-ok' },
-    syncing: { text: '同步中...', cls: 'badge badge-navy' },
-    reauth_required: { text: '授權已過期，需重新授權', cls: 'badge badge-danger' },
-    offline_queued: { text: '離線佇列待重試', cls: 'badge badge-warn' },
-    error: { text: '同步錯誤', cls: 'badge badge-danger' },
-  };
+  const remainingMin =
+    authSnap.expiresAtMs && authSnap.hasValidToken
+      ? Math.max(1, Math.round((authSnap.expiresAtMs - Date.now()) / 60_000))
+      : null;
 
-  const badge = stateLabelMap[syncState];
+  const badgeClass =
+    authSnap.state === 'token_valid'
+      ? 'badge badge-ok'
+      : authSnap.state === 'needs_token_refresh' || authSnap.state === 'network_offline'
+        ? 'badge badge-warn'
+        : authSnap.state === 'revoked_by_user' || authSnap.state === 'insufficient_scope'
+          ? 'badge badge-danger'
+          : 'badge';
 
   return (
     <section className="card stack-md" style={{ borderLeft: '4px solid var(--brand-mist)' }}>
       <div className="row-between">
         <div>
           <h3 className="section-title" style={{ margin: 0 }}>
-            {accessToken ? <Cloud size={18} /> : <CloudOff size={18} />}
-            Google Drive 私人同步（appDataFolder · GIS OAuth）
+            {authSnap.hasValidToken ? <Cloud size={18} /> : <CloudOff size={18} />}
+            A. Google Drive 私人學習資料同步（appDataFolder · 全域 Auth Manager）
           </h3>
           <span className="small muted">
-            僅申請非敏感權限 <code>{ALLOWED_DRIVE_SCOPE}</code>，絕不存取您的個人 Drive 檔案，亦不含 Client Secret。
+            僅申請非敏感權限 <code>{ALLOWED_DRIVE_SCOPE}</code>（<code>include_granted_scopes: false</code>），Token 存於全域記憶體不隨換頁消失，正常重取採 <code>prompt: &apos;&apos;</code> 免重複同意。
           </span>
         </div>
-        <span className={badge.cls}>{badge.text}</span>
+        <span className={badgeClass}>
+          {AUTH_STATE_LABELS[authSnap.state]}
+          {remainingMin ? `（約剩 ${remainingMin} 分）` : ''}
+        </span>
       </div>
 
       {/* Sync Metrics Row */}
       <div className="grid-4">
         <div className="card-subtle">
-          <div className="small muted">同步狀態</div>
-          <strong className="small">{badge.text}</strong>
+          <div className="small muted">授權生命週期狀態</div>
+          <strong className="small">{AUTH_STATE_LABELS[authSnap.state]}</strong>
         </div>
         <div className="card-subtle">
           <div className="small muted">最後同步時間</div>
@@ -246,7 +297,9 @@ export const GoogleDriveSyncPanel: React.FC<Props> = ({
         </div>
         <div className="card-subtle">
           <div className="small muted">雲端資料大小</div>
-          <strong className="small">{formatBytes(cloudSizeBytes)}</strong>
+          <strong className="small">
+            {formatBytes(cloudSizeBytes)} {cloudRevision ? `(v${cloudRevision})` : ''}
+          </strong>
         </div>
         <div className="card-subtle">
           <div className="small muted">待處理跨裝置衝突</div>
@@ -259,16 +312,16 @@ export const GoogleDriveSyncPanel: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Client ID Setup (Vite VITE_GOOGLE_CLIENT_ID or local runtime entry) */}
+      {/* Client ID Setup */}
       <div className="card-subtle stack-sm">
         <strong className="small">
-          Google OAuth Web Client ID（對應 <code>apps/web/.env.example</code> 的 <code>VITE_GOOGLE_CLIENT_ID</code>）
+          Google OAuth Web Client ID（對應 <code>apps/web/.env.example</code> 的 <code>VITE_GOOGLE_CLIENT_ID</code>，絕不含 Client Secret）
         </strong>
         <div className="row">
           <input
             className="input"
             style={{ flex: 1, minWidth: 260 }}
-            placeholder="貼上 xxxxx.apps.googleusercontent.com（僅填公開 Client ID，禁止填 Client Secret）"
+            placeholder="貼上 xxxxx.apps.googleusercontent.com"
             value={clientId}
             onChange={(e) => setClientId(e.target.value)}
           />
@@ -277,8 +330,8 @@ export const GoogleDriveSyncPanel: React.FC<Props> = ({
           </button>
         </div>
         <div className="small muted">
-          Google Cloud Console「已授權的 JavaScript 來源（Authorized JavaScript Origins）」請填入（<strong>不可含尾端斜線或 /medatlas 路徑</strong>）：
-          <div className="row" style={{ marginTop: 6, gap: 6 }}>
+          Authorized JavaScript Origins（不可含尾端斜線）：
+          <div className="row" style={{ marginTop: 6, gap: 6, flexWrap: 'wrap' }}>
             {AUTHORIZED_ORIGINS.map((origin) => (
               <button
                 key={origin}
@@ -297,16 +350,33 @@ export const GoogleDriveSyncPanel: React.FC<Props> = ({
       </div>
 
       {/* Primary Action Controls */}
-      <div className="row" style={{ gap: 8 }}>
-        <button className="btn btn-primary btn-sm" onClick={handleConnectGoogle}>
-          <Cloud size={14} /> {accessToken ? '重新授權 Google 帳號' : '連結 Google 帳號'}
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <button
+          className="btn btn-primary btn-sm"
+          disabled={authSnap.inFlight || !isOnline}
+          onClick={() => handleConnectGoogle(false)}
+        >
+          <Cloud size={14} />{' '}
+          {authSnap.hasValidToken
+            ? '更新 Access Token（免重同意）'
+            : authSnap.everAuthorized
+              ? '恢復連線（免重覆同意）'
+              : '首次連結 Google 帳號'}
         </button>
         <button
           className="btn btn-sm"
-          disabled={!accessToken || syncState === 'syncing'}
+          disabled={syncState === 'syncing' || !isOnline}
           onClick={handleSyncNow}
         >
           <RefreshCw size={14} /> 立即同步
+        </button>
+        <button
+          className="btn btn-sm"
+          disabled={authSnap.inFlight || !isOnline}
+          onClick={() => handleConnectGoogle(true)}
+          title="僅於需要重新確認同意或切換帳號時使用"
+        >
+          重新同意權限
         </button>
         <button className="btn btn-sm" onClick={onExportJson}>
           <Download size={14} /> 匯出備份
@@ -325,17 +395,34 @@ export const GoogleDriveSyncPanel: React.FC<Props> = ({
         </label>
         {hasAutoBackup && (
           <button className="btn btn-sm" onClick={handleDownloadAutoBackup}>
-            <ShieldCheck size={14} /> 下載首次同步前自動備份
+            <ShieldCheck size={14} /> 下載首次同步前備份
           </button>
         )}
-        <button className="btn btn-sm" disabled={!accessToken} onClick={handleDisconnect}>
-          <LogOut size={14} /> 中斷連結
+        <button
+          className="btn btn-sm"
+          disabled={!authSnap.hasValidToken}
+          onClick={handleSignOutLocal}
+          title="僅清除本裝置記憶體 Token，不撤銷 Google 授權"
+        >
+          <LogOut size={14} /> 一般登出
+        </button>
+        <button
+          className="btn btn-sm"
+          disabled={!authSnap.hasValidToken && !authSnap.everAuthorized}
+          onClick={handleRevokeGrant}
+          title="正式向 Google 撤銷 appDataFolder 存取授權"
+        >
+          <ShieldOff size={14} /> 撤銷授權
         </button>
       </div>
 
-      {feedback && (
-        <div className={`notice-banner small ${syncState === 'reauth_required' || syncState === 'error' ? 'notice-warn' : ''}`}>
-          {feedback}
+      {(feedback || authSnap.lastError) && (
+        <div
+          className={`notice-banner small ${
+            syncState === 'reauth_required' || syncState === 'error' || authSnap.lastError ? 'notice-warn' : ''
+          }`}
+        >
+          {feedback ?? authSnap.lastError}
         </div>
       )}
 
@@ -365,7 +452,7 @@ export const GoogleDriveSyncPanel: React.FC<Props> = ({
 
       <div className="small muted">
         <CheckCircle2 size={13} style={{ verticalAlign: 'middle' }} />{' '}
-        保護機制已啟用：首次同步前自動建立本機安全備份；雲端為空時絕不覆蓋既有本機學習紀錄；離線時 IndexedDB 照常運作。
+        純前端零費用方案（方案 A）：In Production 後不再每 7 天失效；Access Token 僅存全域記憶體（約 60 分鐘有效，換頁不遺失；重整頁面後點「恢復連線」以 <code>prompt: &apos;&apos;</code> 快速取新 Token，不假裝永久免登入）。
       </div>
     </section>
   );

@@ -23,17 +23,28 @@ import {
   ChevronRight,
   GitCompare,
   Play,
+  Crop,
+  Search,
+  ScanText,
 } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
+import * as pdfjsWorkerModule from 'pdfjs-dist/build/pdf.worker.min.mjs';
+
+// Attach bundled WorkerMessageHandler so PDF.js renders & extracts real text reliably
+// even under strict CSP, offline PWA, file:// standalone, or proxy environments without external .mjs fetch!
+(globalThis as unknown as { pdfjsWorker?: unknown }).pdfjsWorker = pdfjsWorkerModule;
 import type {
+  AnkiCardRecord,
   AppSettings,
   BookmarkTag,
   InkLayer,
   InkStroke,
   KnowledgePoint,
   Material,
+  MaterialClassification,
   MaterialVersion,
   OcclusionMask,
+  PageTextEntry,
   PendingTutorQuestion,
   VideoAsset,
   VideoBookmark,
@@ -55,13 +66,23 @@ import {
   parseTimestampToSeconds,
 } from '../engines/videoBookmarkEngine';
 import {
-  auditCloudAiEgress,
-  runGroundedOfflineTutor,
+  classificationToAccessPolicy,
+  getClassificationLabel,
+  resolveMaterialClassification,
   type TutorAction,
-  type TutorResponse,
 } from '../engines/aiTutorEngine';
+import {
+  buildPdfPageTextIndex,
+  cropPdfCanvasRegion,
+  pageNeedsLocalOcr,
+  runLocalBrowserOcr,
+  searchAcrossPdfPages,
+  type CroppedRegionCapture,
+  type NormalizedCropRect,
+} from '../engines/pdfTextEngine';
 import { generateEventId } from '../engines/syncEngine';
 import { computeBytesSha256 } from '../engines/materialBlobSync';
+import { AiTutorSidebarPanel } from './AiTutorSidebarPanel';
 
 // Configure PDF.js worker gracefully for both HTTPS PWA and standalone offline file:// builds
 try {
@@ -80,6 +101,7 @@ interface Props {
   inkLayers: InkLayer[];
   videos: VideoAsset[];
   bookmarks: VideoBookmark[];
+  ankiCards: AnkiCardRecord[];
   settings: AppSettings;
   activeMaterialId: string;
   activePageNum: number;
@@ -91,12 +113,13 @@ interface Props {
   onSaveBookmark: (bmk: VideoBookmark) => Promise<void>;
   onImportSubtitles: (videoId: string, rawText: string) => Promise<void>;
   onQueueTutorQuestion: (q: PendingTutorQuestion) => Promise<void>;
+  onSaveAnkiCards: (cards: AnkiCardRecord[]) => Promise<void>;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onMigrateVersionInk: (migratedLayers: InkLayer[], targetVersionId: string) => Promise<void>;
   onSaveMaterialVersion?: (material: Material, version: MaterialVersion) => Promise<void>;
 }
 
-type ToolMode = 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'occlusion';
+type ToolMode = 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'occlusion' | 'crop_ai';
 
 export const ReaderWorkspace: React.FC<Props> = ({
   materials,
@@ -105,6 +128,7 @@ export const ReaderWorkspace: React.FC<Props> = ({
   inkLayers,
   videos,
   bookmarks,
+  ankiCards,
   settings,
   activeMaterialId,
   activePageNum,
@@ -116,6 +140,7 @@ export const ReaderWorkspace: React.FC<Props> = ({
   onSaveBookmark,
   onImportSubtitles,
   onQueueTutorQuestion,
+  onSaveAnkiCards,
   onUpdateSettings,
   onMigrateVersionInk,
   onSaveMaterialVersion,
@@ -138,12 +163,23 @@ export const ReaderWorkspace: React.FC<Props> = ({
   const [tutorCollapsed, setTutorCollapsed] = useState(true); // Spec: default collapsed during reading
   const [showRevisionModal, setShowRevisionModal] = useState(false);
 
-  // PDF binary bytes & rendered canvas size
+  // PDF binary bytes, rendered canvas size, and REAL per-page PDF.js / local OCR text index
   const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
   const [pdfStatus, setPdfStatus] = useState<string>('載入測試教材 PDF 中...');
   const [pageSize, setPageSize] = useState({ width: 595, height: 842 });
+  const [pageTextIndex, setPageTextIndex] = useState<Record<number, PageTextEntry>>({});
+  const [indexingStatus, setIndexingStatus] = useState<string | null>(null);
+  const [ocrBusy, setOcrBusy] = useState(false);
+  const [crossPageQuery, setCrossPageQuery] = useState('');
+  const [showPageTextDrawer, setShowPageTextDrawer] = useState(false);
+  const [uploadClassification, setUploadClassification] = useState<MaterialClassification>('unclassified');
   const pdfCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const inkCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  // Region Box Selection (框選區域) for diagram explanation & local OCR
+  const [cropDraftRect, setCropDraftRect] = useState<NormalizedCropRect | null>(null);
+  const cropStartRef = useRef<{ u: number; v: number } | null>(null);
+  const [croppedRegion, setCroppedRegion] = useState<CroppedRegionCapture | null>(null);
 
   // Drawing state & Undo/Redo stacks
   const [strokes, setStrokes] = useState<InkStroke[]>([]);
@@ -167,12 +203,9 @@ export const ReaderWorkspace: React.FC<Props> = ({
   const [bookmarkNote, setBookmarkNote] = useState<string>('');
   const [replayNotice, setReplayNotice] = useState<string | null>(null);
 
-  // Grounded AI Tutor state
-  const [selectedPassage, setSelectedPassage] = useState(
-    'Dorsal interossei (DAB) 手指外展與尺神經深枝支配'
-  );
-  const [tutorResult, setTutorResult] = useState<TutorResponse | null>(null);
-  const [egressPreview, setEgressPreview] = useState<string | null>(null);
+  // Grounded AI Tutor state (dispatched into AiTutorSidebarPanel for real Ollama/Cloud streaming!)
+  const [selectedPassage, setSelectedPassage] = useState('');
+  const [tutorActionSignal, setTutorActionSignal] = useState<{ action: TutorAction; seq: number } | null>(null);
 
   const activeKp =
     knowledgePoints.find((kp) => kp.subject === activeMaterial?.subject) ?? knowledgePoints[0];
@@ -180,6 +213,8 @@ export const ReaderWorkspace: React.FC<Props> = ({
   useEffect(() => {
     if (activeMaterial) {
       setSelectedVersionId(activeMaterial.currentVersionId);
+      setCroppedRegion(null);
+      setSelectedPassage('');
     }
   }, [activeMaterial?.id]);
 
@@ -200,17 +235,23 @@ export const ReaderWorkspace: React.FC<Props> = ({
     }
   }, [jumpToBookmark]);
 
-  // Load or generate [測試資料] PDF bytes whenever material changes
+  // Load or generate [測試資料] PDF bytes whenever material or version changes
   useEffect(() => {
     let cancelled = false;
     async function loadPdf() {
       if (!activeMaterial) return;
       if (activeMaterial.accessPolicy === 'view_only') {
         setPdfBytes(null);
+        setPageTextIndex({});
         setPdfStatus('此教材由校方設定為「僅供線上檢視」，依合規規則未下載原檔。請點擊原頁連結檢視。');
         return;
       }
       const selectedVer = versions.find((v) => v.versionId === selectedVersionId);
+      if (selectedVer?.pageTextIndex && Object.keys(selectedVer.pageTextIndex).length > 0) {
+        setPageTextIndex(selectedVer.pageTextIndex);
+      } else {
+        setPageTextIndex({});
+      }
       if (selectedVer?.localBlob) {
         const syncedBytes = new Uint8Array(await selectedVer.localBlob.arrayBuffer());
         if (!cancelled) {
@@ -243,7 +284,48 @@ export const ReaderWorkspace: React.FC<Props> = ({
     return () => {
       cancelled = true;
     };
-  }, [activeMaterial?.id]);
+  }, [activeMaterial?.id, selectedVersionId]);
+
+  // Extract REAL per-page PDF.js text index across all pages whenever pdfBytes loads
+  useEffect(() => {
+    let cancelled = false;
+    async function extractFullIndex() {
+      if (!pdfBytes) return;
+      setIndexingStatus('正在透過 PDF.js 擷取全份 PDF 實際頁碼文字索引...');
+      try {
+        const loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice() });
+        const pdf = await loadingTask.promise;
+        if (cancelled) return;
+        setTotalPages(pdf.numPages);
+        const { pageTextIndex: extracted } = await buildPdfPageTextIndex(pdf, (done, total) => {
+          if (!cancelled) {
+            setIndexingStatus(`PDF.js 逐頁文字擷取中（${done} / ${total} 頁）...`);
+          }
+        });
+        if (!cancelled) {
+          setPageTextIndex((prev) => {
+            const merged: Record<number, PageTextEntry> = { ...extracted };
+            // Preserve any existing local OCR results for scanned pages
+            for (const [k, v] of Object.entries(prev)) {
+              const pn = Number(k);
+              if (v.source === 'local_ocr' && (!merged[pn] || merged[pn].charCount < v.charCount)) {
+                merged[pn] = v;
+              }
+            }
+            return merged;
+          });
+          const nonEmptyCount = Object.values(extracted).filter((e) => e.charCount > 0).length;
+          setIndexingStatus(`PDF.js 已完成真實文字索引：共 ${pdf.numPages} 頁（${nonEmptyCount} 頁具文字層）`);
+        }
+      } catch {
+        if (!cancelled) setIndexingStatus('PDF 文字層解析受限；若為掃描檔可使用「本機 OCR 掃描本頁」。');
+      }
+    }
+    extractFullIndex();
+    return () => {
+      cancelled = true;
+    };
+  }, [pdfBytes]);
 
   // Render PDF page via PDF.js
   useEffect(() => {
@@ -365,7 +447,7 @@ export const ReaderWorkspace: React.FC<Props> = ({
 
   // Pointer Events handler: Apple Pencil writes, touch scrolls when pencilOnlyLock is ON
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (settings.pencilOnlyLock && e.pointerType === 'touch') {
+    if (tool !== 'crop_ai' && settings.pencilOnlyLock && e.pointerType === 'touch') {
       // Allow single-finger scroll & pinch-zoom on iPad when Pencil-only lock is active
       return;
     }
@@ -373,6 +455,15 @@ export const ReaderWorkspace: React.FC<Props> = ({
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
+
+    if (tool === 'crop_ai') {
+      const u = Math.max(0, Math.min(1, x / rect.width));
+      const v = Math.max(0, Math.min(1, y / rect.height));
+      cropStartRef.current = { u, v };
+      setCropDraftRect({ u, v, w: 0, h: 0 });
+      return;
+    }
+
     const pt = canvasToNormalizedPdf(
       x,
       y,
@@ -433,6 +524,20 @@ export const ReaderWorkspace: React.FC<Props> = ({
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
+
+    if (tool === 'crop_ai' && cropStartRef.current) {
+      const u = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      const v = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+      const start = cropStartRef.current;
+      setCropDraftRect({
+        u: Math.min(start.u, u),
+        v: Math.min(start.v, v),
+        w: Math.abs(u - start.u),
+        h: Math.abs(v - start.v),
+      });
+      return;
+    }
+
     const pt = canvasToNormalizedPdf(
       e.clientX - rect.left,
       e.clientY - rect.top,
@@ -468,6 +573,21 @@ export const ReaderWorkspace: React.FC<Props> = ({
   };
 
   const handlePointerUp = async () => {
+    if (tool === 'crop_ai' && cropStartRef.current) {
+      cropStartRef.current = null;
+      const finalRect = cropDraftRect;
+      setCropDraftRect(null);
+      if (finalRect && finalRect.w > 0.02 && finalRect.h > 0.02 && pdfCanvasRef.current) {
+        const cap = cropPdfCanvasRegion(pdfCanvasRef.current, finalRect, pageNum);
+        if (cap) {
+          setCroppedRegion(cap);
+          setTutorCollapsed(false);
+          setSidebarTab('tutor');
+        }
+      }
+      return;
+    }
+
     if (tool === 'lasso' && draggingStrokeIdxRef.current !== null) {
       draggingStrokeIdxRef.current = null;
       lastDragPtRef.current = null;
@@ -542,19 +662,43 @@ export const ReaderWorkspace: React.FC<Props> = ({
     const arr = new Uint8Array(await file.arrayBuffer());
     setPdfBytes(arr);
     setPageNum(1);
+    setCroppedRegion(null);
+    setSelectedPassage('');
+
+    // Extract real PDF.js page count, fingerprints & per-page text index immediately for independent material identity
+    let extractedIndex: Record<number, PageTextEntry> = {};
+    let extractedFingerprints: string[] = [];
+    let extractedPageCount = 1;
+    try {
+      const pdf = await pdfjsLib.getDocument({ data: arr.slice() }).promise;
+      extractedPageCount = pdf.numPages;
+      const built = await buildPdfPageTextIndex(pdf);
+      extractedIndex = built.pageTextIndex;
+      extractedFingerprints = built.pageFingerprints;
+      setPageTextIndex(extractedIndex);
+      setTotalPages(extractedPageCount);
+    } catch {
+      // Fallback handled by render effect
+    }
+
     if (onSaveMaterialVersion) {
       const sha256 = await computeBytesSha256(arr);
       const now = new Date().toISOString();
       const matId = `mat_local_${sha256.slice(0, 12)}`;
       const verId = `ver_${matId}_v1`;
+      // Independent materialId, versionId, contentHash, accessPolicy, classification & pageTextIndex!
+      // Default classification when unspecified is 'unclassified' (blocks external cloud egress).
+      const cls = uploadClassification;
       const newMat: Material = {
         id: matId,
         title: file.name.replace(/\.pdf$/i, ''),
         subject: activeMaterial?.subject ?? 'MUS',
-        courseId: activeMaterial?.courseId ?? 'course_local',
+        courseId: 'course_local_imported',
         sourceType: 'local',
         syncStatus: 'pending_sync',
-        accessPolicy: 'downloadable',
+        accessPolicy: classificationToAccessPolicy(cls),
+        classification: cls,
+        cloudEgressConfirmedByUser: false,
         currentVersionId: verId,
         isTestFixture: false,
         updatedAt: now,
@@ -565,21 +709,81 @@ export const ReaderWorkspace: React.FC<Props> = ({
         versionNum: 1,
         sha256,
         fileName: file.name,
-        pageCount: 1,
-        pageFingerprints: [],
+        pageCount: extractedPageCount,
+        pageFingerprints: extractedFingerprints,
+        pageTextIndex: extractedIndex,
         discoveredAt: now,
         downloadedAt: now,
+        parsedAt: now,
         localBlob: new Blob([arr], { type: 'application/pdf' }),
         isTestFixture: false,
       };
       await onSaveMaterialVersion(newMat, newVer);
       onSelectMaterial(matId, 1);
       setPdfStatus(
-        `已載入並儲存本機 PDF：「${file.name}」（SHA-256: ${sha256.slice(0, 10)}…，可透過 Google Drive appDataFolder 跨裝置同步）`
+        `已建立獨立教材（${matId} · ${getClassificationLabel(cls)} · ${extractedPageCount} 頁 · SHA-256: ${sha256.slice(0, 10)}…），絕不沿用示範教材權限。`
       );
       return;
     }
     setPdfStatus(`已載入您本機 PDF：「${file.name}」（原檔唯讀、僅於本機瀏覽器開啟，不會上傳外部）`);
+  };
+
+  const handleUpdateCurrentMaterialMeta = async (patch: Partial<Material>) => {
+    if (!activeMaterial || !onSaveMaterialVersion) return;
+    const currentVer = versions.find((v) => v.versionId === selectedVersionId);
+    if (!currentVer) return;
+    const nextCls = patch.classification ?? resolveMaterialClassification(activeMaterial);
+    const nextPolicy = patch.classification
+      ? classificationToAccessPolicy(nextCls)
+      : patch.accessPolicy ?? activeMaterial.accessPolicy;
+    const nextConfirmed =
+      nextCls === 'personal_authored' || nextCls === 'open_licensed'
+        ? patch.cloudEgressConfirmedByUser ?? activeMaterial.cloudEgressConfirmedByUser ?? false
+        : false;
+    const updatedMat: Material = {
+      ...activeMaterial,
+      ...patch,
+      classification: nextCls,
+      accessPolicy: nextPolicy,
+      cloudEgressConfirmedByUser: nextConfirmed,
+      updatedAt: new Date().toISOString(),
+    };
+    await onSaveMaterialVersion(updatedMat, { ...currentVer, pageTextIndex });
+  };
+
+  const handleRunCurrentPageLocalOcr = async () => {
+    if (!pdfCanvasRef.current || ocrBusy) return;
+    setOcrBusy(true);
+    setIndexingStatus(`本機 WebAssembly OCR 辨識第 ${pageNum} 頁中（零雲端上傳）...`);
+    try {
+      const text = await runLocalBrowserOcr(pdfCanvasRef.current, {
+        onProgress: (pct) => setIndexingStatus(`本機 OCR 辨識第 ${pageNum} 頁中：${pct}%（完全本機執行）`),
+      });
+      const entry: PageTextEntry = {
+        pageNum,
+        text,
+        source: text.length > 0 ? 'local_ocr' : 'empty',
+        charCount: text.length,
+        extractedAt: new Date().toISOString(),
+      };
+      setPageTextIndex((prev) => ({ ...prev, [pageNum]: entry }));
+      setIndexingStatus(`本機 OCR 完成：第 ${pageNum} 頁辨識出 ${text.length} 字元（零雲端外送）。`);
+    } catch (err) {
+      setIndexingStatus(`本機 OCR 失敗：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setOcrBusy(false);
+    }
+  };
+
+  const handleRunCropLocalOcr = async () => {
+    if (!croppedRegion || ocrBusy) return;
+    setOcrBusy(true);
+    try {
+      const text = await runLocalBrowserOcr(croppedRegion.dataUrl);
+      setCroppedRegion((prev) => (prev ? { ...prev, ocrText: text } : null));
+    } finally {
+      setOcrBusy(false);
+    }
   };
 
   const handleQuickBookmark = async (tag: BookmarkTag) => {
@@ -624,28 +828,7 @@ export const ReaderWorkspace: React.FC<Props> = ({
   const handleTutorAction = (action: TutorAction) => {
     setTutorCollapsed(false);
     setSidebarTab('tutor');
-    const egress = auditCloudAiEgress({
-      material: activeMaterial,
-      includesHandwrittenNotes: strokes.length > 0,
-      textPayload: selectedPassage,
-      cloudAiEnabled: settings.cloudAiEnabled,
-    });
-    setEgressPreview(
-      egress.allowed
-        ? `雲端傳送欄位預覽：${egress.fieldsPreview.join('；')}`
-        : `隱私與零元保護已攔截雲端外送：${egress.blockedReasons.join('；')}`
-    );
-
-    const res = runGroundedOfflineTutor({
-      selectedText: selectedPassage,
-      action,
-      knowledgePoints,
-      materials,
-      videos,
-      activeMaterial,
-      activePageNum: pageNum,
-    });
-    setTutorResult(res);
+    setTutorActionSignal((prev) => ({ action, seq: (prev?.seq ?? 0) + 1 }));
   };
 
   // Revision alignment preview when multiple versions exist
@@ -762,65 +945,104 @@ export const ReaderWorkspace: React.FC<Props> = ({
       )}
 
       {/* Top Material Bar */}
-      <div className="card row-between">
-        <div className="row">
-          <select
-            className="select"
-            style={{ width: 320 }}
-            value={activeMaterial?.id ?? ''}
-            onChange={(e) => onSelectMaterial(e.target.value, 1)}
-          >
-            {materials.map((m) => (
-              <option key={m.id} value={m.id}>
-                [{m.subject}] {m.title}
-              </option>
-            ))}
-          </select>
-
-          {materialVersions.length > 0 && (
+      <div className="card stack-sm">
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
             <select
               className="select"
-              style={{ width: 130 }}
-              value={selectedVersionId}
-              onChange={(e) => setSelectedVersionId(e.target.value)}
+              style={{ width: 280 }}
+              value={activeMaterial?.id ?? ''}
+              onChange={(e) => onSelectMaterial(e.target.value, 1)}
             >
-              {materialVersions.map((v) => (
-                <option key={v.versionId} value={v.versionId}>
-                  v{v.versionNum} 版本
+              {materials.map((m) => (
+                <option key={m.id} value={m.id}>
+                  [{m.subject}] {m.title}
                 </option>
               ))}
             </select>
-          )}
 
-          {materialVersions.length > 1 && (
-            <button className="btn btn-sm" onClick={() => setShowRevisionModal((v) => !v)}>
-              <GitCompare size={15} /> 改版對位預覽
+            {materialVersions.length > 0 && (
+              <select
+                className="select"
+                style={{ width: 110 }}
+                value={selectedVersionId}
+                onChange={(e) => setSelectedVersionId(e.target.value)}
+              >
+                {materialVersions.map((v) => (
+                  <option key={v.versionId} value={v.versionId}>
+                    v{v.versionNum} 版本
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {/* Current material explicit classification (defaults to unclassified -> no cloud egress) */}
+            {activeMaterial && (
+              <select
+                id="select-active-material-classification"
+                className="select"
+                style={{ width: 195 }}
+                value={resolveMaterialClassification(activeMaterial)}
+                onChange={(e) =>
+                  handleUpdateCurrentMaterialMeta({
+                    classification: e.target.value as MaterialClassification,
+                  })
+                }
+                title="此份教材的隱私與授權分類（權限不明與受限教材嚴禁雲端 AI 外送）"
+              >
+                <option value="unclassified">權限不明（預設禁止外送）</option>
+                <option value="personal_authored">個人自製教材</option>
+                <option value="open_licensed">公開授權教材</option>
+                <option value="campus_restricted">校內受限教材（僅本機）</option>
+                <option value="view_only">僅供檢視教材（禁止外送）</option>
+              </select>
+            )}
+
+            {materialVersions.length > 1 && (
+              <button className="btn btn-sm" onClick={() => setShowRevisionModal((v) => !v)}>
+                <GitCompare size={15} /> 改版對位預覽
+              </button>
+            )}
+          </div>
+
+          <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+            <select
+              id="select-upload-classification"
+              className="select"
+              style={{ width: 175 }}
+              value={uploadClassification}
+              onChange={(e) => setUploadClassification(e.target.value as MaterialClassification)}
+              title="匯入新本機 PDF 前指定教材分類（預設權限不明禁止外送）"
+            >
+              <option value="unclassified">新 PDF：權限不明(禁外送)</option>
+              <option value="personal_authored">新 PDF：個人自製教材</option>
+              <option value="open_licensed">新 PDF：公開授權教材</option>
+              <option value="campus_restricted">新 PDF：校內受限教材</option>
+              <option value="view_only">新 PDF：僅供檢視教材</option>
+            </select>
+            <label className="btn btn-sm btn-primary" style={{ cursor: 'pointer' }}>
+              <Upload size={15} /> 載入本機 PDF
+              <input
+                id="input-upload-local-pdf"
+                type="file"
+                accept="application/pdf"
+                style={{ display: 'none' }}
+                onChange={handleLocalPdfUpload}
+              />
+            </label>
+            <button
+              className={`btn btn-sm ${activeStep === 1 ? 'btn-active' : ''}`}
+              onClick={() => onChangeStep(activeStep === 1 ? 2 : 1)}
+            >
+              圖解導讀
             </button>
-          )}
-        </div>
-
-        <div className="row">
-          <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
-            <Upload size={15} /> 載入本機 PDF
-            <input
-              type="file"
-              accept="application/pdf"
-              style={{ display: 'none' }}
-              onChange={handleLocalPdfUpload}
-            />
-          </label>
-          <button
-            className={`btn btn-sm ${activeStep === 1 ? 'btn-active' : ''}`}
-            onClick={() => onChangeStep(activeStep === 1 ? 2 : 1)}
-          >
-            圖解導讀
-          </button>
-          <button
-            className={`btn btn-sm ${activeStep === 3 ? 'btn-active' : ''}`}
-            onClick={() => onChangeStep(activeStep === 3 ? 2 : 3)}
-          >
-            閉卷回想
-          </button>
+            <button
+              className={`btn btn-sm ${activeStep === 3 ? 'btn-active' : ''}`}
+              onClick={() => onChangeStep(activeStep === 3 ? 2 : 3)}
+            >
+              閉卷回想
+            </button>
+          </div>
         </div>
       </div>
 
@@ -930,6 +1152,14 @@ export const ReaderWorkspace: React.FC<Props> = ({
               >
                 <EyeOff size={15} /> 遮罩自測
               </button>
+              <button
+                id="btn-tool-crop-ai"
+                className={`btn btn-sm ${tool === 'crop_ai' ? 'btn-active' : ''}`}
+                onClick={() => setTool('crop_ai')}
+                title="框選 PDF 圖表或掃描文字送交 AI 解釋／本機 OCR"
+              >
+                <Crop size={15} /> 框選圖表/OCR
+              </button>
               <input
                 type="color"
                 aria-label="筆跡顏色"
@@ -978,7 +1208,7 @@ export const ReaderWorkspace: React.FC<Props> = ({
               >
                 <ChevronLeft size={15} />
               </button>
-              <span className="small">
+              <span className="small" id="reader-page-indicator">
                 第 <strong>{pageNum}</strong> / {totalPages} 頁
               </span>
               <button
@@ -1008,7 +1238,10 @@ export const ReaderWorkspace: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="small muted">{pdfStatus}</div>
+          <div className="row-between small muted">
+            <span>{pdfStatus}</span>
+            {indexingStatus && <span>{indexingStatus}</span>}
+          </div>
 
           {/* PDF + Vector Ink Canvas Stage */}
           {activeMaterial?.accessPolicy === 'view_only' ? (
@@ -1028,12 +1261,29 @@ export const ReaderWorkspace: React.FC<Props> = ({
                 <canvas
                   ref={inkCanvasRef}
                   className="ink-overlay-canvas"
-                  style={{ touchAction: settings.pencilOnlyLock ? 'pan-x pan-y pinch-zoom' : 'none' }}
+                  style={{
+                    touchAction: tool !== 'crop_ai' && settings.pencilOnlyLock ? 'pan-x pan-y pinch-zoom' : 'none',
+                    cursor: tool === 'crop_ai' ? 'crosshair' : undefined,
+                  }}
                   onPointerDown={handlePointerDown}
                   onPointerMove={handlePointerMove}
                   onPointerUp={handlePointerUp}
                   onPointerCancel={handlePointerUp}
                 />
+                {cropDraftRect && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      left: cropDraftRect.u * pageSize.width,
+                      top: cropDraftRect.v * pageSize.height,
+                      width: cropDraftRect.w * pageSize.width,
+                      height: cropDraftRect.h * pageSize.height,
+                      border: '2px dashed var(--brand-navy)',
+                      background: 'rgba(30, 58, 95, 0.14)',
+                      pointerEvents: 'none',
+                    }}
+                  />
+                )}
                 {occlusions.map((occ) => {
                   const topLeft = normalizedPdfToCanvas(
                     { u: occ.u, v: occ.v, pressure: 0.5 },
@@ -1065,19 +1315,98 @@ export const ReaderWorkspace: React.FC<Props> = ({
             </div>
           )}
 
+          {/* Real PDF.js Extracted Page Text + Local OCR + Cross-Page Search Drawer */}
+          <div className="card-subtle stack-sm">
+            <div className="row-between" style={{ flexWrap: 'wrap', gap: 6 }}>
+              <strong className="small">
+                真實 PDF 頁內文字（第 p.{pageNum} 頁：{pageTextIndex[pageNum]?.charCount ?? 0} 字 ·{' '}
+                {pageTextIndex[pageNum]?.source === 'local_ocr'
+                  ? '本機 OCR'
+                  : pageTextIndex[pageNum]?.source === 'pdfjs_text'
+                    ? 'PDF.js 原文'
+                    : '尚未偵測文字層'}
+                ）
+              </strong>
+              <div className="row" style={{ gap: 6 }}>
+                <button
+                  id="btn-local-ocr-page"
+                  className="btn btn-sm"
+                  disabled={ocrBusy || !pdfBytes}
+                  onClick={handleRunCurrentPageLocalOcr}
+                  title="掃描版 PDF 使用瀏覽器內建 tesseract.js 本機 OCR（零雲端上傳）"
+                >
+                  <ScanText size={14} /> {ocrBusy ? '本機 OCR 辨識中...' : pageNeedsLocalOcr(pageTextIndex[pageNum]) ? '本機 OCR 掃描本頁' : '重新本機 OCR'}
+                </button>
+                <button
+                  className="btn btn-sm"
+                  onClick={() => setShowPageTextDrawer((v) => !v)}
+                >
+                  {showPageTextDrawer ? '收合原文／跨頁檢索' : '檢視擷取原文與跨頁檢索'}
+                </button>
+              </div>
+            </div>
+
+            {showPageTextDrawer && (
+              <div className="stack-sm">
+                <div className="row" style={{ gap: 6 }}>
+                  <Search size={14} />
+                  <input
+                    className="input"
+                    placeholder="跨頁檢索整份 PDF 關鍵字（例如 MHC、Collagen、DAB）..."
+                    value={crossPageQuery}
+                    onChange={(e) => setCrossPageQuery(e.target.value)}
+                  />
+                </div>
+                {crossPageQuery.trim().length >= 2 && (
+                  <div className="stack-sm">
+                    {searchAcrossPdfPages(pageTextIndex, crossPageQuery, { maxHits: 5 }).map((hit) => (
+                      <div key={hit.pageNum} className="card stack-sm" style={{ padding: 8 }}>
+                        <div className="row-between">
+                          <span className="badge badge-navy">命中第 p.{hit.pageNum} 頁</span>
+                          <div className="row" style={{ gap: 4 }}>
+                            <button className="btn btn-sm" onClick={() => setPageNum(hit.pageNum)}>
+                              跳至第 {hit.pageNum} 頁
+                            </button>
+                            <button className="btn btn-sm" onClick={() => setSelectedPassage(hit.excerpt)}>
+                              帶入 AI 聚焦
+                            </button>
+                          </div>
+                        </div>
+                        <div className="small muted">{hit.excerpt}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div
+                  id="extracted-page-text-preview"
+                  className="card small"
+                  style={{ maxHeight: 130, overflowY: 'auto', whiteSpace: 'pre-wrap', userSelect: 'text' }}
+                  onMouseUp={() => {
+                    const sel = window.getSelection()?.toString().trim();
+                    if (sel && sel.length >= 2) setSelectedPassage(sel);
+                  }}
+                >
+                  {pageTextIndex[pageNum]?.text ||
+                    '（本頁 PDF.js 未擷取到嵌入式文字層，可能為掃描圖片頁；請點擊上方「本機 OCR 掃描本頁」或使用「框選圖表/OCR」工具。）'}
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Selected Passage Quick AI Actions Bar */}
           <div className="card-subtle stack-sm">
             <div className="row-between">
-              <strong className="small">圈選段落快捷動作（不自動送外部雲端，先本機檢索）</strong>
+              <strong className="small">選取段落快捷 AI 家教（優先呼叫本機 Ollama 即時生成，受限教材零雲端外送）</strong>
               <span className="badge">{strokes.length} 筆向量筆跡已錨定 PDF 座標</span>
             </div>
             <input
+              id="input-selected-passage"
               className="input"
               value={selectedPassage}
               onChange={(e) => setSelectedPassage(e.target.value)}
-              placeholder="輸入或貼上您剛在教材中圈選的段落文字..."
+              placeholder="反白選取上方 PDF 原文、或直接輸入聚焦關鍵段落（留空則自動讀取當頁全文）..."
             />
-            <div className="row" style={{ gap: 6 }}>
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
               <button className="btn btn-sm" onClick={() => handleTutorAction('explain_m2')}>
                 大二程度講解
               </button>
@@ -1097,7 +1426,7 @@ export const ReaderWorkspace: React.FC<Props> = ({
           </div>
         </section>
 
-        {/* Right Sidebar: Notes / Video ("記下此刻") / Grounded AI Tutor (default collapsed) */}
+        {/* Right Sidebar: Notes / Video ("記下此刻") / Real Generative AI Tutor (default collapsed) */}
         <aside className="card stack-md">
           <div className="row" style={{ gap: 6 }}>
             <button
@@ -1113,13 +1442,14 @@ export const ReaderWorkspace: React.FC<Props> = ({
               <FileText size={15} /> 共筆摘要
             </button>
             <button
+              id="btn-sidebar-tutor"
               className={`btn btn-sm ${sidebarTab === 'tutor' ? 'btn-active' : ''}`}
               onClick={() => {
                 setSidebarTab('tutor');
                 setTutorCollapsed(false);
               }}
             >
-              <Bot size={15} /> 家教{tutorCollapsed ? '（已收合）' : ''}
+              <Bot size={15} /> AI 家教{tutorCollapsed ? '（已收合）' : ''}
             </button>
           </div>
 
@@ -1273,55 +1603,28 @@ export const ReaderWorkspace: React.FC<Props> = ({
                   </button>
                 </div>
               ) : (
-                <>
-                  {egressPreview && <div className="notice-banner notice-warn small">{egressPreview}</div>}
-                  {tutorResult ? (
-                    <div className="card-subtle stack-sm">
-                      <div className="badge badge-warn">{tutorResult.statusBanner}</div>
-                      <pre
-                        style={{
-                          whiteSpace: 'pre-wrap',
-                          fontFamily: 'inherit',
-                          margin: 0,
-                          fontSize: '0.9rem',
-                        }}
-                      >
-                        {tutorResult.answerMarkdown}
-                      </pre>
-                      <div className="stack-sm">
-                        <strong className="small">佐證來源與口徑標記：</strong>
-                        {tutorResult.citations.map((cit, i) => (
-                          <span key={i} className="badge">
-                            [{cit.epistemicTag}] {cit.sourceLabel} ({cit.location})
-                          </span>
-                        ))}
-                      </div>
-                      {tutorResult.canQueueForWindowsAi && (
-                        <button
-                          className="btn btn-sm"
-                          onClick={async () => {
-                            await onQueueTutorQuestion({
-                              id: generateEventId('ptq'),
-                              materialId: activeMaterial?.id,
-                              pageNum,
-                              selectedText: selectedPassage,
-                              action: 'explain_m2',
-                              createdAt: new Date().toISOString(),
-                              status: 'pending_local_ai',
-                            });
-                            setReplayNotice('已加入待問清單，待 Windows 開機執行本機 AI 時批次解答。');
-                          }}
-                        >
-                          加入「Windows 本機 AI 待問清單」
-                        </button>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="small muted">
-                      請在左下角圈選教材段落並點選「大二程度講解」「比較易混淆點」等按鈕。
-                    </div>
-                  )}
-                </>
+                <AiTutorSidebarPanel
+                  activeMaterial={activeMaterial}
+                  selectedVersionId={selectedVersionId}
+                  currentPageNum={pageNum}
+                  pageTextIndex={pageTextIndex}
+                  selectedPassage={selectedPassage}
+                  strokesCount={strokes.length}
+                  croppedRegion={croppedRegion}
+                  onClearCrop={() => setCroppedRegion(null)}
+                  onRunCropOcr={handleRunCropLocalOcr}
+                  ocrBusy={ocrBusy}
+                  settings={settings}
+                  ankiCards={ankiCards}
+                  onUpdateSettings={onUpdateSettings}
+                  onUpdateMaterialMeta={handleUpdateCurrentMaterialMeta}
+                  onJumpToPage={(targetPage) =>
+                    setPageNum(Math.max(1, Math.min(totalPages, targetPage)))
+                  }
+                  onQueueTutorQuestion={onQueueTutorQuestion}
+                  onSaveAnkiCards={onSaveAnkiCards}
+                  externalActionSignal={tutorActionSignal}
+                />
               )}
             </div>
           )}

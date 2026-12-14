@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>隱私權政策 Privacy Policy — MedAtlas</title>
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <style>
+      :root {
+        --bg: #f5f7fa;
+        --card: #ffffff;
+        --ink: #1d2939;
+        --muted: #475467;
+        --brand: #1e3a5f;
+        --border: #e4e7ec;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0f1722;
+          --card: #16202e;
+          --ink: #f2f4f7;
+          --muted: #98a2b3;
+          --brand: #7aa7e0;
+          --border: #253447;
+        }
+      }
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Noto Sans TC", sans-serif;
+        background: var(--bg);
+        color: var(--ink);
+        line-height: 1.7;
+      }
+      main {
+        max-width: 820px;
+        margin: 36px auto;
+        padding: 0 20px 60px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 32px;
+        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+      }
+      h1 {
+        margin-top: 0;
+        font-size: 1.75rem;
+        color: var(--brand);
+      }
+      h2 {
+        margin-top: 28px;
+        font-size: 1.15rem;
+        border-bottom: 1px solid var(--border);
+        padding-bottom: 6px;
+      }
+      p, li {
+        font-size: 0.96rem;
+      }
+      .muted {
+        color: var(--muted);
+        font-size: 0.88rem;
+      }
+      code {
+        background: rgba(127, 127, 127, 0.14);
+        padding: 2px 6px;
+        border-radius: 5px;
+        font-size: 0.86rem;
+      }
+      a {
+        color: var(--brand);
+        text-decoration: none;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+      nav {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 18px;
+        font-size: 0.9rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav>
+        <a href="./">← 返回 MedAtlas 首頁 (Back to MedAtlas)</a>
+        <a href="./terms.html">服務條款 (Terms of Service)</a>
+      </nav>
+      <article class="card">
+        <h1>MedAtlas 隱私權政策 (Privacy Policy)</h1>
+        <p class="muted">最後更新日期 / Last Updated: 2026-12-14 ｜ 網站：https://berton-la.github.io/medatlas/</p>
+
+        <p>
+          MedAtlas 是一款以<strong>離線優先（Local-First）與隱私保護</strong>為核心設計的醫學系個人學習靜態網頁應用（PWA）。
+          本網站託管於 GitHub Pages，<strong>沒有任何開發者自建後端伺服器</strong>，亦不向開發者或第三方傳送、蒐集、出售或分析您的個人學習資料與教材檔案。
+        </p>
+
+        <h2>1. 本機資料儲存（IndexedDB / 瀏覽器端）</h2>
+        <ul>
+          <li>您的閱讀進度、手寫向量筆跡、遮罩自測、影片時間書籤、錯題本、Anki 知識卡與間隔複習排程預設僅儲存於您本人裝置的瀏覽器 <code>IndexedDB</code> 中。</li>
+          <li>您可隨時使用內建「匯出 JSON 備份」與「重設／清除資料」功能完全掌控自身資料。</li>
+        </ul>
+
+        <h2>2. Google API 權限與資料使用說明（獨立最小權限原則）</h2>
+        <p>MedAtlas 透過官方 Google Identity Services (GIS) 在瀏覽器端直接與 Google Drive API v3 通訊，並將兩項可選功能完全隔離（設定 <code>include_granted_scopes: false</code>）：</p>
+        <ul>
+          <li>
+            <strong>A. 私人學習資料同步（<code>https://www.googleapis.com/auth/drive.appdata</code>）</strong>：
+            僅存取您個人 Google Drive 隱藏之應用程式專屬資料夾（<code>appDataFolder</code>），用於在您的不同裝置（如 Windows 與 iPad）間同步個人學習進度、手寫向量座標、錯題紀錄、間隔複習與經您授權跨裝置保存之檔案。此權限無法看見或存取您一般 Google Drive 內的其他檔案。
+          </li>
+          <li>
+            <strong>B. Google Drive 教材唯讀存取（<code>https://www.googleapis.com/auth/drive.readonly</code>，完全可選）</strong>：
+            僅在使用者主動點擊授權並貼上指定教材根資料夾時，以<strong>唯讀方式</strong>建立該指定目錄內的教材清冊、解析捷徑目標與按需顯示您點選開啟的 PDF／Google Docs／Google Slides。MedAtlas 絕不修改原檔、不變更共享權限、不繞過禁止下載（<code>canDownload: false</code>）限制，亦不掃描整個私人雲端硬碟。
+          </li>
+          <li>
+            <strong>憑證與存取權杖安全</strong>：OAuth Access Token 僅暫存於瀏覽器執行期記憶體，<strong>絕不寫入 localStorage、IndexedDB、GitHub 或前端建置包</strong>。前端亦不包含任何 Client Secret。您隨時可於網站內點擊「中斷連結／中斷教材授權」或至 Google 帳戶安全設定撤銷授權。
+          </li>
+        </ul>
+
+        <h2>3. Google API Services User Data Policy — Limited Use 聲明</h2>
+        <p>
+          MedAtlas's use and transfer to any other app of information received from Google APIs strictly adheres to the
+          <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noreferrer">
+            Google API Services User Data Policy
+          </a>, including the <strong>Limited Use</strong> requirements:
+        </p>
+        <ul>
+          <li>Data accessed via Google Drive APIs is used solely to provide user-facing personal study synchronization and user-initiated read-only document viewing inside the user's browser.</li>
+          <li>MedAtlas does <strong>not</strong> transfer, sell, or share Google user data with third-party servers, advertisers, data brokers, or unauthorized external AI services.</li>
+          <li>Google user data is <strong>never</strong> used to train generalized AI or machine learning models.</li>
+        </ul>
+
+        <h2>4. AI 家教與教材隱私防護</h2>
+        <ul>
+          <li><strong>本機 AI 優先</strong>：MedAtlas 優先連線您本人 Windows 電腦或私人通道（如 Tailscale）執行的本機 Ollama，教材內容不離開您的私人設備；系統亦禁止將 Ollama 指向公網主機。</li>
+          <li><strong>受限教材零雲端外送</strong>：凡標記為「權限不明（預設）」、「校內受限教材」、「僅供檢視教材」或來自 Google Drive 唯讀讀取之受限檔案，皆強制攔截外部雲端 AI 傳送。</li>
+          <li><strong>可選免費雲端備援</strong>：僅在使用者主動啟用、自行輸入官方免費額度 API Key（僅存於本機瀏覽器，絕不進入同步或 GitHub）且對「個人自製／公開授權」教材明確勾選同意時，方將該次提問片段送往使用者所選之雲端模型 API。</li>
+        </ul>
+
+        <h2>5. 隱私權政策更新與聯絡方式</h2>
+        <p>
+          若本應用未來新增或調整權限範圍，將於本頁更新說明並重新徵得使用者授權。
+          如有任何隱私權疑問或資料處理問題，請透過公開專案頁面回報：
+          <a href="https://github.com/Berton-LA/medatlas/issues" target="_blank" rel="noreferrer">
+            https://github.com/Berton-LA/medatlas/issues
+          </a>
+        </p>
+      </article>
+    </main>
+  </body>
+</html>

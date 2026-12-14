@@ -117,6 +117,7 @@ declare global {
           initTokenClient: (config: {
             client_id: string;
             scope: string;
+            include_granted_scopes?: boolean;
             callback: (resp: GoogleTokenResponse) => void;
             error_callback?: (err: { type?: string; message?: string }) => void;
           }) => {
@@ -223,7 +224,7 @@ export async function ensureGisLoaded(): Promise<void> {
 
 export async function requestGoogleAppDataToken(
   clientId: string,
-  prompt: '' | 'consent' = 'consent'
+  prompt: '' | 'consent' = ''
 ): Promise<{ accessToken: string; expiresAtMs: number; grantedScope: string }> {
   if (!clientId.trim()) {
     throw new Error('尚未填入 Google OAuth Client ID（VITE_GOOGLE_CLIENT_ID）。');
@@ -240,6 +241,7 @@ export async function requestGoogleAppDataToken(
     const tokenClient = oauth2.initTokenClient({
       client_id: clientId.trim(),
       scope: ALLOWED_DRIVE_SCOPE,
+      include_granted_scopes: false,
       callback: (resp) => {
         if (resp.error || !resp.access_token) {
           reject(new Error(resp.error_description || resp.error || '使用者取消或授權失敗'));
@@ -603,6 +605,9 @@ async function applyRemoteEventToDatabase(
     }
     case 'pending_tutor_question':
       await database.pendingTutorQuestions.put(ev.payload as never);
+      break;
+    case 'anki_card':
+      await database.ankiCards.put(ev.payload as never);
       break;
   }
 }

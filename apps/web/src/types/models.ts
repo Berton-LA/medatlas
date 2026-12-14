@@ -21,6 +21,37 @@ export type AccessPolicy =
   | 'view_only'
   | 'restricted_no_cloud_ai';
 
+/**
+ * Explicit user-assigned material classification for AI privacy governance.
+ * Default when unknown is 'unclassified' which strictly blocks external cloud egress.
+ */
+export type MaterialClassification =
+  | 'personal_authored'   // 個人自製教材
+  | 'open_licensed'       // 公開授權教材
+  | 'campus_restricted'   // 校內受限教材
+  | 'view_only'           // 僅供檢視教材
+  | 'unclassified';       // 權限不明（預設禁止外送）
+
+export interface PageTextEntry {
+  pageNum: number;
+  text: string;
+  source: 'pdfjs_text' | 'local_ocr' | 'empty';
+  charCount: number;
+  extractedAt: string;
+}
+
+export interface AnkiCardRecord {
+  id: string;
+  materialId?: string;
+  versionId?: string;
+  pageNum?: number;
+  front: string;
+  back: string;
+  tags: string[];
+  sourceModel: string;
+  createdAt: string;
+}
+
 export type QuestionSourceCategory =
   | 'school_past'        // 校內考古
   | 'school_recall'      // 回憶重建題
@@ -83,6 +114,8 @@ export interface MaterialVersion {
   fileName: string;
   pageCount: number;
   pageFingerprints: string[]; // per-page hash/text digest for revision alignment
+  /** Real per-page extracted text index (PDF.js / local OCR) for grounded AI & cross-page search */
+  pageTextIndex?: Record<number, PageTextEntry>;
   discoveredAt: string;
   downloadedAt?: string;
   parsedAt?: string;
@@ -113,6 +146,10 @@ export interface Material {
   originalUrl?: string;
   syncStatus: MaterialSyncStatus;
   accessPolicy: AccessPolicy;
+  /** Explicit copyright/privacy classification; defaults to 'unclassified' (no cloud egress) */
+  classification?: MaterialClassification;
+  /** Must be explicitly confirmed by the user before non-restricted text can go to cloud AI */
+  cloudEgressConfirmedByUser?: boolean;
   currentVersionId: string;
   lastError?: string;
   isTestFixture?: boolean;
@@ -316,7 +353,8 @@ export interface SyncEvent {
     | 'material_meta'
     | 'material_version'
     | 'subtitle'
-    | 'pending_tutor_question';
+    | 'pending_tutor_question'
+    | 'anki_card';
   entityId: string;
   op: 'upsert' | 'delete';
   payload: unknown;
@@ -339,7 +377,17 @@ export interface PendingTutorQuestion {
   materialId?: string;
   pageNum?: number;
   selectedText: string;
-  action: 'explain_m2' | 'compare_confusable' | 'hint' | 'new_scenario' | 'clinical_app';
+  action:
+    | 'explain_m2'
+    | 'compare_confusable'
+    | 'hint'
+    | 'new_scenario'
+    | 'clinical_app'
+    | 'free_question'
+    | 'explain_region_figure'
+    | 'active_recall_quiz'
+    | 'grade_reasoning'
+    | 'generate_anki_cards';
   createdAt: string;
   status: 'pending_local_ai' | 'answered';
   answer?: string;
@@ -352,6 +400,8 @@ export interface LocalBackupRecord {
   payload: unknown;
 }
 
+export type CloudAiProviderId = 'none' | 'gemini_free' | 'groq_free' | 'openrouter_free';
+
 export interface AppSettings {
   id: 'singleton';
   deviceId: string;
@@ -361,6 +411,15 @@ export interface AppSettings {
   fatigueMode: boolean;
   pencilOnlyLock: boolean;
   cloudAiEnabled: boolean; // default false (NT$0 + privacy first)
+  /** Local Ollama base URL (localhost or private LAN/Tailscale only; never public internet) */
+  localAiBaseUrl?: string;
+  /** Selected local Ollama model tag (e.g., qwen2.5:7b-instruct, qwen2.5:1.5b) */
+  localAiModel?: string;
+  /** Request timeout in ms for local Ollama calls */
+  localAiTimeoutMs?: number;
+  /** Optional official free-tier cloud provider (API key is NEVER stored in AppSettings/Git/Drive sync) */
+  cloudAiProvider?: CloudAiProviderId;
+  cloudAiModel?: string;
   lastSession?: {
     materialId: string;
     pageNum: number;

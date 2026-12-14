@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import type {
+  AnkiCardRecord,
   AppSettings,
   AttemptRecord,
   ExamPaper,
@@ -34,6 +35,7 @@ export class MedAtlasDatabase extends Dexie {
   syncConflicts!: Table<SyncConflict, string>;
   pendingTutorQuestions!: Table<PendingTutorQuestion, string>;
   localBackups!: Table<LocalBackupRecord, string>;
+  ankiCards!: Table<AnkiCardRecord, string>;
   settings!: Table<AppSettings, string>;
 
   constructor(dbName = 'MedAtlasV2DB') {
@@ -57,6 +59,9 @@ export class MedAtlasDatabase extends Dexie {
     });
     this.version(2).stores({
       localBackups: 'id, createdAt, reason',
+    });
+    this.version(3).stores({
+      ankiCards: 'id, materialId, versionId, pageNum, createdAt',
     });
   }
 }
@@ -82,6 +87,7 @@ export interface FullBackupPayload {
     syncEvents: SyncEvent[];
     syncConflicts: SyncConflict[];
     pendingTutorQuestions: PendingTutorQuestion[];
+    ankiCards?: AnkiCardRecord[];
     settings: AppSettings[];
   };
 }
@@ -105,6 +111,7 @@ export async function exportDatabaseToJson(database: MedAtlasDatabase = db): Pro
     syncEvents,
     syncConflicts,
     pendingTutorQuestions,
+    ankiCards,
     settings,
   ] = await Promise.all([
     database.knowledgePoints.toArray(),
@@ -121,6 +128,7 @@ export async function exportDatabaseToJson(database: MedAtlasDatabase = db): Pro
     database.syncEvents.toArray(),
     database.syncConflicts.toArray(),
     database.pendingTutorQuestions.toArray(),
+    database.ankiCards.toArray(),
     database.settings.toArray(),
   ]);
 
@@ -145,6 +153,7 @@ export async function exportDatabaseToJson(database: MedAtlasDatabase = db): Pro
       syncEvents,
       syncConflicts,
       pendingTutorQuestions,
+      ankiCards,
       settings,
     },
   };
@@ -177,6 +186,7 @@ export async function restoreDatabaseFromJson(
       database.syncEvents,
       database.syncConflicts,
       database.pendingTutorQuestions,
+      database.ankiCards,
       database.settings,
     ],
     async () => {
@@ -195,6 +205,7 @@ export async function restoreDatabaseFromJson(
         database.syncEvents.clear(),
         database.syncConflicts.clear(),
         database.pendingTutorQuestions.clear(),
+        database.ankiCards.clear(),
         database.settings.clear(),
       ]);
 
@@ -212,6 +223,7 @@ export async function restoreDatabaseFromJson(
       await database.syncEvents.bulkPut(payload.data.syncEvents ?? []);
       await database.syncConflicts.bulkPut(payload.data.syncConflicts ?? []);
       await database.pendingTutorQuestions.bulkPut(payload.data.pendingTutorQuestions ?? []);
+      await database.ankiCards.bulkPut(payload.data.ankiCards ?? []);
       await database.settings.bulkPut(payload.data.settings ?? []);
     }
   );

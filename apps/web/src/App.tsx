@@ -10,6 +10,7 @@ import {
   Wifi,
   WifiOff,
   Type,
+  Library,
 } from 'lucide-react';
 import {
   db,
@@ -29,6 +30,7 @@ import {
   TEST_VIDEOS,
 } from './data/testFixtures';
 import type {
+  AnkiCardRecord,
   AppSettings,
   AttemptRecord,
   ExamPaper,
@@ -47,12 +49,13 @@ import type {
 import { parseAuthorizedVttOrSrt } from './engines/videoBookmarkEngine';
 import { generateEventId } from './engines/syncEngine';
 import { HomeDashboard } from './components/HomeDashboard';
+import { CourseKnowledgeBase } from './components/CourseKnowledgeBase';
 import { ReaderWorkspace } from './components/ReaderWorkspace';
 import { QuestionBankCenter } from './components/QuestionBankCenter';
 import { InteractiveLabs } from './components/InteractiveLabs';
 import { SyncSettingsCenter } from './components/SyncSettingsCenter';
 
-type NavTab = 'home' | 'reader' | 'qbank' | 'labs' | 'sync';
+type NavTab = 'home' | 'courses' | 'reader' | 'qbank' | 'labs' | 'sync';
 
 export default function App() {
   const [tab, setTab] = useState<NavTab>('home');
@@ -80,6 +83,7 @@ export default function App() {
   const [realExamRecords, setRealExamRecords] = useState<RealExamRecord[]>([]);
   const [syncConflicts, setSyncConflicts] = useState<SyncConflict[]>([]);
   const [pendingQuestions, setPendingQuestions] = useState<PendingTutorQuestion[]>([]);
+  const [ankiCards, setAnkiCards] = useState<AnkiCardRecord[]>([]);
 
   // Active reader navigation state
   const [activeMaterialId, setActiveMaterialId] = useState('mat_mus_hand_note08');
@@ -131,6 +135,7 @@ export default function App() {
       reals,
       confs,
       pendings,
+      ankis,
       savedSettings,
     ] = await Promise.all([
       db.knowledgePoints.toArray(),
@@ -146,6 +151,7 @@ export default function App() {
       db.realExamRecords.toArray(),
       db.syncConflicts.toArray(),
       db.pendingTutorQuestions.toArray(),
+      db.ankiCards.toArray(),
       db.settings.get('singleton'),
     ]);
 
@@ -162,6 +168,7 @@ export default function App() {
     setRealExamRecords(reals);
     setSyncConflicts(confs);
     setPendingQuestions(pendings);
+    setAnkiCards(ankis);
     if (savedSettings) {
       setSettings(savedSettings);
       if (savedSettings.lastSession) {
@@ -341,6 +348,24 @@ export default function App() {
     setPendingQuestions(await db.pendingTutorQuestions.toArray());
   };
 
+  const handleSaveAnkiCards = async (cards: AnkiCardRecord[]) => {
+    if (cards.length === 0) return;
+    const now = new Date().toISOString();
+    await db.ankiCards.bulkPut(cards);
+    await db.syncEvents.bulkPut(
+      cards.map((c) => ({
+        eventId: generateEventId('evt_anki'),
+        deviceId: settings.deviceId,
+        entityType: 'anki_card' as const,
+        entityId: c.id,
+        op: 'upsert' as const,
+        payload: c,
+        createdAt: now,
+      }))
+    );
+    setAnkiCards(await db.ankiCards.toArray());
+  };
+
   const handleSaveMaterialVersion = async (material: Material, version: MaterialVersion) => {
     const now = new Date().toISOString();
     await db.materials.put(material);
@@ -368,6 +393,20 @@ export default function App() {
     ]);
     setMaterials(await db.materials.toArray());
     setVersions(await db.materialVersions.toArray());
+  };
+
+  const handleOpenFetchedMaterial = async (
+    material: Material,
+    version: MaterialVersion,
+    openInReader: boolean
+  ) => {
+    await handleSaveMaterialVersion(material, version);
+    if (openInReader) {
+      setActiveMaterialId(material.id);
+      setActivePageNum(1);
+      setActiveStep(2);
+      setTab('reader');
+    }
   };
 
   const handleExportJson = async () => {
@@ -423,10 +462,18 @@ export default function App() {
             <Home size={16} /> 首頁
           </button>
           <button
+            id="nav-tab-courses"
+            className={`nav-tab ${tab === 'courses' ? 'active' : ''}`}
+            onClick={() => setTab('courses')}
+          >
+            <Library size={16} /> 課程知識庫
+          </button>
+          <button
+            id="nav-tab-reader"
             className={`nav-tab ${tab === 'reader' ? 'active' : ''}`}
             onClick={() => setTab('reader')}
           >
-            <BookOpen size={16} /> iPad 閱讀與手寫
+            <BookOpen size={16} /> iPad 閱讀與 AI 家教
           </button>
           <button
             className={`nav-tab ${tab === 'qbank' ? 'active' : ''}`}
@@ -441,6 +488,7 @@ export default function App() {
             <Box size={16} /> 解剖與機轉
           </button>
           <button
+            id="nav-tab-sync"
             className={`nav-tab ${tab === 'sync' ? 'active' : ''}`}
             onClick={() => setTab('sync')}
           >
@@ -504,6 +552,30 @@ export default function App() {
           />
         )}
 
+        {tab === 'courses' && (
+          <CourseKnowledgeBase
+            materials={materials}
+            knowledgePoints={knowledgePoints}
+            attempts={attempts}
+            srsStates={srsStates}
+            ankiCards={ankiCards}
+            onOpenMaterial={(matId, p) => {
+              setActiveMaterialId(matId);
+              setActivePageNum(p);
+              setActiveStep(2);
+              setTab('reader');
+            }}
+            onOpenQbank={(mode) => {
+              setQbankInitialMode(mode);
+              setTab('qbank');
+            }}
+            onOpen3dLab={(sub) => {
+              setLabInitialTab(sub);
+              setTab('labs');
+            }}
+          />
+        )}
+
         {tab === 'reader' && (
           <ReaderWorkspace
             materials={materials}
@@ -512,6 +584,7 @@ export default function App() {
             inkLayers={inkLayers}
             videos={videos}
             bookmarks={bookmarks}
+            ankiCards={ankiCards}
             settings={settings}
             activeMaterialId={activeMaterialId}
             activePageNum={activePageNum}
@@ -535,6 +608,7 @@ export default function App() {
             onSaveBookmark={handleSaveBookmark}
             onImportSubtitles={handleImportSubtitles}
             onQueueTutorQuestion={handleQueueTutorQuestion}
+            onSaveAnkiCards={handleSaveAnkiCards}
             onUpdateSettings={handleUpdateSettings}
             onMigrateVersionInk={handleMigrateVersionInk}
             onSaveMaterialVersion={handleSaveMaterialVersion}
@@ -579,6 +653,7 @@ export default function App() {
           <SyncSettingsCenter
             settings={settings}
             materials={materials}
+            versions={versions}
             syncConflicts={syncConflicts}
             pendingQuestions={pendingQuestions}
             isOnline={isOnline}
@@ -587,9 +662,37 @@ export default function App() {
             onResetToFixtures={handleResetToFixtures}
             onUpdateSettings={handleUpdateSettings}
             onRefreshFromDb={loadAllFromDb}
+            onOpenFetchedMaterial={handleOpenFetchedMaterial}
           />
         )}
       </main>
+
+      <footer
+        className="main-content small muted"
+        style={{
+          paddingTop: 12,
+          paddingBottom: 24,
+          borderTop: '1px solid var(--border-subtle)',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 12,
+        }}
+      >
+        <span>MedAtlas v2 · 離線優先醫學學習系統（NT$0 靜態架構 · 本機隱私優先）</span>
+        <div className="row" style={{ gap: 14 }}>
+          <a href="./privacy.html" target="_blank" rel="noreferrer">
+            隱私權政策 (Privacy Policy)
+          </a>
+          <a href="./terms.html" target="_blank" rel="noreferrer">
+            服務條款 (Terms of Service)
+          </a>
+          <a href="./anatomy/ATTRIBUTION.md" target="_blank" rel="noreferrer">
+            3D 解剖模型授權 (CC BY 4.0)
+          </a>
+        </div>
+      </footer>
     </div>
   );
 }

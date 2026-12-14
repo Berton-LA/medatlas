@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>服務條款 Terms of Service — MedAtlas</title>
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <style>
+      :root {
+        --bg: #f5f7fa;
+        --card: #ffffff;
+        --ink: #1d2939;
+        --muted: #475467;
+        --brand: #1e3a5f;
+        --border: #e4e7ec;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0f1722;
+          --card: #16202e;
+          --ink: #f2f4f7;
+          --muted: #98a2b3;
+          --brand: #7aa7e0;
+          --border: #253447;
+        }
+      }
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Noto Sans TC", sans-serif;
+        background: var(--bg);
+        color: var(--ink);
+        line-height: 1.7;
+      }
+      main {
+        max-width: 820px;
+        margin: 36px auto;
+        padding: 0 20px 60px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 32px;
+        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+      }
+      h1 {
+        margin-top: 0;
+        font-size: 1.75rem;
+        color: var(--brand);
+      }
+      h2 {
+        margin-top: 28px;
+        font-size: 1.15rem;
+        border-bottom: 1px solid var(--border);
+        padding-bottom: 6px;
+      }
+      p, li {
+        font-size: 0.96rem;
+      }
+      .muted {
+        color: var(--muted);
+        font-size: 0.88rem;
+      }
+      a {
+        color: var(--brand);
+        text-decoration: none;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+      nav {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 18px;
+        font-size: 0.9rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav>
+        <a href="./">← 返回 MedAtlas 首頁 (Back to MedAtlas)</a>
+        <a href="./privacy.html">隱私權政策 (Privacy Policy)</a>
+      </nav>
+      <article class="card">
+        <h1>MedAtlas 服務條款 (Terms of Service)</h1>
+        <p class="muted">最後更新日期 / Last Updated: 2026-12-14 ｜ 網站：https://berton-la.github.io/medatlas/</p>
+
+        <h2>1. 服務性質與非醫療建議聲明（Educational Use Only）</h2>
+        <p>
+          MedAtlas 為免費開源之個人醫學教育輔助工具，提供 PDF 閱讀手寫、間隔複習、3D 基礎解剖學習與可選本機 AI 輔助整理功能。
+          本網站所有內容（含 AI 輔助生成之講解、出題與筆記摘要）<strong>僅供醫學教育與個人學習參考，絕不構成臨床醫療診斷、治療建議或官方考試規定</strong>。
+          課程範圍、成績計算與考試標準一律以授課學校與考選部之官方正式公告為準。
+        </p>
+
+        <h2>2. 智慧財產權與教材合規使用</h2>
+        <ul>
+          <li>使用者自行匯入或透過本人 Google Drive 授權讀取之課程簡報、共筆、筆記與檔案，其著作權均歸原著作權人所有。</li>
+          <li>使用者應僅於校方或著作權人允許的個人學習範圍內使用相關教材，不得利用本工具繞過僅供檢視限制、未經授權再散布受限教材，或將受限教材上傳至未授權之外部第三方服務。</li>
+          <li>本網站整合之 3D 上肢解剖模型源自官方 <strong>BodyParts3D 4.0</strong>（BodyParts3D, © The Database Center for Life Science licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC Attribution 4.0 International</a>），完整授權資訊詳見 <a href="./anatomy/ATTRIBUTION.md">ATTRIBUTION.md</a>。</li>
+        </ul>
+
+        <h2>3. 使用者資料所有權與備份責任</h2>
+        <ul>
+          <li>您於 MedAtlas 建立之手寫筆記、書籤、Anki 知識卡與學習紀錄完全歸您本人所有，並以開放格式儲存於您的裝置或個人 Google Drive <code>appDataFolder</code>。</li>
+          <li>本服務為免費靜態應用（NT$0，無付費帳單），建議您定期匯出本機 JSON 備份以防瀏覽器清除快取導致離線資料遺失。</li>
+        </ul>
+
+        <h2>4. 免責聲明（As-Is Basis）</h2>
+        <p>
+          MedAtlas 依「現狀（AS IS）」免費提供，不對任何明示或默示之適售性、特定用途適用性、不中斷運作或 AI 輸出絕對正確性作保證。使用者於引用 AI 輔助內容前應自行核對原始教材頁碼與權威醫學教科書。
+        </p>
+
+        <h2>5. 條款修訂與聯絡管道</h2>
+        <p>
+          本條款得隨功能演進進行更新並公告於本頁。如有相關問題，請見公開專案儲存庫：
+          <a href="https://github.com/Berton-LA/medatlas/issues" target="_blank" rel="noreferrer">
+            https://github.com/Berton-LA/medatlas/issues
+          </a>
+        </p>
+      </article>
+    </main>
+  </body>
+</html>

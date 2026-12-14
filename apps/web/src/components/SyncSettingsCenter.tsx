@@ -16,14 +16,17 @@ import {
 import type {
   AppSettings,
   Material,
+  MaterialVersion,
   PendingTutorQuestion,
   SyncConflict,
 } from '../types/models';
 import { GoogleDriveSyncPanel } from './GoogleDriveSyncPanel';
+import { DriveMaterialSourcePanel } from './DriveMaterialSourcePanel';
 
 interface Props {
   settings: AppSettings;
   materials: Material[];
+  versions: MaterialVersion[];
   syncConflicts: SyncConflict[];
   pendingQuestions: PendingTutorQuestion[];
   isOnline: boolean;
@@ -32,6 +35,7 @@ interface Props {
   onResetToFixtures: () => Promise<void>;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onRefreshFromDb: () => Promise<void>;
+  onOpenFetchedMaterial: (material: Material, version: MaterialVersion, openInReader: boolean) => Promise<void>;
 }
 
 interface SyncCourseConfig {
@@ -96,6 +100,7 @@ async function sha256Hex(buffer: ArrayBuffer): Promise<string> {
 export const SyncSettingsCenter: React.FC<Props> = ({
   settings,
   materials,
+  versions,
   syncConflicts,
   pendingQuestions,
   isOnline,
@@ -104,6 +109,7 @@ export const SyncSettingsCenter: React.FC<Props> = ({
   onResetToFixtures,
   onUpdateSettings,
   onRefreshFromDb,
+  onOpenFetchedMaterial,
 }) => {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
@@ -628,7 +634,7 @@ export const SyncSettingsCenter: React.FC<Props> = ({
         </div>
       </section>
 
-      {/* ==================== Google Drive appDataFolder Private Sync (GIS) ==================== */}
+      {/* ==================== A. Google Drive appDataFolder Private Sync (GIS) ==================== */}
       <GoogleDriveSyncPanel
         settings={settings}
         syncConflicts={syncConflicts}
@@ -636,6 +642,15 @@ export const SyncSettingsCenter: React.FC<Props> = ({
         onUpdateSettings={onUpdateSettings}
         onExportJson={onExportJson}
         onRestoreJson={onRestoreJson}
+        onRefreshFromDb={onRefreshFromDb}
+      />
+
+      {/* ==================== B. Google Drive Material Library Read-Only Access (drive.readonly) ==================== */}
+      <DriveMaterialSourcePanel
+        isOnline={isOnline}
+        materials={materials}
+        versions={versions}
+        onOpenFetchedMaterial={onOpenFetchedMaterial}
         onRefreshFromDb={onRefreshFromDb}
       />
 

@@ -1,0 +1,1918 @@
+/**
+ * MedAtlas P0 Independent Google Drive Material Library Engine (`drive.readonly`)
+ *
+ * STRICT ISOLATION FROM `drive.appdata`:
+ * - Uses its OWN Google Identity Services OAuth Token Client with `include_granted_scopes: false`.
+ * - Requests ONLY `https://www.googleapis.com/auth/drive.readonly` (or optional `drive.file` / `drive.metadata.readonly`).
+ * - NEVER touches `assertOnlyAppDataScope()` in `googleDriveSync.ts`.
+ * - Access token is kept IN MEMORY ONLY — NEVER written to localStorage, IndexedDB, GitHub, or build bundles.
+ * - Private folder URL/ID is stored ONLY in browser local private settings — NEVER hardcoded in Git.
+ *
+ * Google Drive API v3 Full Compliance:
+ * - Recursive `files.list` with `'<folderId>' in parents and trashed = false`
+ * - `nextPageToken`, `supportsAllDrives=true`, `includeItemsFromAllDrives=true`
+ * - Shortcut resolution: `shortcutDetails.targetId`, `targetMimeType`, `targetResourceKey`
+ * - `X-Goog-Drive-Resource-Keys` header propagation
+ * - HTTP 401 (reauth), 403 (forbidden), 404 (missing), 429 (exponential backoff retry)
+ * - Duplicate shortcut deduplication, circular shortcut protection, external folder shortcut whitelist
+ * - Strictly scoped to user-selected root folder (NEVER scans entire personal Google Drive!)
+ * - Inventory-first (0 bulk downloads); on-demand PDF / Google Docs / Google Slides fetch ONLY after
+ *   verifying target `capabilities.canDownload === true`
+ * - Update detection via `fileId`, `modifiedTime`, `version`, `md5Checksum`, and content SHA-256
+ */
+
+import type { EpistemicCredibilityTier } from './aiTutorEngine';
+import type { MaterialClassification, SubjectCode } from '../types/models';
+import { computeBytesSha256 } from './materialBlobSync';
+
+export const DRIVE_MATERIAL_SCOPE_READONLY = 'https://www.googleapis.com/auth/drive.readonly';
+export const DRIVE_MATERIAL_SCOPE_FILE = 'https://www.googleapis.com/auth/drive.file';
+export const DRIVE_MATERIAL_SCOPE_METADATA_RO = 'https://www.googleapis.com/auth/drive.metadata.readonly';
+
+export type DriveCourseBucket = SubjectCode | 'INF' | 'PUL' | 'YEAR3' | 'MOEX_GENERAL' | 'SCHEDULE_INFO' | 'UNCLASSIFIED';
+
+export type MaterialResourceCategory =
+  | 'teacher_slides'       // 教師上課簡報
+  | 'co_notes'             // 歷屆共筆
+  | 'personal_notes'       // 學長姊個人筆記
+  | 'giraffe_notes'        // 長頸鹿筆記
+  | 'syllabus_grading'     // 課程須知
+  | 'notion_review'        // 修課心得
+  | 'study_guide'          // 學習指引
+  | 'schedule_exam_dates'  // 歷年課表
+  | 'past_exams'           // 考古題
+  | 'exam_solutions'       // 詳解
+  | 'exam_appeals'         // 申覆
+  | 'moex_prep'            // 國考題
+  | 'lab_materials'        // 實驗課
+  | 'digital_slides';      // 數位玻片
+
+export const MATERIAL_CATEGORY_LABELS: Record<MaterialResourceCategory, string> = {
+  teacher_slides: '教師上課簡報',
+  co_notes: '歷屆共筆',
+  personal_notes: '學長姊個人筆記',
+  giraffe_notes: '長頸鹿筆記',
+  syllabus_grading: '課程須知',
+  notion_review: '修課心得',
+  study_guide: '學習指引',
+  schedule_exam_dates: '歷年課表',
+  past_exams: '考古題',
+  exam_solutions: '詳解',
+  exam_appeals: '申覆',
+  moex_prep: '國考題',
+  lab_materials: '實驗課',
+  digital_slides: '數位玻片',
+};
+
+export const CREDIBILITY_TIER_META: Record<
+  EpistemicCredibilityTier,
+  { label: string; description: string; badgeClass: string }
+> = {
+  A: {
+    label: 'A｜本學期正式教師公告與教材',
+    description: '最高優先：以本學期官方 ee-class／教師公告與簡報為準',
+    badgeClass: 'badge-ok',
+  },
+  B: {
+    label: 'B｜官方考試規則及更正答案',
+    description: '正式計分、申覆更正與考選部官方答案標準',
+    badgeClass: 'badge-ok',
+  },
+  C: {
+    label: 'C｜歷年教師簡報與正式課程指引',
+    description: '歷屆教師教材，不可直接視為本學期考試範圍（須核對本學期公告）',
+    badgeClass: 'badge-navy',
+  },
+  D: {
+    label: 'D｜歷屆共筆',
+    description: '學長姊整理之課堂逐字與重點，須對照教師原文並標註年份版本',
+    badgeClass: 'badge-navy',
+  },
+  E: {
+    label: 'E｜學長姊個人筆記與修課心得',
+    description: '個人經驗分享（如長頸鹿筆記／Notion 心得），絕不可當成官方規定',
+    badgeClass: 'badge-warn',
+  },
+  F: {
+    label: 'F｜AI 生成內容',
+    description: '由本機／授權 AI 依教材輔助整理，須回查原始頁碼或題號核實',
+    badgeClass: 'badge-warn',
+  },
+};
+
+export type DriveFileFormatKind =
+  | 'pdf'
+  | 'google_doc'
+  | 'google_slides'
+  | 'ppt'
+  | 'doc'
+  | 'image'
+  | 'external_link'
+  | 'other';
+
+export interface DriveInventoryItem {
+  /** Resolved target fileId (or shortcut id if target cannot be resolved) */
+  id: string;
+  name: string;
+  originalSourceName: string;
+  mimeType: string;
+  formatKind: DriveFileFormatKind;
+  /** Rich auto-classification metadata */
+  gradeTerm?: string;         // e.g. 大二下, 大三上
+  cohortYear?: string;        // e.g. M120, M123, M124
+  courseBucket: DriveCourseBucket;
+  discipline?: string;        // e.g. 免疫, 組織學, 解剖學, 微生物
+  instructorHint?: string;
+  chapterHint?: string;       // e.g. 共筆08, Ch.3
+  category: MaterialResourceCategory;
+  credibilityTier: EpistemicCredibilityTier;
+  /** Google Drive read auth != External AI auth; restricted materials default to campus_restricted */
+  classification: MaterialClassification;
+  folderPath: string;
+  /** All folder paths referencing this same target file (duplicate shortcut tracking) */
+  duplicatePaths?: string[];
+  sizeBytes?: number;
+  modifiedTime?: string;
+  version?: string;
+  md5Checksum?: string;
+  contentSha256?: string;
+  resourceKey?: string;
+  webViewLink?: string;
+  canDownload: boolean;
+  viewOnlyRestricted: boolean;
+  /** Shortcut audit trail */
+  isShortcut: boolean;
+  shortcutId?: string;
+  resolvedTargetId?: string;
+  resolvedTargetMimeType?: string;
+  resolvedTargetResourceKey?: string;
+  shortcutResolutionStatus: 'not_shortcut' | 'resolved' | 'broken_or_unauthorized' | 'cycle_blocked' | 'duplicate_merged';
+  /** Revision / lifecycle status across rescans */
+  indexStatus?: 'active' | 'updated' | 'missing_or_revoked';
+  contentVerified: boolean;
+  linkedKnowledgePointIds: string[];
+  verifiedLocationRef?: string;
+  sourceOrigin: 'google_drive_api' | 'local_folder_scan';
+}
+
+export interface PendingExternalFolderShortcut {
+  shortcutId: string;
+  shortcutName: string;
+  folderPath: string;
+  targetFolderId: string;
+  targetResourceKey?: string;
+}
+
+export interface DriveInventoryReport {
+  scannedAt: string;
+  rootFolderId?: string;
+  rootFolderLabel: string;
+  authMode: 'drive_readonly' | 'drive_file_picker' | 'drive_metadata_readonly' | 'local_folder_scan';
+  totalItems: number;
+  shortcutCount: number;
+  resolvedShortcutCount: number;
+  duplicateShortcutCount: number;
+  brokenShortcutCount: number;
+  viewOnlyCount: number;
+  downloadedCount: number; // Always 0 during inventory-first scan!
+  updatedCount?: number;
+  missingOrDeadCount?: number;
+  byCourse: Record<DriveCourseBucket, number>;
+  byCategory: Record<MaterialResourceCategory, number>;
+  items: DriveInventoryItem[];
+  pendingExternalFolderShortcuts: PendingExternalFolderShortcut[];
+  gapsAndWarnings: string[];
+}
+
+export interface DriveFolderVerifyResult {
+  accessible: boolean;
+  folderId: string;
+  name?: string;
+  mimeType?: string;
+  resourceKey?: string;
+  authExpired?: boolean;
+  error?: string;
+}
+
+export interface FetchedDriveMaterialResult {
+  mode: 'pdf_bytes' | 'google_doc_pdf_and_text' | 'image_bytes' | 'view_only_external_link' | 'external_link';
+  fileId: string;
+  fileName: string;
+  mimeType: string;
+  canDownload: boolean;
+  bytes?: Uint8Array;
+  extractedText?: string;
+  contentSha256?: string;
+  webViewLink?: string;
+  version?: string;
+  modifiedTime?: string;
+  md5Checksum?: string;
+  notice: string;
+}
+
+export interface SourceConflictRecord {
+  id: string;
+  topic: string;
+  course: DriveCourseBucket;
+  leftSource: {
+    tier: EpistemicCredibilityTier;
+    year: string;
+    version: string;
+    label: string;
+    claim: string;
+  };
+  rightSource: {
+    tier: EpistemicCredibilityTier;
+    year: string;
+    version: string;
+    label: string;
+    claim: string;
+  };
+  pendingVerificationNote: string;
+}
+
+export interface CourseUnitLinkNode {
+  stage:
+    | 'teacher_slide'
+    | 'co_note'
+    | 'personal_note'
+    | 'school_past_exam'
+    | 'moex_exam'
+    | 'ai_variant'
+    | 'active_recall_srs';
+  stageLabel: string;
+  title: string;
+  cohortOrYear: string;
+  credibilityTier: EpistemicCredibilityTier;
+  verifiedLocation: string;
+  contentVerified: boolean;
+  summary: string;
+  targetMaterialId?: string;
+  targetPageNum?: number;
+  targetQuestionId?: string;
+  missingFromDriveNotice?: string;
+}
+
+export interface CourseUnitKnowledgeGraph {
+  unitId: string;
+  course: SubjectCode;
+  knowledgePointId: string;
+  unitTitleZh: string;
+  unitTitleEn: string;
+  coreQuestion: string;
+  nodes: CourseUnitLinkNode[];
+  conflicts: SourceConflictRecord[];
+  activeRecallPrompt: string;
+  activeRecallKeyPoints: string[];
+}
+
+export interface CourseHomepageProfile {
+  courseCode: DriveCourseBucket;
+  titleZh: string;
+  titleEn: string;
+  semesterTag: string;
+  isStage1Priority: boolean;
+  introduction: string;
+  currentTermInstructorAndSchedule: {
+    status: 'pending_official_term_input';
+    notice: string;
+    historicalReferenceNote: string;
+  };
+  examScope: {
+    currentTermStatus: 'pending_official_announcement';
+    notice: string;
+    historicalTopics: string[];
+  };
+  gradingPolicy: {
+    currentTermStatus: 'pending_official_syllabus';
+    notice: string;
+    historicalReference: string;
+  };
+  seniorReflections: Array<{
+    tier: 'E';
+    cohort: string;
+    source: string;
+    summary: string;
+    disclaimer: string;
+  }>;
+  recommendedStudyMethods: string[];
+  labAndSpotterGuide: string[];
+  featuredUnitIds: string[];
+}
+
+// ============================================================================
+// In-Memory-Only OAuth Token Store (NEVER persisted to localStorage / IndexedDB / Git)
+// ============================================================================
+interface InMemoryMaterialToken {
+  accessToken: string;
+  grantedScope: string;
+  expiresAtMs: number;
+}
+
+let inMemoryMaterialToken: InMemoryMaterialToken | null = null;
+
+export function getInMemoryMaterialReadToken(): InMemoryMaterialToken | null {
+  if (!inMemoryMaterialToken) return null;
+  if (Date.now() >= inMemoryMaterialToken.expiresAtMs - 15_000) {
+    inMemoryMaterialToken = null;
+    return null;
+  }
+  return inMemoryMaterialToken;
+}
+
+export function clearInMemoryMaterialReadToken(): void {
+  inMemoryMaterialToken = null;
+}
+
+/**
+ * Validate actual granted OAuth scope returned by Google GIS for Material Reader.
+ * Ensures the required read-only scope was genuinely granted and does NOT silently accept write scopes.
+ */
+export function validateMaterialReadGrantedScope(
+  grantedScopeRaw: string | undefined,
+  expectedScope: string
+): { valid: boolean; grantedScopes: string[]; reason?: string } {
+  const grantedScopes = (grantedScopeRaw ?? '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  if (!grantedScopes.includes(expectedScope)) {
+    return {
+      valid: false,
+      grantedScopes,
+      reason: `Google 實際授權的 scope 未包含 ${expectedScope}（實際回傳：${grantedScopes.join(', ') || '空白'}）。`,
+    };
+  }
+  const forbiddenWriteScopes = [
+    'https://www.googleapis.com/auth/drive',
+    'https://www.googleapis.com/auth/drive.scripts',
+  ];
+  const hitForbidden = grantedScopes.find((s) => forbiddenWriteScopes.includes(s));
+  if (hitForbidden) {
+    return {
+      valid: false,
+      grantedScopes,
+      reason: `安全攔截：偵測到非預期之寫入權限（${hitForbidden}），教材模組僅允許唯讀存取。`,
+    };
+  }
+  return { valid: true, grantedScopes };
+}
+
+/**
+ * Independent GIS OAuth Token Client strictly for Google Drive Material Library reading.
+ * Sets `include_granted_scopes: false` so it NEVER mixes with `drive.appdata` private sync!
+ */
+export async function requestDriveMaterialReadToken(
+  clientId: string,
+  scope:
+    | typeof DRIVE_MATERIAL_SCOPE_READONLY
+    | typeof DRIVE_MATERIAL_SCOPE_FILE
+    | typeof DRIVE_MATERIAL_SCOPE_METADATA_RO = DRIVE_MATERIAL_SCOPE_READONLY,
+  promptMode: '' | 'consent' = ''
+): Promise<InMemoryMaterialToken> {
+  if (!clientId) throw new Error('尚未設定 VITE_GOOGLE_CLIENT_ID。');
+  const g = (window as unknown as {
+    google?: {
+      accounts?: {
+        oauth2?: {
+          initTokenClient: (cfg: {
+            client_id: string;
+            scope: string;
+            include_granted_scopes?: boolean;
+            callback: (resp: {
+              access_token?: string;
+              scope?: string;
+              expires_in?: number;
+              error?: string;
+            }) => void;
+          }) => { requestAccessToken: (opts?: { prompt?: '' | 'consent' }) => void };
+          revoke?: (token: string, done?: () => void) => void;
+        };
+      };
+    };
+  }).google;
+
+  if (!g?.accounts?.oauth2) {
+    throw new Error('Google Identity Services (GIS) 尚未載入，請確認網路連線後重試。');
+  }
+
+  return new Promise((resolve, reject) => {
+    const client = g.accounts!.oauth2!.initTokenClient({
+      client_id: clientId,
+      scope,
+      include_granted_scopes: false, // STRICTLY isolated from drive.appdata!
+      callback: (resp) => {
+        if (resp.error || !resp.access_token) {
+          reject(new Error(`Google Drive 教材唯讀授權未完成：${resp.error ?? '使用者取消'}`));
+          return;
+        }
+        const check = validateMaterialReadGrantedScope(resp.scope, scope);
+        if (!check.valid) {
+          g.accounts?.oauth2?.revoke?.(resp.access_token);
+          reject(new Error(check.reason ?? '授權範圍不符'));
+          return;
+        }
+        const tokenObj: InMemoryMaterialToken = {
+          accessToken: resp.access_token,
+          grantedScope: check.grantedScopes.join(' '),
+          expiresAtMs: Date.now() + (resp.expires_in ?? 3500) * 1000,
+        };
+        inMemoryMaterialToken = tokenObj;
+        resolve(tokenObj);
+      },
+    });
+    client.requestAccessToken({ prompt: promptMode });
+  });
+}
+
+export async function revokeDriveMaterialReadToken(): Promise<void> {
+  const current = inMemoryMaterialToken;
+  inMemoryMaterialToken = null;
+  if (!current) return;
+  const g = (window as unknown as {
+    google?: { accounts?: { oauth2?: { revoke?: (token: string, done?: () => void) => void } } };
+  }).google;
+  await new Promise<void>((resolve) => {
+    if (g?.accounts?.oauth2?.revoke) {
+      g.accounts.oauth2.revoke(current.accessToken, () => resolve());
+    } else {
+      resolve();
+    }
+  });
+}
+
+// ============================================================================
+// Parsing, Resource Keys, & 14-Category Automatic Classification
+// ============================================================================
+
+export function parseGoogleDriveFolderRef(input: string): { folderId: string; resourceKey?: string } | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  const rkMatch = trimmed.match(/[?&]resourcekey=([a-zA-Z0-9_-]+)/i);
+  const resourceKey = rkMatch?.[1];
+  const folderMatch = trimmed.match(/\/folders\/([a-zA-Z0-9_-]{10,})/);
+  if (folderMatch) return { folderId: folderMatch[1], resourceKey };
+  const idParam = trimmed.match(/[?&]id=([a-zA-Z0-9_-]{10,})/);
+  if (idParam) return { folderId: idParam[1], resourceKey };
+  if (/^[a-zA-Z0-9_-]{10,}$/.test(trimmed)) return { folderId: trimmed, resourceKey };
+  return null;
+}
+
+export function parseGoogleDriveFolderId(input: string): string | null {
+  return parseGoogleDriveFolderRef(input)?.folderId ?? null;
+}
+
+export function buildResourceKeysHeader(keys: Record<string, string>): string | undefined {
+  const entries = Object.entries(keys).filter(([id, rk]) => Boolean(id && rk));
+  if (entries.length === 0) return undefined;
+  return entries.map(([id, rk]) => `${id}/${rk}`).join(',');
+}
+
+export function detectFileFormatKind(mimeType: string, name: string): DriveFileFormatKind {
+  const lowerMime = mimeType.toLowerCase();
+  const lowerName = name.toLowerCase();
+  if (lowerMime === 'application/pdf' || lowerName.endsWith('.pdf')) return 'pdf';
+  if (lowerMime === 'application/vnd.google-apps.document') return 'google_doc';
+  if (lowerMime === 'application/vnd.google-apps.presentation') return 'google_slides';
+  if (lowerMime.includes('presentation') || /\.(ppt|pptx|key)$/.test(lowerName)) return 'ppt';
+  if (lowerMime.includes('wordprocessing') || lowerMime.includes('msword') || /\.(doc|docx)$/.test(lowerName)) return 'doc';
+  if (lowerMime.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp|tif|tiff)$/.test(lowerName)) return 'image';
+  if (/notion|youtube|youtu\.be|vimeo|\.url$|\.webloc$/i.test(lowerName)) return 'external_link';
+  return 'other';
+}
+
+export function detectGradeTerm(folderPath: string, name: string): string | undefined {
+  const hay = `${folderPath} ${name}`;
+  const m = hay.match(/(大一上|大一下|大二上|大二下|大三上|大三下|大四上|大四下|二下|二上|三上|三下)/);
+  if (!m) return undefined;
+  if (m[1] === '二下') return '大二下';
+  if (m[1] === '二上') return '大二上';
+  if (m[1] === '三上') return '大三上';
+  if (m[1] === '三下') return '大三下';
+  return m[1];
+}
+
+export function detectCourseBucket(folderPath: string, name: string): DriveCourseBucket {
+  const hay = `${folderPath} ${name}`.toLowerCase();
+  if (/微免|微生物|免疫|immuno|micro|mhc|bcr|tcr|抗原呈現|細菌|病毒/.test(hay)) return 'IMMUNO_MICRO';
+  if (/\bmus\b|肌骨|肌肉骨骼|上肢|下肢|前臂|手掌|臂神經叢|大體解剖|解剖/.test(hay)) return 'MUS';
+  if (/\bint\b|人導|人體導論|基礎醫學整合|整合|組織學|胚胎|結締組織|histology|embryology|皮膚|上皮/.test(hay)) return 'INT';
+  if (/\binf\b|感染|infectious/.test(hay)) return 'INF';
+  if (/\bpul\b|呼吸|肺|pulmonary/.test(hay)) return 'PUL';
+  if (/大三|藥理|病理|病生|neuro|cvs|gi|renal|endo/.test(hay)) return 'YEAR3';
+  if (/課表|課程說明|課程須知|行事曆|修課指南/.test(hay)) return 'SCHEDULE_INFO';
+  if (/國考|醫師一階|moex|考選部|first aid/.test(hay)) return 'MOEX_GENERAL';
+  return 'UNCLASSIFIED';
+}
+
+export function detectDiscipline(folderPath: string, name: string): string | undefined {
+  const hay = `${folderPath} ${name}`;
+  const map: Array<[RegExp, string]> = [
+    [/免疫|immuno|mhc/i, '免疫學'],
+    [/微生物|細菌|病毒|黴菌|micro/i, '微生物學'],
+    [/組織學|histology|結締組織/i, '組織學'],
+    [/胚胎|embryology/i, '胚胎學'],
+    [/解剖|anatomy|大體/i, '解剖學'],
+    [/生理|physiology/i, '生理學'],
+    [/生化|biochem/i, '生物化學'],
+    [/病理|pathology/i, '病理學'],
+    [/藥理|pharm/i, '藥理學'],
+  ];
+  for (const [rx, label] of map) {
+    if (rx.test(hay)) return label;
+  }
+  return undefined;
+}
+
+export function detectChapterHint(name: string): string | undefined {
+  const m = name.match(/(共筆\s*\d+|第\s*\d+\s*[章節週回]|Ch\.?\s*\d+|Lec\.?\s*\d+|W\d{1,2}|#\d+)/i);
+  return m ? m[1] : undefined;
+}
+
+export function detectMaterialCategoryAndCredibility(
+  folderPath: string,
+  name: string
+): {
+  category: MaterialResourceCategory;
+  credibilityTier: EpistemicCredibilityTier;
+  classification: MaterialClassification;
+} {
+  // Strip root collection label "考古共筆彙整" so its name doesn't misclassify every child file as past_exams/co_notes!
+  const cleanedPath = folderPath.replace(/考古共筆彙整/g, '');
+  const hay = `${cleanedPath} ${name}`.toLowerCase();
+  const lowerName = name.toLowerCase();
+
+  if (/長頸鹿|giraffe/.test(hay)) {
+    return { category: 'giraffe_notes', credibilityTier: 'E', classification: 'campus_restricted' };
+  }
+  if (/數位玻片|玻片|virtual\s*slide|histology\s*slide/.test(hay)) {
+    return { category: 'digital_slides', credibilityTier: 'C', classification: 'campus_restricted' };
+  }
+  if (/申覆|更正答案|釋疑|appeal/.test(hay)) {
+    return { category: 'exam_appeals', credibilityTier: 'B', classification: 'campus_restricted' };
+  }
+  if (/詳解|解答|解析|solution/.test(hay)) {
+    return { category: 'exam_solutions', credibilityTier: 'D', classification: 'campus_restricted' };
+  }
+  if (/國考|moex|考選部|醫師一階/.test(hay)) {
+    return { category: 'moex_prep', credibilityTier: 'B', classification: 'open_licensed' };
+  }
+  if (/學習指引|study\s*guide|指引/.test(hay)) {
+    return { category: 'study_guide', credibilityTier: 'C', classification: 'campus_restricted' };
+  }
+  if (/課程須知|課程說明|評分|計分|syllabus|grading/.test(hay)) {
+    return { category: 'syllabus_grading', credibilityTier: 'B', classification: 'campus_restricted' };
+  }
+  if (/notion|修課心得|心得/.test(hay)) {
+    return { category: 'notion_review', credibilityTier: 'E', classification: 'campus_restricted' };
+  }
+  if (/共筆|co-?note/.test(lowerName) || /共筆|co-?note/.test(cleanedPath.toLowerCase())) {
+    return { category: 'co_notes', credibilityTier: 'D', classification: 'campus_restricted' };
+  }
+  if (/簡報|講義|slide|ppt|上課/.test(lowerName) || /簡報|講義|slide|上課/.test(cleanedPath.toLowerCase())) {
+    return { category: 'teacher_slides', credibilityTier: 'C', classification: 'campus_restricted' };
+  }
+  if (/考古|期中|期末|小考|exam|past/.test(hay)) {
+    return { category: 'past_exams', credibilityTier: 'D', classification: 'campus_restricted' };
+  }
+  if (/實驗|跑台|lab|spotter|dissection/.test(hay)) {
+    return { category: 'lab_materials', credibilityTier: 'C', classification: 'campus_restricted' };
+  }
+  if (/課表|考程|時程|schedule/.test(hay)) {
+    return { category: 'schedule_exam_dates', credibilityTier: 'C', classification: 'campus_restricted' };
+  }
+  if (/筆記|note|summary/.test(hay)) {
+    return { category: 'personal_notes', credibilityTier: 'E', classification: 'campus_restricted' };
+  }
+  return { category: 'teacher_slides', credibilityTier: 'C', classification: 'campus_restricted' };
+}
+
+export function extractCohortYear(folderPath: string, name: string): string | undefined {
+  const hay = `${folderPath} ${name}`;
+  const m = hay.match(/\b(M1\d{2}|11[0-9]-[12]|202[0-9])\b/i);
+  return m ? m[1].toUpperCase() : undefined;
+}
+
+// ============================================================================
+// Google Drive API v3 Resilient Fetcher (401/403/404/429 + X-Goog-Drive-Resource-Keys)
+// ============================================================================
+
+async function driveApiFetchWithRetry(
+  url: string,
+  accessToken: string,
+  options?: {
+    resourceKeys?: Record<string, string>;
+    fetchImpl?: typeof fetch;
+    maxRetries?: number;
+    baseDelayMs?: number;
+  }
+): Promise<Response> {
+  const fetchFn = options?.fetchImpl ?? fetch;
+  const maxRetries = options?.maxRetries ?? 3;
+  const baseDelayMs = options?.baseDelayMs ?? 300;
+
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${accessToken}`,
+  };
+  if (options?.resourceKeys) {
+    const rkHeader = buildResourceKeysHeader(options.resourceKeys);
+    if (rkHeader) headers['X-Goog-Drive-Resource-Keys'] = rkHeader;
+  }
+
+  let attempt = 0;
+  while (true) {
+    const res = await fetchFn(url, { method: 'GET', headers });
+    if (res.status === 429 && attempt < maxRetries) {
+      const retryAfterSec = Number(res.headers.get('Retry-After') ?? '0');
+      const waitMs = retryAfterSec > 0 ? retryAfterSec * 1000 : baseDelayMs * Math.pow(2, attempt);
+      await new Promise((r) => setTimeout(r, Math.min(waitMs, 4000)));
+      attempt += 1;
+      continue;
+    }
+    return res;
+  }
+}
+
+interface RawDriveFile {
+  id: string;
+  name: string;
+  mimeType: string;
+  size?: string;
+  modifiedTime?: string;
+  version?: string;
+  md5Checksum?: string;
+  resourceKey?: string;
+  webViewLink?: string;
+  parents?: string[];
+  capabilities?: { canDownload?: boolean };
+  shortcutDetails?: {
+    targetId?: string;
+    targetMimeType?: string;
+    targetResourceKey?: string;
+  };
+}
+
+/**
+ * Verify access to a user-provided root folder before scanning.
+ */
+export async function verifyDriveFolderAccess(params: {
+  accessToken: string;
+  folderId: string;
+  resourceKey?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<DriveFolderVerifyResult> {
+  const fields = encodeURIComponent(
+    'id,name,mimeType,resourceKey,shortcutDetails(targetId,targetMimeType,targetResourceKey)'
+  );
+  const rkMap: Record<string, string> = {};
+  if (params.resourceKey) rkMap[params.folderId] = params.resourceKey;
+
+  const res = await driveApiFetchWithRetry(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(params.folderId)}?fields=${fields}&supportsAllDrives=true`,
+    params.accessToken,
+    { resourceKeys: rkMap, fetchImpl: params.fetchImpl }
+  );
+
+  if (res.status === 401) {
+    return {
+      accessible: false,
+      folderId: params.folderId,
+      authExpired: true,
+      error: 'Google Drive 授權已過期（HTTP 401），請重新授權教材唯讀存取。',
+    };
+  }
+  if (res.status === 403) {
+    return {
+      accessible: false,
+      folderId: params.folderId,
+      error: '無權限存取此資料夾（HTTP 403），請確認已登入擁有「考古共筆彙整」讀取權限的 Google 帳號。',
+    };
+  }
+  if (res.status === 404) {
+    return {
+      accessible: false,
+      folderId: params.folderId,
+      error: '找不到此資料夾（HTTP 404），請檢查連結或是否需要附帶 resourcekey。',
+    };
+  }
+  if (!res.ok) {
+    return {
+      accessible: false,
+      folderId: params.folderId,
+      error: `驗證資料夾失敗 (HTTP ${res.status})`,
+    };
+  }
+
+  const data = (await res.json()) as RawDriveFile;
+  if (
+    data.mimeType === 'application/vnd.google-apps.shortcut' &&
+    data.shortcutDetails?.targetId &&
+    data.shortcutDetails.targetMimeType === 'application/vnd.google-apps.folder'
+  ) {
+    return verifyDriveFolderAccess({
+      accessToken: params.accessToken,
+      folderId: data.shortcutDetails.targetId,
+      resourceKey: data.shortcutDetails.targetResourceKey,
+      fetchImpl: params.fetchImpl,
+    });
+  }
+
+  if (data.mimeType !== 'application/vnd.google-apps.folder') {
+    return {
+      accessible: false,
+      folderId: data.id,
+      name: data.name,
+      mimeType: data.mimeType,
+      error: `此連結指向單一檔案（${data.mimeType}），並非教材根資料夾。`,
+    };
+  }
+
+  return {
+    accessible: true,
+    folderId: data.id,
+    name: data.name,
+    mimeType: data.mimeType,
+    resourceKey: data.resourceKey ?? params.resourceKey,
+  };
+}
+
+/**
+ * Recursively inventory a user-specified Google Drive root folder (READ-ONLY metadata ONLY; 0 bulk downloads).
+ * Strictly bounded to the user's root folder + explicitly whitelisted external folder shortcuts.
+ */
+export async function scanDriveFolderRecursive(params: {
+  accessToken: string;
+  rootFolderId: string;
+  rootResourceKey?: string;
+  rootFolderLabel?: string;
+  authMode: 'drive_readonly' | 'drive_file_picker' | 'drive_metadata_readonly';
+  /** Explicitly confirmed external folder shortcut target IDs allowed to be traversed */
+  whitelistedExternalFolderIds?: string[];
+  /** Optional course/grade filter: skip top-level subfolders that don't match selected buckets when specified */
+  selectedCourseFilter?: DriveCourseBucket[];
+  /** Previous inventory to detect updated/missing files without losing history */
+  previousInventory?: DriveInventoryReport | null;
+  maxDepth?: number;
+  maxFiles?: number;
+  onProgress?: (msg: string) => void;
+  fetchImpl?: typeof fetch;
+}): Promise<DriveInventoryReport> {
+  const maxDepth = params.maxDepth ?? 8;
+  const maxFiles = params.maxFiles ?? 2000;
+  const whitelistedSet = new Set(params.whitelistedExternalFolderIds ?? []);
+  const itemsByTargetId = new Map<string, DriveInventoryItem>();
+  const pendingExternalFolderShortcuts: PendingExternalFolderShortcut[] = [];
+  const gapsAndWarnings: string[] = [];
+  const visitedFolderIds = new Set<string>();
+  const knownInternalFolderIds = new Set<string>([params.rootFolderId]);
+  const resourceKeyStore: Record<string, string> = {};
+  if (params.rootResourceKey) resourceKeyStore[params.rootFolderId] = params.rootResourceKey;
+
+  let shortcutCount = 0;
+  let resolvedShortcutCount = 0;
+  let duplicateShortcutCount = 0;
+  let brokenShortcutCount = 0;
+  let viewOnlyCount = 0;
+
+  if (params.authMode === 'drive_file_picker') {
+    gapsAndWarnings.push(
+      '注意：drive.file 無法自動遞迴深層子資料夾或跨資料夾 Shortcut，建議改用獨立唯讀授權（drive.readonly）。'
+    );
+  }
+
+  const prevById = new Map<string, DriveInventoryItem>();
+  for (const old of params.previousInventory?.items ?? []) {
+    prevById.set(old.id, old);
+  }
+
+  async function fetchTargetMetadata(targetId: string, targetRk?: string): Promise<{ file: RawDriveFile | null; status: number }> {
+    const fields = encodeURIComponent(
+      'id,name,mimeType,size,modifiedTime,version,md5Checksum,resourceKey,webViewLink,parents,capabilities(canDownload),shortcutDetails(targetId,targetMimeType,targetResourceKey)'
+    );
+    const rkMap: Record<string, string> = { ...resourceKeyStore };
+    if (targetRk) rkMap[targetId] = targetRk;
+
+    const res = await driveApiFetchWithRetry(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(targetId)}?fields=${fields}&supportsAllDrives=true`,
+      params.accessToken,
+      { resourceKeys: rkMap, fetchImpl: params.fetchImpl }
+    );
+    if (res.status === 401) {
+      throw new Error('AUTH_EXPIRED_401: Google Drive 教材授權已過期，請點「重新授權」。');
+    }
+    if (!res.ok) return { file: null, status: res.status };
+    const data = (await res.json()) as RawDriveFile;
+    if (data.resourceKey) resourceKeyStore[data.id] = data.resourceKey;
+    return { file: data, status: 200 };
+  }
+
+  async function listFolderChildren(folderId: string): Promise<RawDriveFile[]> {
+    const out: RawDriveFile[] = [];
+    let pageToken: string | undefined;
+    do {
+      const q = encodeURIComponent(`'${folderId}' in parents and trashed = false`);
+      const fields = encodeURIComponent(
+        'nextPageToken,files(id,name,mimeType,size,modifiedTime,version,md5Checksum,resourceKey,webViewLink,parents,capabilities(canDownload),shortcutDetails(targetId,targetMimeType,targetResourceKey))'
+      );
+      const tokenPart = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '';
+      const res = await driveApiFetchWithRetry(
+        `https://www.googleapis.com/drive/v3/files?q=${q}&fields=${fields}&pageSize=200&supportsAllDrives=true&includeItemsFromAllDrives=true${tokenPart}`,
+        params.accessToken,
+        { resourceKeys: resourceKeyStore, fetchImpl: params.fetchImpl }
+      );
+      if (res.status === 401) {
+        throw new Error('AUTH_EXPIRED_401: Google Drive 授權已過期（HTTP 401），請點「重新授權教材讀取」。');
+      }
+      if (res.status === 403) {
+        gapsAndWarnings.push(`資料夾 ${folderId} 權限受限（HTTP 403），已跳過未授權內容。`);
+        return out;
+      }
+      if (res.status === 404) {
+        gapsAndWarnings.push(`資料夾 ${folderId} 不存在或已失效（HTTP 404）。`);
+        return out;
+      }
+      if (!res.ok) {
+        throw new Error(`Google Drive files.list 失敗 (HTTP ${res.status})`);
+      }
+      const data = (await res.json()) as { files?: RawDriveFile[]; nextPageToken?: string };
+      for (const f of data.files ?? []) {
+        if (f.resourceKey) resourceKeyStore[f.id] = f.resourceKey;
+        if (f.mimeType === 'application/vnd.google-apps.folder') {
+          knownInternalFolderIds.add(f.id);
+        }
+        out.push(f);
+      }
+      pageToken = data.nextPageToken;
+    } while (pageToken && itemsByTargetId.size + out.length < maxFiles);
+    return out;
+  }
+
+  function registerFileItem(item: DriveInventoryItem): void {
+    const existing = itemsByTargetId.get(item.id);
+    if (existing) {
+      duplicateShortcutCount += 1;
+      const mergedPaths = new Set<string>([
+        existing.folderPath,
+        ...(existing.duplicatePaths ?? []),
+        item.folderPath,
+      ]);
+      existing.duplicatePaths = [...mergedPaths];
+      if (item.isShortcut && existing.shortcutResolutionStatus === 'resolved') {
+        // Keep primary resolved entry and note duplicate shortcut path
+      }
+      return;
+    }
+
+    const prev = prevById.get(item.id);
+    if (prev) {
+      const changed =
+        (item.modifiedTime && prev.modifiedTime && item.modifiedTime !== prev.modifiedTime) ||
+        (item.version && prev.version && item.version !== prev.version) ||
+        (item.md5Checksum && prev.md5Checksum && item.md5Checksum !== prev.md5Checksum);
+      item.indexStatus = changed ? 'updated' : 'active';
+      if (prev.contentSha256 && !changed) item.contentSha256 = prev.contentSha256;
+    } else {
+      item.indexStatus = 'active';
+    }
+    itemsByTargetId.set(item.id, item);
+  }
+
+  function buildItem(
+    file: RawDriveFile,
+    folderPath: string,
+    opts: {
+      overrideName?: string;
+      isShortcut: boolean;
+      shortcutId?: string;
+      resolvedTargetId?: string;
+      resolvedTargetMimeType?: string;
+      resolvedTargetResourceKey?: string;
+      shortcutResolutionStatus: DriveInventoryItem['shortcutResolutionStatus'];
+      canDownload: boolean;
+    }
+  ): DriveInventoryItem {
+    const displayName = opts.overrideName ?? file.name;
+    const mime = opts.resolvedTargetMimeType ?? file.mimeType;
+    const courseBucket = detectCourseBucket(folderPath, displayName);
+    const { category, credibilityTier, classification } = detectMaterialCategoryAndCredibility(folderPath, displayName);
+    const finalCls: MaterialClassification = opts.canDownload ? classification : 'view_only';
+    return {
+      id: opts.resolvedTargetId ?? file.id,
+      name: displayName,
+      originalSourceName: file.name,
+      mimeType: mime,
+      formatKind: detectFileFormatKind(mime, displayName),
+      gradeTerm: detectGradeTerm(folderPath, displayName),
+      cohortYear: extractCohortYear(folderPath, displayName),
+      courseBucket,
+      discipline: detectDiscipline(folderPath, displayName),
+      chapterHint: detectChapterHint(displayName),
+      category,
+      credibilityTier,
+      classification: finalCls,
+      folderPath,
+      sizeBytes: file.size ? Number(file.size) : undefined,
+      modifiedTime: file.modifiedTime,
+      version: file.version,
+      md5Checksum: file.md5Checksum,
+      resourceKey: opts.resolvedTargetResourceKey ?? file.resourceKey,
+      webViewLink: file.webViewLink,
+      canDownload: opts.canDownload,
+      viewOnlyRestricted: !opts.canDownload,
+      isShortcut: opts.isShortcut,
+      shortcutId: opts.shortcutId,
+      resolvedTargetId: opts.resolvedTargetId,
+      resolvedTargetMimeType: opts.resolvedTargetMimeType,
+      resolvedTargetResourceKey: opts.resolvedTargetResourceKey,
+      shortcutResolutionStatus: opts.shortcutResolutionStatus,
+      contentVerified: false,
+      linkedKnowledgePointIds: [],
+      sourceOrigin: 'google_drive_api',
+    };
+  }
+
+  async function walk(folderId: string, pathLabel: string, depth: number): Promise<void> {
+    if (depth > maxDepth || itemsByTargetId.size >= maxFiles) return;
+    if (visitedFolderIds.has(folderId)) {
+      gapsAndWarnings.push(`偵測到循環資料夾捷徑（已安全攔截防無窮迴圈）：${pathLabel}`);
+      return;
+    }
+    visitedFolderIds.add(folderId);
+    params.onProgress?.(`遞迴盤點：${pathLabel}（已索引 ${itemsByTargetId.size} 筆）`);
+
+    const children = await listFolderChildren(folderId);
+    for (const child of children) {
+      if (itemsByTargetId.size >= maxFiles) break;
+
+      if (child.mimeType === 'application/vnd.google-apps.folder') {
+        await walk(child.id, `${pathLabel}/${child.name}`, depth + 1);
+        continue;
+      }
+
+      if (child.mimeType === 'application/vnd.google-apps.shortcut') {
+        shortcutCount += 1;
+        const targetId = child.shortcutDetails?.targetId;
+        const targetMime = child.shortcutDetails?.targetMimeType;
+        const targetRk = child.shortcutDetails?.targetResourceKey;
+        if (targetId && targetRk) resourceKeyStore[targetId] = targetRk;
+
+        if (!targetId) {
+          brokenShortcutCount += 1;
+          gapsAndWarnings.push(`捷徑「${pathLabel}/${child.name}」缺少 targetId（失效捷徑）。`);
+          continue;
+        }
+
+        if (targetMime === 'application/vnd.google-apps.folder') {
+          if (visitedFolderIds.has(targetId)) {
+            gapsAndWarnings.push(`循環資料夾捷徑已攔截：${pathLabel}/${child.name}`);
+            continue;
+          }
+          const targetCheck = await fetchTargetMetadata(targetId, targetRk);
+          if (!targetCheck.file) {
+            brokenShortcutCount += 1;
+            gapsAndWarnings.push(
+              `外部資料夾捷徑「${pathLabel}/${child.name}」無法讀取（HTTP ${targetCheck.status}）。`
+            );
+            continue;
+          }
+          const isInternal = (targetCheck.file.parents ?? []).some((p) => knownInternalFolderIds.has(p));
+          if (!isInternal && !whitelistedSet.has(targetId)) {
+            // External folder shortcut requires explicit user confirmation & whitelist!
+            pendingExternalFolderShortcuts.push({
+              shortcutId: child.id,
+              shortcutName: child.name,
+              folderPath: pathLabel,
+              targetFolderId: targetId,
+              targetResourceKey: targetRk ?? targetCheck.file.resourceKey,
+            });
+            gapsAndWarnings.push(
+              `發現跨出教材根目錄的「資料夾型外部捷徑」：${pathLabel}/${child.name}（targetId: ${targetId.slice(0, 8)}…），需經本人確認加入白名單後才遞迴展開。`
+            );
+            continue;
+          }
+          resolvedShortcutCount += 1;
+          await walk(targetId, `${pathLabel}/${child.name} [捷徑]`, depth + 1);
+          continue;
+        }
+
+        // File shortcut: resolve REAL target metadata (never treat shortcut stub as raw PDF!)
+        const targetRes = await fetchTargetMetadata(targetId, targetRk);
+        if (!targetRes.file) {
+          brokenShortcutCount += 1;
+          gapsAndWarnings.push(
+            `檔案捷徑「${pathLabel}/${child.name}」目標失效或無權限（HTTP ${targetRes.status}，未偽裝為 PDF）。`
+          );
+          registerFileItem(
+            buildItem(child, pathLabel, {
+              isShortcut: true,
+              shortcutId: child.id,
+              resolvedTargetId: targetId,
+              resolvedTargetMimeType: targetMime,
+              resolvedTargetResourceKey: targetRk,
+              shortcutResolutionStatus: 'broken_or_unauthorized',
+              canDownload: false,
+            })
+          );
+          continue;
+        }
+
+        resolvedShortcutCount += 1;
+        const canDl = targetRes.file.capabilities?.canDownload !== false;
+        if (!canDl) viewOnlyCount += 1;
+        registerFileItem(
+          buildItem(targetRes.file, pathLabel, {
+            overrideName: child.name,
+            isShortcut: true,
+            shortcutId: child.id,
+            resolvedTargetId: targetRes.file.id,
+            resolvedTargetMimeType: targetRes.file.mimeType,
+            resolvedTargetResourceKey: targetRk ?? targetRes.file.resourceKey,
+            shortcutResolutionStatus: 'resolved',
+            canDownload: canDl,
+          })
+        );
+        continue;
+      }
+
+      const canDl = child.capabilities?.canDownload !== false;
+      if (!canDl) viewOnlyCount += 1;
+      registerFileItem(
+        buildItem(child, pathLabel, {
+          isShortcut: false,
+          shortcutResolutionStatus: 'not_shortcut',
+          canDownload: canDl,
+        })
+      );
+    }
+  }
+
+  await walk(params.rootFolderId, params.rootFolderLabel ?? '考古共筆彙整', 0);
+
+  let items = [...itemsByTargetId.values()];
+  if (params.selectedCourseFilter && params.selectedCourseFilter.length > 0) {
+    const allowed = new Set(params.selectedCourseFilter);
+    items = items.filter((it) => allowed.has(it.courseBucket));
+  }
+
+  // Detect disappeared / revoked files compared with previous inventory
+  let missingOrDeadCount = 0;
+  for (const [oldId, oldItem] of prevById.entries()) {
+    if (!itemsByTargetId.has(oldId)) {
+      missingOrDeadCount += 1;
+      gapsAndWarnings.push(`先前教材「${oldItem.name}」本次掃描已消失或權限被撤銷（保留既有筆記不刪除）。`);
+    }
+  }
+
+  const updatedCount = items.filter((i) => i.indexStatus === 'updated').length;
+
+  return summarizeInventoryReport({
+    rootFolderId: params.rootFolderId,
+    rootFolderLabel: params.rootFolderLabel ?? '考古共筆彙整',
+    authMode: params.authMode,
+    items,
+    shortcutCount,
+    resolvedShortcutCount,
+    duplicateShortcutCount,
+    brokenShortcutCount,
+    viewOnlyCount,
+    updatedCount,
+    missingOrDeadCount,
+    pendingExternalFolderShortcuts,
+    gapsAndWarnings,
+  });
+}
+
+/**
+ * On-demand authorized content fetch for a single selected Drive item.
+ * - ALWAYS verifies target file's `capabilities.canDownload` first.
+ * - PDF: fetches binary via `alt=media` + computes SHA-256.
+ * - Google Docs: official Export API (`application/pdf` + `text/plain`).
+ * - Google Slides: official Export API (`application/pdf`).
+ * - `canDownload === false`: strictly blocks download and returns official `webViewLink` only.
+ */
+export async function fetchAuthorizedDriveMaterialContent(params: {
+  accessToken: string;
+  item: DriveInventoryItem;
+  fetchImpl?: typeof fetch;
+}): Promise<FetchedDriveMaterialResult> {
+  const targetId = params.item.resolvedTargetId ?? params.item.id;
+  const rkMap: Record<string, string> = {};
+  if (params.item.resourceKey) rkMap[targetId] = params.item.resourceKey;
+
+  // Step 1: Re-verify live metadata & capabilities.canDownload on the final target file
+  const metaFields = encodeURIComponent(
+    'id,name,mimeType,version,modifiedTime,md5Checksum,webViewLink,capabilities(canDownload)'
+  );
+  const metaRes = await driveApiFetchWithRetry(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(targetId)}?fields=${metaFields}&supportsAllDrives=true`,
+    params.accessToken,
+    { resourceKeys: rkMap, fetchImpl: params.fetchImpl }
+  );
+  if (metaRes.status === 401) {
+    throw new Error('AUTH_EXPIRED_401: Google Drive 教材授權已過期，請重新授權。');
+  }
+  if (!metaRes.ok) {
+    throw new Error(`無法核對目標檔案權限（HTTP ${metaRes.status}）。`);
+  }
+  const liveMeta = (await metaRes.json()) as RawDriveFile;
+  const canDownload = liveMeta.capabilities?.canDownload !== false;
+
+  if (!canDownload) {
+    return {
+      mode: 'view_only_external_link',
+      fileId: liveMeta.id,
+      fileName: params.item.name,
+      mimeType: liveMeta.mimeType,
+      canDownload: false,
+      webViewLink: liveMeta.webViewLink ?? params.item.webViewLink,
+      version: liveMeta.version,
+      modifiedTime: liveMeta.modifiedTime,
+      notice: '此檔案於 Google Drive 設為「禁止下載（canDownload=false）」，依合規規則未下載原檔，僅提供官方原頁連結開啟。',
+    };
+  }
+
+  // Step 2: Official Export API for Google Docs & Google Slides
+  if (liveMeta.mimeType === 'application/vnd.google-apps.document') {
+    const [pdfRes, txtRes] = await Promise.all([
+      driveApiFetchWithRetry(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(liveMeta.id)}/export?mimeType=application/pdf`,
+        params.accessToken,
+        { resourceKeys: rkMap, fetchImpl: params.fetchImpl }
+      ),
+      driveApiFetchWithRetry(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(liveMeta.id)}/export?mimeType=text/plain`,
+        params.accessToken,
+        { resourceKeys: rkMap, fetchImpl: params.fetchImpl }
+      ),
+    ]);
+    if (!pdfRes.ok) {
+      return {
+        mode: 'view_only_external_link',
+        fileId: liveMeta.id,
+        fileName: params.item.name,
+        mimeType: liveMeta.mimeType,
+        canDownload: false,
+        webViewLink: liveMeta.webViewLink,
+        notice: `Google Docs 官方匯出 API 回傳 HTTP ${pdfRes.status}，請改以官方原頁預覽開啟。`,
+      };
+    }
+    const bytes = new Uint8Array(await pdfRes.arrayBuffer());
+    const extractedText = txtRes.ok ? await txtRes.text() : undefined;
+    const sha256 = await computeBytesSha256(bytes);
+    return {
+      mode: 'google_doc_pdf_and_text',
+      fileId: liveMeta.id,
+      fileName: `${params.item.name}.pdf`,
+      mimeType: 'application/pdf',
+      canDownload: true,
+      bytes,
+      extractedText,
+      contentSha256: sha256,
+      webViewLink: liveMeta.webViewLink,
+      version: liveMeta.version,
+      modifiedTime: liveMeta.modifiedTime,
+      notice: `已透過 Google Docs 官方 Export API 取得 PDF 與純文字索引（SHA-256: ${sha256.slice(0, 10)}…）。`,
+    };
+  }
+
+  if (liveMeta.mimeType === 'application/vnd.google-apps.presentation') {
+    const pdfRes = await driveApiFetchWithRetry(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(liveMeta.id)}/export?mimeType=application/pdf`,
+      params.accessToken,
+      { resourceKeys: rkMap, fetchImpl: params.fetchImpl }
+    );
+    if (!pdfRes.ok) {
+      return {
+        mode: 'view_only_external_link',
+        fileId: liveMeta.id,
+        fileName: params.item.name,
+        mimeType: liveMeta.mimeType,
+        canDownload: false,
+        webViewLink: liveMeta.webViewLink,
+        notice: `Google Slides 官方匯出 API 回傳 HTTP ${pdfRes.status}，請改以官方原頁預覽開啟。`,
+      };
+    }
+    const bytes = new Uint8Array(await pdfRes.arrayBuffer());
+    const sha256 = await computeBytesSha256(bytes);
+    return {
+      mode: 'pdf_bytes',
+      fileId: liveMeta.id,
+      fileName: `${params.item.name}.pdf`,
+      mimeType: 'application/pdf',
+      canDownload: true,
+      bytes,
+      contentSha256: sha256,
+      webViewLink: liveMeta.webViewLink,
+      version: liveMeta.version,
+      modifiedTime: liveMeta.modifiedTime,
+      notice: `已透過 Google Slides 官方 Export API 匯出為 PDF（SHA-256: ${sha256.slice(0, 10)}…）。`,
+    };
+  }
+
+  // Step 3: Binary PDF / Image fetch via `alt=media`
+  if (liveMeta.mimeType === 'application/pdf' || liveMeta.mimeType.startsWith('image/')) {
+    const mediaRes = await driveApiFetchWithRetry(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(liveMeta.id)}?alt=media&supportsAllDrives=true`,
+      params.accessToken,
+      { resourceKeys: rkMap, fetchImpl: params.fetchImpl }
+    );
+    if (!mediaRes.ok) {
+      throw new Error(`讀取檔案內容失敗 (HTTP ${mediaRes.status})。`);
+    }
+    const bytes = new Uint8Array(await mediaRes.arrayBuffer());
+    const sha256 = await computeBytesSha256(bytes);
+    return {
+      mode: liveMeta.mimeType === 'application/pdf' ? 'pdf_bytes' : 'image_bytes',
+      fileId: liveMeta.id,
+      fileName: params.item.name,
+      mimeType: liveMeta.mimeType,
+      canDownload: true,
+      bytes,
+      contentSha256: sha256,
+      webViewLink: liveMeta.webViewLink,
+      version: liveMeta.version,
+      modifiedTime: liveMeta.modifiedTime,
+      md5Checksum: liveMeta.md5Checksum,
+      notice: `已由 Google Drive 唯讀讀取原檔並通過 SHA-256 驗證（${sha256.slice(0, 10)}…）。`,
+    };
+  }
+
+  // PPTX / DOCX / external links: open official Drive preview rather than pretending PDF.js can render raw docx/pptx
+  return {
+    mode: 'external_link',
+    fileId: liveMeta.id,
+    fileName: params.item.name,
+    mimeType: liveMeta.mimeType,
+    canDownload: true,
+    webViewLink: liveMeta.webViewLink,
+    version: liveMeta.version,
+    modifiedTime: liveMeta.modifiedTime,
+    notice: `格式為 ${liveMeta.mimeType}（PPTX/DOCX/其他），可透過官方 Google Drive 預覽開啟，或轉存 PDF 後由 MedAtlas 閱讀器手寫與 AI 索引。`,
+  };
+}
+
+/**
+ * Offline/Windows Local Folder Scanner (`webkitdirectory`) for Google Drive for Desktop mirrors.
+ */
+export function scanLocalFolderFileList(
+  files: Array<{ name: string; webkitRelativePath?: string; size?: number; type?: string; lastModified?: number }>,
+  rootLabel = '本機同步教材資料夾'
+): DriveInventoryReport {
+  const items: DriveInventoryItem[] = [];
+  const gapsAndWarnings: string[] = [];
+  let shortcutCount = 0;
+
+  for (const f of files) {
+    const relPath = f.webkitRelativePath || f.name;
+    const parts = relPath.split('/');
+    const folderPath = parts.length > 1 ? parts.slice(0, -1).join('/') : rootLabel;
+    const isGdriveShortcut = /\.gdoc$|\.gsheet$|\.gslides$|\.lnk$|\.url$/i.test(f.name);
+    if (isGdriveShortcut) {
+      shortcutCount += 1;
+      gapsAndWarnings.push(`本機檔案「${relPath}」為雲端捷徑／連結檔，請使用 Google Drive 唯讀 API 解析真實目標。`);
+    }
+
+    const mime = f.type || (f.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream');
+    const courseBucket = detectCourseBucket(folderPath, f.name);
+    const { category, credibilityTier, classification } = detectMaterialCategoryAndCredibility(folderPath, f.name);
+    items.push({
+      id: `local_${relPath.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 60)}`,
+      name: f.name,
+      originalSourceName: f.name,
+      mimeType: mime,
+      formatKind: detectFileFormatKind(mime, f.name),
+      gradeTerm: detectGradeTerm(folderPath, f.name),
+      cohortYear: extractCohortYear(folderPath, f.name),
+      courseBucket,
+      discipline: detectDiscipline(folderPath, f.name),
+      chapterHint: detectChapterHint(f.name),
+      category,
+      credibilityTier,
+      classification,
+      folderPath,
+      sizeBytes: f.size,
+      modifiedTime: f.lastModified ? new Date(f.lastModified).toISOString() : undefined,
+      canDownload: !isGdriveShortcut,
+      viewOnlyRestricted: isGdriveShortcut,
+      isShortcut: isGdriveShortcut,
+      shortcutResolutionStatus: isGdriveShortcut ? 'broken_or_unauthorized' : 'not_shortcut',
+      contentVerified: false,
+      linkedKnowledgePointIds: [],
+      sourceOrigin: 'local_folder_scan',
+    });
+  }
+
+  return summarizeInventoryReport({
+    rootFolderLabel: rootLabel,
+    authMode: 'local_folder_scan',
+    items,
+    shortcutCount,
+    resolvedShortcutCount: 0,
+    duplicateShortcutCount: 0,
+    brokenShortcutCount: shortcutCount,
+    viewOnlyCount: shortcutCount,
+    pendingExternalFolderShortcuts: [],
+    gapsAndWarnings,
+  });
+}
+
+function summarizeInventoryReport(params: {
+  rootFolderId?: string;
+  rootFolderLabel: string;
+  authMode: DriveInventoryReport['authMode'];
+  items: DriveInventoryItem[];
+  shortcutCount: number;
+  resolvedShortcutCount: number;
+  duplicateShortcutCount: number;
+  brokenShortcutCount: number;
+  viewOnlyCount: number;
+  updatedCount?: number;
+  missingOrDeadCount?: number;
+  pendingExternalFolderShortcuts: PendingExternalFolderShortcut[];
+  gapsAndWarnings: string[];
+}): DriveInventoryReport {
+  const byCourse: Record<DriveCourseBucket, number> = {
+    INT: 0,
+    MUS: 0,
+    IMMUNO_MICRO: 0,
+    INF: 0,
+    PUL: 0,
+    YEAR3: 0,
+    MOEX_GENERAL: 0,
+    SCHEDULE_INFO: 0,
+    UNCLASSIFIED: 0,
+  };
+  const byCategory: Record<MaterialResourceCategory, number> = {
+    teacher_slides: 0,
+    co_notes: 0,
+    personal_notes: 0,
+    giraffe_notes: 0,
+    syllabus_grading: 0,
+    notion_review: 0,
+    study_guide: 0,
+    schedule_exam_dates: 0,
+    past_exams: 0,
+    exam_solutions: 0,
+    exam_appeals: 0,
+    moex_prep: 0,
+    lab_materials: 0,
+    digital_slides: 0,
+  };
+  for (const item of params.items) {
+    byCourse[item.courseBucket] = (byCourse[item.courseBucket] ?? 0) + 1;
+    byCategory[item.category] = (byCategory[item.category] ?? 0) + 1;
+  }
+
+  return {
+    scannedAt: new Date().toISOString(),
+    rootFolderId: params.rootFolderId,
+    rootFolderLabel: params.rootFolderLabel,
+    authMode: params.authMode,
+    totalItems: params.items.length,
+    shortcutCount: params.shortcutCount,
+    resolvedShortcutCount: params.resolvedShortcutCount,
+    duplicateShortcutCount: params.duplicateShortcutCount,
+    brokenShortcutCount: params.brokenShortcutCount,
+    viewOnlyCount: params.viewOnlyCount,
+    downloadedCount: 0,
+    updatedCount: params.updatedCount ?? 0,
+    missingOrDeadCount: params.missingOrDeadCount ?? 0,
+    byCourse,
+    byCategory,
+    items: params.items,
+    pendingExternalFolderShortcuts: params.pendingExternalFolderShortcuts,
+    gapsAndWarnings: params.gapsAndWarnings,
+  };
+}
+
+// ============================================================================
+// Curated Course Homepages & 3 Verified Core Knowledge Point Unit Graphs
+// ============================================================================
+
+export const COURSE_HOMEPAGE_PROFILES: CourseHomepageProfile[] = [
+  {
+    courseCode: 'IMMUNO_MICRO',
+    titleZh: '微生物暨免疫學（微免）',
+    titleEn: 'Microbiology & Immunology',
+    semesterTag: '大二下核心優先',
+    isStage1Priority: true,
+    introduction:
+      '整合先天免疫、適應性免疫（MHC / BCR / TCR / 抗原呈現）、補體系統與重要病原致病機轉，直接對應醫師一階國考「醫學（二）」高佔分科目。',
+    currentTermInstructorAndSchedule: {
+      status: 'pending_official_term_input',
+      notice: '尚未連結本學期 ee-class 官方課表（待本人登入同步或手動匯入，系統嚴禁以歷屆課表冒充本學期授課教師與進度）。',
+      historicalReferenceNote: '歷屆參考結構：免疫基礎導論 → 抗原呈現與淋巴球發育 → 效應免疫與過敏反應 → 細菌／病毒／黴菌。',
+    },
+    examScope: {
+      currentTermStatus: 'pending_official_announcement',
+      notice: '本學期正式期中／期末範圍待 ee-class 官方公告確認；下方僅列歷屆高頻單元供預習參考。',
+      historicalTopics: ['MHC Class I/II 與抗原呈現路徑', 'BCR/TCR V(D)J 重組與胸腺正負篩選', '補體三大活化路徑與免疫缺陷'],
+    },
+    gradingPolicy: {
+      currentTermStatus: 'pending_official_syllabus',
+      notice: '本學期配分比例須以校方正式「課程須知（可信度 B）」為準，不得直接沿用學長姊心得。',
+      historicalReference: '歷屆多含期中考、期末考與實驗跑台／小考（待匯入本學期課程須知確認）。',
+    },
+    seniorReflections: [
+      {
+        tier: 'E',
+        cohort: '歷屆參考（待匯入真實 Notion／長頸鹿心得）',
+        source: '可信度 E｜學長姊經驗區（非官方規定）',
+        summary: '建議免疫路徑先畫出「細胞內 vs 細胞外抗原」分子流向圖（TAP / CLIP / HLA-DM），再刷歷屆考古驗證陷阱選項。',
+        disclaimer: '此欄屬可信度 E 個人修課經驗，絕非官方考試範圍或評分規定。',
+      },
+    ],
+    recommendedStudyMethods: [
+      '步驟 1：先看免疫機轉互動圖（MHC Class I vs II 路徑分流）建立空間直覺',
+      '步驟 2：閱讀本學期教師簡報並標註英文關鍵縮寫（TAP、Ii、CLIP、HLA-DM）',
+      '步驟 3：切換「只看老師簡報 → 加入歷屆共筆 → 加入考古考點」比對考點差異',
+    ],
+    labAndSpotterGuide: ['革蘭氏染色與培養基判讀', 'ELISA / 流式細胞儀免疫檢驗判讀'],
+    featuredUnitIds: ['unit_immuno_mhc'],
+  },
+  {
+    courseCode: 'INT',
+    titleZh: '整合基礎醫學（INT／人導：組織與胚胎）',
+    titleEn: 'Integrated Basic Sciences — Histology & Embryology',
+    semesterTag: '大二下核心優先',
+    isStage1Priority: true,
+    introduction:
+      '涵蓋組織學（上皮、結締組織、軟骨硬骨、神經肌肉組織）與早期胚胎發育，強調顯微切片辨識、膠原纖維型別與臨床結締組織疾病連結。',
+    currentTermInstructorAndSchedule: {
+      status: 'pending_official_term_input',
+      notice: '本學期教師名單與週次課表待本人自 ee-class 同步確認（絕不以歷年課表取代）。',
+      historicalReferenceNote: '歷屆核心單元：上皮組織、結締組織與細胞外基質（ECM）、軟硬骨形成、早期胚胎三胚層分化。',
+    },
+    examScope: {
+      currentTermStatus: 'pending_official_announcement',
+      notice: '本學期正式考程範圍待官方公告；以下為歷屆高頻重點供架構預習。',
+      historicalTopics: ['結締組織細胞（Fibroblast / Mast cell / Macrophage）', 'Type I–IV Collagen 合成與臨床疾病（Scurvy / OI / EDS）', '胚胎摺疊與體節分化'],
+    },
+    gradingPolicy: {
+      currentTermStatus: 'pending_official_syllabus',
+      notice: '實際成績比重須待本學期課程須知（可信度 B）匯入核對。',
+      historicalReference: '歷屆常分筆試與組織數位玻片跑台兩大部分（待官方文件確認）。',
+    },
+    seniorReflections: [
+      {
+        tier: 'E',
+        cohort: '歷屆參考（待匯入真實 Notion／長頸鹿心得）',
+        source: '可信度 E｜學長姊經驗區（非官方規定）',
+        summary: '組織學切忌只背文字，必須搭配數位玻片看 H&E／Masson trichrome 染色特徵與膠原排列方向。',
+        disclaimer: '此欄屬可信度 E 個人修課經驗，絕非官方考試規定。',
+      },
+    ],
+    recommendedStudyMethods: [
+      '先整理 Type I / II / III / IV 膠原蛋白分佈與染色特性（網狀纖維嗜銀染色）',
+      '將生化合成步驟（Prolyl hydroxylase 需 Vitamin C）與臨床疾病（壞血病、成骨不全、Ehlers-Danlos）串聯',
+      '以遮罩自測（Occlusion）遮住數位玻片標示進行主動回憶',
+    ],
+    labAndSpotterGuide: ['H&E 疏鬆 vs 緻密規則結締組織辨識', '嗜銀染色（Silver stain）辨識 Type III 網狀纖維', '彈性纖維 Verhoeff 染色'],
+    featuredUnitIds: ['unit_int_connective_tissue'],
+  },
+  {
+    courseCode: 'MUS',
+    titleZh: '肌肉骨骼系統（MUS／肌骨：大體解剖與骨科基礎）',
+    titleEn: 'Musculoskeletal System — Gross Anatomy',
+    semesterTag: '大二下核心優先',
+    isStage1Priority: true,
+    introduction:
+      '深入學習上肢、下肢與背部骨骼、肌肉起止點、周圍神經支配、血管通道與高頻神經損傷臨床表現，對應醫學（一）大體解剖重點。',
+    currentTermInstructorAndSchedule: {
+      status: 'pending_official_term_input',
+      notice: '本學期授課進度與解剖實驗分組待匯入本學期官方課表（禁止沿用舊學年度時程）。',
+      historicalReferenceNote: '歷屆涵蓋肩胛帶、臂神經叢、前臂屈伸室、手部內在肌（DAB/PAD）、下肢與背部。',
+    },
+    examScope: {
+      currentTermStatus: 'pending_official_announcement',
+      notice: '本學期正式考點範圍以校方正式公告（可信度 A/B）為準。',
+      historicalTopics: ['旋轉肌袖與四邊空間', '前臂前側室（Median/Ulnar）與後側室（Radial/PIN）', '手部骨間肌 DAB/PAD、蚓狀肌與 Froment sign'],
+    },
+    gradingPolicy: {
+      currentTermStatus: 'pending_official_syllabus',
+      notice: '實際筆試與大體跑台計分規則待本學期正式文件確認。',
+      historicalReference: '歷屆常含筆試、解剖跑台（Pin test）與申覆規則（如多重正解擇一給分）。',
+    },
+    seniorReflections: [
+      {
+        tier: 'E',
+        cohort: '歷屆參考（待匯入真實 Notion／長頸鹿心得）',
+        source: '可信度 E｜學長姊經驗區（非官方規定）',
+        summary: '上肢神經支配抓準「例外原則」：前臂前室除 FCU 與尺側半 FDP 外全歸正中神經；手部內在肌除 LOAF 外全歸尺神經。',
+        disclaimer: '此欄屬可信度 E 個人經驗，絕非官方規則。',
+      },
+    ],
+    recommendedStudyMethods: [
+      '先開啟「解剖與機轉」3D 上肢圖譜（已整合官方 BodyParts3D 4.0 共 88 個雙側模型含前臂與手部骨間肌）確認空間層次',
+      '用 3D 解剖跑台模式自測神經支配與臨床神經損傷題',
+      '比對校內申覆題（如 M123 #44）確認老師口徑與國考標準差異',
+    ],
+    labAndSpotterGuide: ['3D 上肢骨骼／前臂肌／手部骨間肌跑台（已內建 88 GLB）', '神經通道（肘隧道、腕隧道、Guyon canal、解剖鼻煙壺）實作定位'],
+    featuredUnitIds: ['unit_mus_forearm_hand'],
+  },
+  {
+    courseCode: 'INF',
+    titleZh: '感染醫學（INF）',
+    titleEn: 'Infectious Diseases',
+    semesterTag: '後續擴充排程',
+    isStage1Priority: false,
+    introduction: '預留架構：銜接微免與臨床抗生素／感染內科，待完成 Drive 清冊盤點後自動匯入對應教材。',
+    currentTermInstructorAndSchedule: {
+      status: 'pending_official_term_input',
+      notice: '尚未進入該學期課程，待後續授權盤點匯入。',
+      historicalReferenceNote: '預留欄位。',
+    },
+    examScope: { currentTermStatus: 'pending_official_announcement', notice: '待開課後填入。', historicalTopics: [] },
+    gradingPolicy: { currentTermStatus: 'pending_official_syllabus', notice: '待開課後填入。', historicalReference: '待匯入。' },
+    seniorReflections: [],
+    recommendedStudyMethods: ['可先完成微免核心單元，未來自動跨科串聯病原與抗生素。'],
+    labAndSpotterGuide: [],
+    featuredUnitIds: [],
+  },
+  {
+    courseCode: 'PUL',
+    titleZh: '呼吸系統（PUL）',
+    titleEn: 'Pulmonary System',
+    semesterTag: '後續擴充排程',
+    isStage1Priority: false,
+    introduction: '預留架構：胸腔解剖、肺生理與呼吸病理整合課程。',
+    currentTermInstructorAndSchedule: {
+      status: 'pending_official_term_input',
+      notice: '尚未進入該學期課程，待後續授權盤點匯入。',
+      historicalReferenceNote: '預留欄位。',
+    },
+    examScope: { currentTermStatus: 'pending_official_announcement', notice: '待開課後填入。', historicalTopics: [] },
+    gradingPolicy: { currentTermStatus: 'pending_official_syllabus', notice: '待開課後填入。', historicalReference: '待匯入。' },
+    seniorReflections: [],
+    recommendedStudyMethods: ['預留肺通氣灌流比（V/Q）與血氣分析模組掛鉤。'],
+    labAndSpotterGuide: [],
+    featuredUnitIds: [],
+  },
+  {
+    courseCode: 'YEAR3',
+    titleZh: '大三整合課程（藥理／病理／各系統）',
+    titleEn: 'Year 3 Integrated Blocks',
+    semesterTag: '後續擴充排程',
+    isStage1Priority: false,
+    introduction: '長期延續架構：大二下建立之 Knowledge Point 與 SRS 間隔複習將無縫延續至大三與醫師一階國考。',
+    currentTermInstructorAndSchedule: {
+      status: 'pending_official_term_input',
+      notice: '預留大三課程空間。',
+      historicalReferenceNote: '預留欄位。',
+    },
+    examScope: { currentTermStatus: 'pending_official_announcement', notice: '待大三開課後填入。', historicalTopics: [] },
+    gradingPolicy: { currentTermStatus: 'pending_official_syllabus', notice: '待大三開課後填入。', historicalReference: '待匯入。' },
+    seniorReflections: [],
+    recommendedStudyMethods: ['透過既有 Knowledge Point 跨學期串聯大二基礎與大三病理藥理。'],
+    labAndSpotterGuide: [],
+    featuredUnitIds: [],
+  },
+];
+
+export const CORE_THREE_UNIT_GRAPHS: CourseUnitKnowledgeGraph[] = [
+  {
+    unitId: 'unit_immuno_mhc',
+    course: 'IMMUNO_MICRO',
+    knowledgePointId: 'kp_immuno_mhc',
+    unitTitleZh: '微免｜MHC 與抗原呈現（MHC & Antigen Presentation）',
+    unitTitleEn: 'MHC Class I / II & Antigen Processing Pathways',
+    coreQuestion: '為何內源性抗原（病毒／腫瘤）經 TAP 走 MHC Class I 活化 CD8+ T，而外源性抗原經 Invariant chain / CLIP / HLA-DM 走 MHC Class II 活化 CD4+ T？',
+    nodes: [
+      {
+        stage: 'teacher_slide',
+        stageLabel: '教師簡報（A/C）',
+        title: '微免 → 上課簡報 → 免疫（連結 MedAtlas 教材與 Drive 清冊）',
+        cohortOrYear: '測試範例 · 待綁定真人授權之 M123 免疫簡報',
+        credibilityTier: 'C',
+        verifiedLocation: 'p.1（已內建離線教材；授權 Drive 後綁定真實頁碼）',
+        contentVerified: true,
+        summary: '區分 MHC Class I（TAP1/2、β2-microglobulin、所有有核細胞）與 MHC Class II（Ii、CLIP、HLA-DM、專業 APC）。',
+        targetMaterialId: 'mat_immuno_mhc_slide',
+        targetPageNum: 1,
+        missingFromDriveNotice: '授權連結 Google Drive 教材庫後，將自動比對「微免 → 上課簡報 → 免疫」真實簡報頁碼。',
+      },
+      {
+        stage: 'co_note',
+        stageLabel: '歷屆共筆（D）',
+        title: '微免 → 共筆 → 免疫 → M120（待本人登入 Drive 唯讀讀取核對頁碼）',
+        cohortOrYear: 'M120 免疫共筆',
+        credibilityTier: 'D',
+        verifiedLocation: '待 Drive 實檔讀取驗證頁碼（不依檔名推測）',
+        contentVerified: false,
+        summary: '開啟該 M120 PDF 後將自動建立 PDF.js 頁碼與專有名詞索引，串聯至本知識點。',
+        missingFromDriveNotice: '尚未執行真人 Google Drive `drive.readonly` 授權，維持誠實待驗證狀態。',
+      },
+      {
+        stage: 'personal_note',
+        stageLabel: '精華／個人筆記（E）',
+        title: '免疫筆記（長頸鹿／個人筆記整理）',
+        cohortOrYear: '歷屆筆記（如 M124）',
+        credibilityTier: 'E',
+        verifiedLocation: '待 Drive 實檔或本機 PDF 匯入驗證',
+        contentVerified: false,
+        summary: '口訣速記：Rule of 8（MHC I × CD8 = 8；MHC II × CD4 = 8）；HLA-DM 負責移除 CLIP（M for Move CLIP）。',
+        missingFromDriveNotice: '屬可信度 E 輔助筆記，待匯入原檔驗證頁碼。',
+      },
+      {
+        stage: 'school_past_exam',
+        stageLabel: '歷年校內考古（B/D）',
+        title: '校內微免考古題：MHC II 與 HLA-DM／CLIP 置換機轉',
+        cohortOrYear: '校內範例題庫 #12',
+        credibilityTier: 'B',
+        verifiedLocation: '題庫 ID: q_immuno_mhc_01',
+        contentVerified: true,
+        summary: '測試內質網中 Invariant chain (CD74) 阻擋內源胜肽結合，以及酸化內體中 HLA-DM 催化移除 CLIP 的步驟。',
+        targetQuestionId: 'q_immuno_mhc_01',
+      },
+      {
+        stage: 'moex_exam',
+        stageLabel: '國考相關題（B）',
+        title: '醫師一階國考延伸：Bare Lymphocyte Syndrome（TAP 缺乏 vs CIITA 缺乏）',
+        cohortOrYear: '國考高頻考點',
+        credibilityTier: 'B',
+        verifiedLocation: '對照題庫與臨床免疫缺陷比較表',
+        contentVerified: true,
+        summary: 'Type I BLS（TAP1/2 突變 → MHC I 缺失、CD8+ 低下）vs Type II BLS（CIITA/RFX 突變 → MHC II 缺失、CD4+ 低下）。',
+      },
+      {
+        stage: 'ai_variant',
+        stageLabel: 'AI 變化題（F）',
+        title: '即時 AI 家教「換個情境考我 / Active Recall 出題」',
+        cohortOrYear: '即時本機 Ollama 生成',
+        credibilityTier: 'F',
+        verifiedLocation: '於閱讀器點選「Active Recall 出題」依實際頁碼生成',
+        contentVerified: true,
+        summary: '結合已讀教材頁即時產出交叉呈現（Cross-presentation）或 HLA-DM 缺損之未見變化題，並診斷錯誤推理。',
+        targetMaterialId: 'mat_immuno_mhc_slide',
+        targetPageNum: 1,
+      },
+      {
+        stage: 'active_recall_srs',
+        stageLabel: '錯題與間隔複習',
+        title: 'MedAtlas FSRS 間隔排程 + Anki 知識卡匯出',
+        cohortOrYear: '個人學習紀錄（IndexedDB + appDataFolder）',
+        credibilityTier: 'F',
+        verifiedLocation: 'KP: kp_immuno_mhc',
+        contentVerified: true,
+        summary: '每次作答與 AI 生成之 Anki 卡自動進入個人複習排程。',
+      },
+    ],
+    conflicts: [
+      {
+        id: 'conf_immuno_cross_presentation',
+        topic: '樹突細胞交叉呈現（Cross-presentation）是否納入期中必考範圍',
+        course: 'IMMUNO_MICRO',
+        leftSource: {
+          tier: 'C',
+          year: '歷屆簡報',
+          version: '歷年免疫簡報',
+          label: '歷年教師簡報',
+          claim: '歷年簡報僅於備註提及 Dendritic cell 可將外源性病毒抗原經 MHC Class I 交叉呈現給 CD8+ T。',
+        },
+        rightSource: {
+          tier: 'E',
+          year: '歷屆心得',
+          version: '學長姊心得',
+          label: '學長姊修課心得（可信度 E）',
+          claim: '提及近年國考與校內進階題常考 Cross-presentation 與病毒逃脫（CMV/HSV 抑制 TAP）。',
+        },
+        pendingVerificationNote: '待確認：請對照「本學期正式教師簡報（可信度 A）」是否將 Cross-presentation 列入本次考試範圍，不可直接將歷屆範圍當成本學期範圍。',
+      },
+    ],
+    activeRecallPrompt: '請閉卷口述：為何外源性胜肽不會在 ER 內就與 MHC Class II 結合？進入酸化內體後哪一個分子負責移除 CLIP？',
+    activeRecallKeyPoints: [
+      'ER 中 Invariant chain (Ii / CD74) 佔據 MHC Class II 的胜肽結合槽，防止內源胜肽提早結合。',
+      '在 MIIC（酸化內體）中蛋白酶將 Ii 切割殘留 CLIP 片段。',
+      'HLA-DM 催化移除 CLIP 並促進高親和力外源胜肽載入 MHC Class II，再送往細胞膜呈現給 CD4+ T 細胞。',
+    ],
+  },
+  {
+    unitId: 'unit_int_connective_tissue',
+    course: 'INT',
+    knowledgePointId: 'kp_int_connective_tissue',
+    unitTitleZh: 'INT／人導｜結締組織（Connective Tissue & Collagen / ECM）',
+    unitTitleEn: 'Connective Tissue Proper, Collagen Types I–IV & ECM',
+    coreQuestion: '疏鬆與緻密結締組織、Type I–IV 膠原蛋白分佈與生合成關鍵酵素（Vitamin C 依賴羥化）如何對應臨床結締組織疾病？',
+    nodes: [
+      {
+        stage: 'teacher_slide',
+        stageLabel: '教師簡報（A/C）',
+        title: '人導 → 組織學 → M123 上課簡報（連結 MedAtlas 教材與 Drive 清冊）',
+        cohortOrYear: '測試範例 · 待綁定真人授權之 M123 組織簡報',
+        credibilityTier: 'C',
+        verifiedLocation: 'p.1（INT 測試教材；授權 Drive 後綁定 M123 實檔頁碼）',
+        contentVerified: true,
+        summary: '整理 Fibroblast、Macrophage、Mast cell（含 Heparin / Histamine 顆粒）、Plasma cell 與 Type I/II/III/IV 膠原特性。',
+        targetMaterialId: 'mat_int_planes_slide',
+        targetPageNum: 1,
+        missingFromDriveNotice: '連結 Google Drive 教材庫並開啟「人導 → 組織學 → M123 上課簡報」後，自動綁定精確頁碼。',
+      },
+      {
+        stage: 'co_note',
+        stageLabel: '歷屆共筆（D）',
+        title: 'INT 結締組織與軟骨共筆（待本人授權 Drive 掃描驗證）',
+        cohortOrYear: '歷屆共筆',
+        credibilityTier: 'D',
+        verifiedLocation: '待 Drive 實檔內容驗證頁碼',
+        contentVerified: false,
+        summary: '需實際讀取共筆內文確認染色對照表（H&E、Masson trichrome、Silver stain 網狀纖維）所在頁碼。',
+        missingFromDriveNotice: '禁止只依檔名推測頁碼，將於開啟原檔後透過 PDF.js 文字索引精準對位。',
+      },
+      {
+        stage: 'personal_note',
+        stageLabel: '精華／個人筆記（E）',
+        title: '結締組織 Type I–IV 膠原速記與臨床疾病對照表',
+        cohortOrYear: '個人整理（可信度 E）',
+        credibilityTier: 'E',
+        verifiedLocation: 'MedAtlas 知識點卡片',
+        contentVerified: true,
+        summary: 'Type I（骨、肌腱、真皮 — OI）；Type II（透明軟骨、玻璃體）；Type III（網狀纖維、血管壁 — Vascular EDS）；Type IV（基底膜 — Alport / Goodpasture）。',
+      },
+      {
+        stage: 'school_past_exam',
+        stageLabel: '歷年校內考古（B/D）',
+        title: 'INT 組織學考題：膠原羥化與網狀纖維染色辨識',
+        cohortOrYear: '校內高頻考點',
+        credibilityTier: 'B',
+        verifiedLocation: '連結 INT 題庫與組織學跑台要點',
+        contentVerified: true,
+        summary: '常考 Prolyl/Lysyl hydroxylase 需要 Vitamin C、Fe2+、O2 與 α-ketoglutarate；缺乏 Vitamin C 導致壞血病（Scurvy）膠原三股螺旋不穩定。',
+      },
+      {
+        stage: 'moex_exam',
+        stageLabel: '國考相關題（B）',
+        title: '醫師一階國考整合：Marfan (FBN1) vs Ehlers-Danlos vs Osteogenesis Imperfecta',
+        cohortOrYear: '醫學（一）組織／生化跨科考點',
+        credibilityTier: 'B',
+        verifiedLocation: '國考高頻鑑別比較',
+        contentVerified: true,
+        summary: 'Marfan syndrome 缺陷在 Fibrillin-1（彈性纖維鷹架，非膠原本身）；OI 缺陷在 COL1A1/COL1A2（藍色鞏膜、反覆骨折）。',
+      },
+      {
+        stage: 'ai_variant',
+        stageLabel: 'AI 變化題（F）',
+        title: '即時 AI 家教生成結締組織病理情境題與推理批改',
+        cohortOrYear: '即時本機 Ollama 生成',
+        credibilityTier: 'F',
+        verifiedLocation: '支援閱讀器框選玻片／圖表並即時解釋',
+        contentVerified: true,
+        summary: '可於閱讀器框選膠原合成步驟圖或玻片截圖，要求 AI 逐層拆解並出未見題批改。',
+      },
+      {
+        stage: 'active_recall_srs',
+        stageLabel: '錯題與間隔複習',
+        title: 'INT 結締組織 FSRS 排程與遮罩自測',
+        cohortOrYear: '個人學習紀錄',
+        credibilityTier: 'F',
+        verifiedLocation: 'KP: kp_int_connective_tissue',
+        contentVerified: true,
+        summary: '整合 PDF 遮罩自測（Occlusion）與 Anki 卡片匯出。',
+      },
+    ],
+    conflicts: [
+      {
+        id: 'conf_int_collagen_detail',
+        topic: '膠原蛋白合成步驟之生化細節深度（INT 組織學 vs 生物化學）',
+        course: 'INT',
+        leftSource: {
+          tier: 'C',
+          year: '歷年 INT 組織簡報',
+          version: 'INT 結締組織單元',
+          label: 'INT 組織學簡報',
+          claim: '著重細胞內（RER 羥化、糖化、前膠原三螺旋）與細胞外（前肽切除、Lysyl oxidase 交聯）兩處定位。',
+        },
+        rightSource: {
+          tier: 'D',
+          year: '歷屆共筆',
+          version: '生化／組織共筆',
+          label: '歷屆共筆補充（可信度 D）',
+          claim: '額外列出 Menkes disease（銅缺乏影響 Lysyl oxidase）與具體 Gly-X-Y 重複序列考題。',
+        },
+        pendingVerificationNote: '待確認：請核對本學期 INT 教師是否將 Menkes disease 納入組織考題或留待生化考核。',
+      },
+    ],
+    activeRecallPrompt: '請閉卷回答：Type I、II、III、IV 膠原蛋白各自最主要的分布組織與代表疾病為何？維生素 C 缺乏影響哪一個細胞內步驟？',
+    activeRecallKeyPoints: [
+      'Type I：骨、肌腱、真皮、角膜（缺陷 → Osteogenesis imperfecta）。',
+      'Type II：透明與彈性軟骨、玻璃體。',
+      'Type III：網狀纖維（嗜銀染色陽性）、血管、皮膚（缺陷 → Vascular Ehlers-Danlos）。',
+      'Type IV：基底膜網狀結構（非纖維狀；缺陷 → Alport syndrome / Goodpasture syndrome 標靶）。',
+      'Vitamin C 為 RER 內 Prolyl / Lysyl hydroxylase 之輔助因子，缺乏時氫鍵無法穩定三股螺旋（Scurvy）。',
+    ],
+  },
+  {
+    unitId: 'unit_mus_forearm_hand',
+    course: 'MUS',
+    knowledgePointId: 'kp_mus_hand_abduction',
+    unitTitleZh: 'MUS／肌骨｜前臂、手掌及手指外展（Forearm, Hand & DAB/PAD）',
+    unitTitleEn: 'Forearm Compartments, Intrinsic Hand Muscles & Finger Abduction',
+    coreQuestion: '前臂前／後室神經支配例外、手部骨間肌（DAB/PAD）、蚓狀肌與拇收肌（Froment sign）如何構成正中／尺／橈神經損傷鑑別？',
+    nodes: [
+      {
+        stage: 'teacher_slide',
+        stageLabel: '教師簡報（A/C）',
+        title: 'MUS 上肢前臂與手部解剖簡報（已連結閱讀器教材 + 88 個 BodyParts3D 3D 模型）',
+        cohortOrYear: '測試範例 · 對應 3D 上肢實模',
+        credibilityTier: 'C',
+        verifiedLocation: 'p.1（mat_mus_hand_note08）+ 3D 圖譜 Dorsal/Palmar Interossei & 前臂肌群',
+        contentVerified: true,
+        summary: 'Dorsal interossei（DAB 外展）與 Palmar interossei（PAD 內收）皆由尺神經深支（C8-T1）支配；3D 圖譜已實際轉檔驗證 88 個雙側模型。',
+        targetMaterialId: 'mat_mus_hand_note08',
+        targetPageNum: 1,
+      },
+      {
+        stage: 'co_note',
+        stageLabel: '歷屆共筆（D）',
+        title: '肌骨 → 解剖學 → M120 共筆08（待本人授權 Drive 讀取核對頁碼）',
+        cohortOrYear: 'M120 共筆08',
+        credibilityTier: 'D',
+        verifiedLocation: '待 Drive 實檔內容驗證頁碼',
+        contentVerified: false,
+        summary: '開啟真實 M120 共筆08 PDF 後，自動建立 PDF.js 頁碼與前臂／手部隧道索引。',
+        missingFromDriveNotice: '尚未執行真人 Google Drive `drive.readonly` 掃描，維持誠實待驗證狀態。',
+      },
+      {
+        stage: 'personal_note',
+        stageLabel: '精華／個人筆記（E）',
+        title: '上肢三大神經口訣（LOAF / BEST / BBC / Ulnar Paradox）',
+        cohortOrYear: '個人筆記（可信度 E）',
+        credibilityTier: 'E',
+        verifiedLocation: 'MedAtlas 知識點卡片',
+        contentVerified: true,
+        summary: 'LOAF（1-2 Lumbricals, Opponens pollicis, APB, FPB 淺頭）歸正中神經；其餘手部內在肌（含 DAB/PAD、3-4 Lumbricals、Adductor pollicis）全歸尺神經。',
+      },
+      {
+        stage: 'school_past_exam',
+        stageLabel: '歷年校內考古（B/D）',
+        title: 'M123 肌骨 #44（申覆多重正解規則 any_of）與尺神經 Froment sign 考題',
+        cohortOrYear: 'M123 申覆更正（可信度 B）',
+        credibilityTier: 'B',
+        verifiedLocation: '題庫 ID: q_mus_m123_44（已內建驗收測試）',
+        contentVerified: true,
+        summary: '精確落實申覆規則（B/D 擇一即給分），並保留原始選項 ID 與詳解來源。',
+        targetQuestionId: 'q_mus_m123_44',
+      },
+      {
+        stage: 'moex_exam',
+        stageLabel: '國考相關題（B）',
+        title: '醫師一階國考高頻：高位 vs 低位尺神經損傷（Ulnar Paradox）與 PIN vs 高位橈神經',
+        cohortOrYear: '醫學（一）大體解剖高頻題',
+        credibilityTier: 'B',
+        verifiedLocation: '題庫與 3D 跑台臨床題',
+        contentVerified: true,
+        summary: '低位腕部 Guyon canal 尺神經損傷因尺側半 FDP 仍完好，爪形手反而比肘部高位損傷更明顯（Ulnar paradox）。',
+      },
+      {
+        stage: 'ai_variant',
+        stageLabel: 'AI 變化題（F）',
+        title: '即時 AI 家教「換個情境考我」＋ 3D 上肢跑台互動驗證',
+        cohortOrYear: '即時本機 Ollama + 3D GLB',
+        credibilityTier: 'F',
+        verifiedLocation: '閱讀器 AI 家教 & 3D 上肢圖譜（88 GLB）',
+        contentVerified: true,
+        summary: '可在 3D 場景直接點選 Dorsal/Palmar interossei、Pronator teres、FCU、FDS/FDP、Adductor pollicis 並出題測驗。',
+        targetMaterialId: 'mat_mus_hand_note08',
+        targetPageNum: 1,
+      },
+      {
+        stage: 'active_recall_srs',
+        stageLabel: '錯題與間隔複習',
+        title: 'MUS 錯題回跳影片書籤（-10 秒起播）與 FSRS 排程',
+        cohortOrYear: '個人學習紀錄',
+        credibilityTier: 'F',
+        verifiedLocation: 'KP: kp_mus_hand_abduction',
+        contentVerified: true,
+        summary: '答錯手部神經題時自動進入間隔複習並保留原影片時間點書籤。',
+      },
+    ],
+    conflicts: [
+      {
+        id: 'conf_mus_fpb_innervation',
+        topic: '拇短屈肌（Flexor pollicis brevis, FPB）神經支配描述差異',
+        course: 'MUS',
+        leftSource: {
+          tier: 'C',
+          year: "標準教科書 / Gray's 42nd Ed.",
+          version: "Moore / Gray's",
+          label: '標準解剖參考（可信度 C）',
+          claim: 'FPB 具雙重支配：淺頭由正中神經反支（Recurrent branch of median n.）支配，深頭由尺神經深支支配。',
+        },
+        rightSource: {
+          tier: 'E',
+          year: '歷屆速記口訣',
+          version: 'LOAF 簡記',
+          label: '學長姊速記口訣（可信度 E）',
+          claim: '以 LOAF 統稱 FPB 歸正中神經，未特別拆開深頭由尺神經支配。',
+        },
+        pendingVerificationNote: '待確認：考題若僅問「大魚際肌主要由哪條神經支配」答正中神經；若細問「FPB 深頭」或「常見變異雙重支配」，須依標準解剖口徑作答。',
+      },
+    ],
+    activeRecallPrompt: '請閉卷回答：為何尺神經在腕部 Guyon canal 受損時，患者捏紙會出現 Froment sign 陽性？哪一條肌肉被拿來代償？',
+    activeRecallKeyPoints: [
+      '尺神經深支支配拇收肌（Adductor pollicis）與全部骨間肌（DAB/PAD）。',
+      '尺神經受損後拇收肌無力，無法以拇指內收夾緊紙張。',
+      '患者改由正中神經前骨間分支（AIN）支配的拇長屈肌（FPL）用力屈曲拇指 IP 關節代償，即為 Froment sign 陽性。',
+    ],
+  },
+];
