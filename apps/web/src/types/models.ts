@@ -354,12 +354,27 @@ export interface SyncEvent {
     | 'material_version'
     | 'subtitle'
     | 'pending_tutor_question'
-    | 'anki_card';
+    | 'anki_card'
+    | 'drive_whitelist';
   entityId: string;
   op: 'upsert' | 'delete';
   payload: unknown;
   createdAt: string;
   syncedAt?: string;
+}
+
+export interface DriveExternalWhitelistEntry {
+  targetFolderId: string;
+  targetFolderName: string;
+  targetResourceKey?: string;
+  targetWebViewLink?: string;
+  shortcutId?: string;
+  shortcutName?: string;
+  sourcePath: string;
+  courseBucket: string;
+  approvedAt: string;
+  updatedAt: string;
+  revoked?: boolean;
 }
 
 export interface SyncConflict {
@@ -420,6 +435,10 @@ export interface AppSettings {
   /** Optional official free-tier cloud provider (API key is NEVER stored in AppSettings/Git/Drive sync) */
   cloudAiProvider?: CloudAiProviderId;
   cloudAiModel?: string;
+  /** Opt-in flag: user explicitly consents to sync approved external Drive folder whitelists via private appDataFolder */
+  syncExternalWhitelistToAppData?: boolean;
+  /** Scoped external folder whitelists keyed by `${accountKey}::${rootFolderId}` -> `targetFolderId` -> entry */
+  driveExternalFolderWhitelists?: Record<string, Record<string, DriveExternalWhitelistEntry>>;
   lastSession?: {
     materialId: string;
     pageNum: number;

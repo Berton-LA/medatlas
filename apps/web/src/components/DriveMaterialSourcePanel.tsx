@@ -1,30 +1,57 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   ExternalLink,
   FileText,
   FolderSearch,
   HardDrive,
   Link2,
   LogOut,
+  Pause,
+  Play,
   RefreshCw,
+  RotateCcw,
   ShieldAlert,
   ShieldCheck,
+  Square,
   Trash2,
 } from 'lucide-react';
-import type { Material, MaterialVersion, SubjectCode } from '../types/models';
+import type {
+  DriveExternalWhitelistEntry,
+  Material,
+  MaterialVersion,
+  SubjectCode,
+  SyncEvent,
+} from '../types/models';
 import {
   CREDIBILITY_TIER_META,
   MATERIAL_CATEGORY_LABELS,
+  buildWhitelistScopeKey,
+  createDriveScanController,
   fetchAuthorizedDriveMaterialContent,
+  fetchDriveAccountIdentity,
+  getActiveWhitelistedFolderIds,
+  incrementalScanApprovedShortcuts,
+  loadScopedWhitelistStore,
+  mergeScopedWhitelistStores,
+  migrateLegacyWhitelistIfNeeded,
   parseGoogleDriveFolderRef,
+  previewDriveFolderChildren,
+  saveScopedWhitelistStore,
   scanDriveFolderRecursive,
   scanLocalFolderFileList,
   verifyDriveFolderAccess,
   type DriveCourseBucket,
+  type DriveFolderPreviewResult,
   type DriveFolderVerifyResult,
   type DriveInventoryItem,
   type DriveInventoryReport,
+  type DriveScanController,
+  type DriveScanProgress,
+  type PendingExternalFolderShortcut,
+  type ScopedWhitelistStore,
 } from '../engines/driveMaterialLibrary';
 import { ensureGisLoaded, getConfiguredGoogleClientId } from '../engines/googleDriveSync';
 import {
@@ -45,8 +72,8 @@ interface Props {
 // Private local-only browser keys (NEVER exported to Git, NEVER stores OAuth access tokens!)
 const PRIVATE_FOLDER_REF_KEY = 'medatlas_private_drive_folder_ref_local_only';
 const INVENTORY_INDEX_KEY = 'medatlas_drive_material_inventory_v2';
-const WHITELIST_EXT_FOLDERS_KEY = 'medatlas_drive_ext_folder_whitelist_v1';
 const SELECTED_COURSES_KEY = 'medatlas_drive_selected_courses_v1';
+const ACCOUNT_KEY_CACHE = 'medatlas_drive_account_key_local_v1';
 
 const SELECTABLE_COURSES: Array<{ id: DriveCourseBucket; label: string }> = [
   { id: 'IMMUNO_MICRO', label: '大二下｜微免（免疫／微生物）' },
@@ -88,6 +115,15 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
   });
   const [verifiedFolder, setVerifiedFolder] = useState<DriveFolderVerifyResult | null>(null);
 
+  const [accountKey, setAccountKey] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem(ACCOUNT_KEY_CACHE) ?? 'default_account';
+    } catch {
+      return 'default_account';
+    }
+  });
+  const [accountLabel, setAccountLabel] = useState<string | null>(null);
+
   const [selectedCourses, setSelectedCourses] = useState<DriveCourseBucket[]>(() => {
     try {
       const raw = window.localStorage.getItem(SELECTED_COURSES_KEY);
@@ -96,15 +132,6 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
       // ignore
     }
     return ['IMMUNO_MICRO', 'INT', 'MUS', 'SCHEDULE_INFO'];
-  });
-
-  const [whitelistedExtFolders, setWhitelistedExtFolders] = useState<string[]>(() => {
-    try {
-      const raw = window.localStorage.getItem(WHITELIST_EXT_FOLDERS_KEY);
-      return raw ? (JSON.parse(raw) as string[]) : [];
-    } catch {
-      return [];
-    }
   });
 
   const [inventory, setInventory] = useState<DriveInventoryReport | null>(() => {
@@ -116,11 +143,159 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
     }
   });
 
+  // Scoped persistent whitelist store (`accountKey::rootFolderId` -> `targetFolderId` -> entry)
+  const [whitelistStore, setWhitelistStore] = useState<ScopedWhitelistStore>(() => loadScopedWhitelistStore());
+  const [syncWhitelistToAppData, setSyncWhitelistToAppData] = useState<boolean>(false);
+
+  // Batch selection for pending external folder shortcuts (ALWAYS defaults to EMPTY — never pre-approves!)
+  const [selectedPendingIds, setSelectedPendingIds] = useState<string[]>([]);
+  const [expandedPreviews, setExpandedPreviews] = useState<Record<string, DriveFolderPreviewResult | 'loading'>>({});
+  const [showWhitelistManager, setShowWhitelistManager] = useState(false);
+
+  // Scan progress & pause/cancel controller
+  const scanControllerRef = useRef<DriveScanController | null>(null);
+  const [scanProgress, setScanProgress] = useState<DriveScanProgress | null>(null);
+  const [isScanning, setIsScanning] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+
   const [searchQuery, setSearchQuery] = useState('');
   const [cacheOfflineOnOpen, setCacheOfflineOnOpen] = useState(true);
   const [busyMsg, setBusyMsg] = useState<string | null>(null);
   const [statusNote, setStatusNote] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const activeRootFolderId = useMemo(() => {
+    return (
+      verifiedFolder?.folderId ??
+      inventory?.rootFolderId ??
+      parseGoogleDriveFolderRef(folderInput)?.folderId ??
+      ''
+    );
+  }, [verifiedFolder, inventory, folderInput]);
+
+  const currentScopeKey = useMemo(() => {
+    return activeRootFolderId ? buildWhitelistScopeKey(accountKey, activeRootFolderId) : '';
+  }, [accountKey, activeRootFolderId]);
+
+  // Migrate legacy v1 whitelist & merge opt-in appDataFolder synced whitelists from IndexedDB settings
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const settings = await db.settings.get('singleton');
+      if (cancelled) return;
+      if (settings) {
+        setSyncWhitelistToAppData(Boolean(settings.syncExternalWhitelistToAppData));
+      }
+      setWhitelistStore((prev) => {
+        let next = currentScopeKey ? migrateLegacyWhitelistIfNeeded(currentScopeKey, prev) : prev;
+        if (settings?.driveExternalFolderWhitelists) {
+          next = mergeScopedWhitelistStores(next, settings.driveExternalFolderWhitelists);
+          saveScopedWhitelistStore(next);
+        }
+        return next;
+      });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentScopeKey]);
+
+  // Keep selectedPendingIds strictly in sync with current pendingExternalFolderShortcuts (never auto-select)
+  useEffect(() => {
+    const validIds = new Set((inventory?.pendingExternalFolderShortcuts ?? []).map((p) => p.targetFolderId));
+    setSelectedPendingIds((prev) => prev.filter((id) => validIds.has(id)));
+  }, [inventory?.pendingExternalFolderShortcuts]);
+
+  const currentScopeWhitelistEntries = useMemo<DriveExternalWhitelistEntry[]>(() => {
+    if (!currentScopeKey) return [];
+    return Object.values(whitelistStore[currentScopeKey] ?? {}).filter((e) => !e.revoked);
+  }, [whitelistStore, currentScopeKey]);
+
+  const activeWhitelistedIds = useMemo<string[]>(() => {
+    if (!currentScopeKey) return [];
+    return getActiveWhitelistedFolderIds(whitelistStore, currentScopeKey);
+  }, [whitelistStore, currentScopeKey]);
+
+  const persistWhitelistUpdates = async (
+    scopeKey: string,
+    updatedEntries: DriveExternalWhitelistEntry[],
+    syncConsentOverride?: boolean
+  ): Promise<ScopedWhitelistStore> => {
+    const nextStore: ScopedWhitelistStore = { ...whitelistStore };
+    const bucket = { ...(nextStore[scopeKey] ?? {}) };
+    for (const entry of updatedEntries) {
+      bucket[entry.targetFolderId] = entry;
+    }
+    nextStore[scopeKey] = bucket;
+    setWhitelistStore(nextStore);
+    saveScopedWhitelistStore(nextStore);
+
+    const shouldSync = syncConsentOverride ?? syncWhitelistToAppData;
+    if (shouldSync) {
+      const settings = await db.settings.get('singleton');
+      if (settings) {
+        const mergedSettingsMap = mergeScopedWhitelistStores(
+          settings.driveExternalFolderWhitelists ?? {},
+          nextStore
+        );
+        await db.settings.put({
+          ...settings,
+          syncExternalWhitelistToAppData: true,
+          driveExternalFolderWhitelists: mergedSettingsMap,
+        });
+        const now = new Date().toISOString();
+        const events: SyncEvent[] = updatedEntries.map((entry) => ({
+          eventId: `ev_wl_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+          deviceId: settings.deviceId,
+          entityType: 'drive_whitelist',
+          entityId: `${scopeKey}::${entry.targetFolderId}`,
+          op: entry.revoked ? 'delete' : 'upsert',
+          payload: { scopeKey, entry },
+          createdAt: now,
+        }));
+        if (events.length > 0) {
+          await db.syncEvents.bulkPut(events);
+        }
+      }
+    }
+    return nextStore;
+  };
+
+  const handleToggleWhitelistAppDataSync = async (checked: boolean) => {
+    setSyncWhitelistToAppData(checked);
+    const settings = await db.settings.get('singleton');
+    if (!settings) return;
+    if (checked) {
+      const merged = mergeScopedWhitelistStores(settings.driveExternalFolderWhitelists ?? {}, whitelistStore);
+      await db.settings.put({
+        ...settings,
+        syncExternalWhitelistToAppData: true,
+        driveExternalFolderWhitelists: merged,
+      });
+      setWhitelistStore(merged);
+      saveScopedWhitelistStore(merged);
+      if (currentScopeKey && currentScopeWhitelistEntries.length > 0) {
+        const now = new Date().toISOString();
+        const events: SyncEvent[] = currentScopeWhitelistEntries.map((entry) => ({
+          eventId: `ev_wl_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+          deviceId: settings.deviceId,
+          entityType: 'drive_whitelist',
+          entityId: `${currentScopeKey}::${entry.targetFolderId}`,
+          op: 'upsert',
+          payload: { scopeKey: currentScopeKey, entry },
+          createdAt: now,
+        }));
+        await db.syncEvents.bulkPut(events);
+      }
+      setStatusNote('已啟用白名單私人 appDataFolder 跨裝置同步（下次同步後，iPad 與 Windows 免重複確認）。');
+    } else {
+      await db.settings.put({
+        ...settings,
+        syncExternalWhitelistToAppData: false,
+      });
+      setStatusNote('已關閉白名單雲端同步（本機白名單仍完整保留）。');
+    }
+  };
 
   // Offline cached Drive PDFs inside IndexedDB
   const cachedDriveVersions = useMemo(() => {
@@ -154,6 +329,18 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
     });
   };
 
+  const refreshAccountIdentity = async (token: string): Promise<string> => {
+    const ident = await fetchDriveAccountIdentity({ accessToken: token });
+    setAccountKey(ident.accountKey);
+    if (ident.displayName) setAccountLabel(ident.displayName);
+    try {
+      window.localStorage.setItem(ACCOUNT_KEY_CACHE, ident.accountKey);
+    } catch {
+      // ignore
+    }
+    return ident.accountKey;
+  };
+
   const handleAuthorizeReadonly = async (forceConsent = false) => {
     setErrorMsg(null);
     const promptMode = googleAuthManager.resolvePromptMode('materials_readonly', forceConsent);
@@ -162,12 +349,13 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
     );
     try {
       await ensureGisLoaded();
-      await googleAuthManager.acquireAccessToken({
+      const token = await googleAuthManager.acquireAccessToken({
         channel: 'materials_readonly',
         clientId,
         forceConsent,
         forceRefresh: true,
       });
+      await refreshAccountIdentity(token);
       setStatusNote(
         `已取得教材唯讀 Access Token（存於全域記憶體，換頁不遺失，與 drive.appdata 私人同步完全分離）。`
       );
@@ -180,13 +368,13 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
 
   const handleSignOutLocal = () => {
     googleAuthManager.signOutLocalSession('materials_readonly');
-    setStatusNote('已登出教材工作階段（保留 Google 授權，下次點擊恢復連線免重複同意）。');
+    setStatusNote('已登出教材工作階段（保留 Google 授權、本機索引與白名單，下次點擊恢復連線免重複同意）。');
   };
 
   const handleDisconnectAuth = async () => {
     await googleAuthManager.revokeGoogleGrant('materials_readonly');
     setVerifiedFolder(null);
-    setStatusNote('已正式撤銷 Google Drive 教材唯讀授權（已快取之本機離線索引與筆記仍保留）。');
+    setStatusNote('已正式撤銷 Google Drive 教材唯讀授權（已快取之本機離線索引、白名單與筆記仍保留）。');
   };
 
   const handleVerifyFolder = async () => {
@@ -210,6 +398,7 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
 
     setBusyMsg('正在驗證教材根資料夾存取權限...');
     try {
+      await refreshAccountIdentity(token);
       const res = await verifyDriveFolderAccess({
         accessToken: token,
         folderId: ref.folderId,
@@ -231,7 +420,7 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
     }
   };
 
-  const handleScanFolder = async (overrideWhitelist?: string[]) => {
+  const handleScanFolder = async () => {
     setErrorMsg(null);
     const ref = parseGoogleDriveFolderRef(folderInput);
     if (!ref) {
@@ -244,8 +433,15 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
       return;
     }
 
-    setBusyMsg('正在以 Google Drive API v3 遞迴盤點教材清冊（僅取中繼資料與解析捷徑，零批次下載）...');
+    const controller = createDriveScanController();
+    scanControllerRef.current = controller;
+    setIsScanning(true);
+    setIsPaused(false);
+    setScanProgress(null);
+    setBusyMsg('正在以 Google Drive API v3 有限並行掃描教材清冊（零批次下載）...');
+
     try {
+      const resolvedAccountKey = await refreshAccountIdentity(token);
       const rootCheck = await verifyDriveFolderAccess({
         accessToken: token,
         folderId: ref.folderId,
@@ -262,20 +458,30 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
         return;
       }
 
+      const scopeKey = buildWhitelistScopeKey(resolvedAccountKey, rootCheck.folderId);
+      const migratedStore = migrateLegacyWhitelistIfNeeded(scopeKey, whitelistStore);
+      if (migratedStore !== whitelistStore) setWhitelistStore(migratedStore);
+      const approvedIds = getActiveWhitelistedFolderIds(migratedStore, scopeKey);
+
       const report = await scanDriveFolderRecursive({
         accessToken: token,
         rootFolderId: rootCheck.folderId,
         rootResourceKey: rootCheck.resourceKey,
         rootFolderLabel: rootCheck.name ?? '考古共筆彙整',
         authMode: 'drive_readonly',
-        whitelistedExternalFolderIds: overrideWhitelist ?? whitelistedExtFolders,
+        whitelistedExternalFolderIds: approvedIds,
         selectedCourseFilter: selectedCourses.length > 0 ? selectedCourses : undefined,
         previousInventory: inventory,
+        concurrency: 3,
+        controller,
         onProgress: (m) => setBusyMsg(m),
+        onProgressDetail: (p) => setScanProgress(p),
       });
       saveInventory(report);
       setStatusNote(
-        `索引完成（零批次下載）：共 ${report.totalItems} 份教材（更新 ${report.updatedCount ?? 0} 份、解析捷徑 ${report.resolvedShortcutCount}/${report.shortcutCount}、重複合併 ${report.duplicateShortcutCount}、僅供檢視 ${report.viewOnlyCount}）。`
+        report.isPartial
+          ? `掃描已暫停／取消並保存中斷點：目前已索引 ${report.totalItems} 份教材，剩餘 ${report.resumeQueue?.length ?? 0} 個資料夾可隨時續掃。`
+          : `索引完成（零批次下載）：共 ${report.totalItems} 份教材（更新 ${report.updatedCount ?? 0} 份、待確認外部捷徑 ${report.pendingExternalFolderShortcuts.length} 個、失敗資料夾 ${report.failedFolders?.length ?? 0} 個）。`
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -284,16 +490,279 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
       }
       setErrorMsg(msg);
     } finally {
+      scanControllerRef.current = null;
+      setIsScanning(false);
+      setIsPaused(false);
       setBusyMsg(null);
     }
   };
 
-  // Auto-check selected courses for updates when coming back online while an in-memory token is still active
-  useEffect(() => {
-    if (isOnline && googleAuthManager.getValidToken('materials_readonly') && inventory?.rootFolderId) {
-      handleScanFolder();
+  /**
+   * Batch approve selected external folder shortcuts & run INCREMENTAL scan ONLY on those target folders!
+   * Never re-scans unrelated root directories; preserves all existing indexed materials.
+   */
+  const handleBatchApproveAndIncrementalScan = async () => {
+    setErrorMsg(null);
+    if (!inventory) return;
+    if (selectedPendingIds.length === 0) {
+      setErrorMsg('請先勾選至少一個要核准的外部資料夾捷徑。');
+      return;
     }
-  }, [isOnline]);
+    const token = googleAuthManager.getValidToken('materials_readonly');
+    if (!token) {
+      setErrorMsg('Google Drive 教材授權尚未連結或已過期，請先點「連結／恢復教材庫授權」。');
+      return;
+    }
+
+    const selectedSet = new Set(selectedPendingIds);
+    const chosenShortcuts = inventory.pendingExternalFolderShortcuts.filter((p) =>
+      selectedSet.has(p.targetFolderId)
+    );
+    if (chosenShortcuts.length === 0) return;
+
+    const controller = createDriveScanController();
+    scanControllerRef.current = controller;
+    setIsScanning(true);
+    setIsPaused(false);
+    setScanProgress(null);
+    setBusyMsg(`正在保存 ${chosenShortcuts.length} 個白名單並僅增量掃描新增核准的目標資料夾...`);
+
+    try {
+      const resolvedAccountKey = accountKey === 'default_account' ? await refreshAccountIdentity(token) : accountKey;
+      const scopeKey = buildWhitelistScopeKey(resolvedAccountKey, inventory.rootFolderId ?? activeRootFolderId);
+      const now = new Date().toISOString();
+      const newEntries: DriveExternalWhitelistEntry[] = chosenShortcuts.map((sc) => ({
+        targetFolderId: sc.targetFolderId,
+        targetFolderName: sc.targetFolderName,
+        targetResourceKey: sc.targetResourceKey,
+        targetWebViewLink: sc.targetWebViewLink,
+        shortcutId: sc.shortcutId,
+        shortcutName: sc.shortcutName,
+        sourcePath: `${sc.folderPath}/${sc.shortcutName}`,
+        courseBucket: sc.courseBucket,
+        approvedAt: now,
+        updatedAt: now,
+        revoked: false,
+      }));
+      const updatedStore = await persistWhitelistUpdates(scopeKey, newEntries);
+      const allApprovedIds = getActiveWhitelistedFolderIds(updatedStore, scopeKey);
+
+      const mergedReport = await incrementalScanApprovedShortcuts({
+        accessToken: token,
+        previousInventory: inventory,
+        approvedShortcuts: chosenShortcuts,
+        allWhitelistedExternalFolderIds: allApprovedIds,
+        concurrency: 3,
+        controller,
+        onProgress: (m) => setBusyMsg(m),
+        onProgressDetail: (p) => setScanProgress(p),
+      });
+      saveInventory(mergedReport);
+      setSelectedPendingIds([]);
+      setStatusNote(
+        `增量掃描完成（未重掃無關目錄）：已核准 ${chosenShortcuts.length} 個目標資料夾，總索引累計 ${mergedReport.totalItems} 份教材（剩餘待確認 ${mergedReport.pendingExternalFolderShortcuts.length} 個）。`
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('AUTH_EXPIRED_401')) {
+        googleAuthManager.markTokenExpired('materials_readonly', msg);
+      }
+      setErrorMsg(msg);
+    } finally {
+      scanControllerRef.current = null;
+      setIsScanning(false);
+      setIsPaused(false);
+      setBusyMsg(null);
+    }
+  };
+
+  /** Resume an interrupted/cancelled scan from saved `resumeQueue` without losing indexed items */
+  const handleResumeInterruptedScan = async () => {
+    setErrorMsg(null);
+    if (!inventory || !inventory.resumeQueue || inventory.resumeQueue.length === 0) return;
+    const token = googleAuthManager.getValidToken('materials_readonly');
+    if (!token) {
+      setErrorMsg('請先連結／恢復 Google Drive 教材庫授權後再續掃。');
+      return;
+    }
+    const controller = createDriveScanController();
+    scanControllerRef.current = controller;
+    setIsScanning(true);
+    setIsPaused(false);
+    setBusyMsg(`正在從中斷點續掃剩餘 ${inventory.resumeQueue.length} 個資料夾...`);
+    try {
+      const report = await scanDriveFolderRecursive({
+        accessToken: token,
+        rootFolderId: inventory.rootFolderId ?? activeRootFolderId,
+        rootFolderLabel: inventory.rootFolderLabel,
+        authMode: inventory.authMode === 'local_folder_scan' ? 'drive_readonly' : inventory.authMode,
+        whitelistedExternalFolderIds: activeWhitelistedIds,
+        previousInventory: inventory,
+        seedQueue: inventory.resumeQueue,
+        mergeWithPreviousInventory: true,
+        concurrency: 3,
+        controller,
+        onProgress: (m) => setBusyMsg(m),
+        onProgressDetail: (p) => setScanProgress(p),
+      });
+      saveInventory(report);
+      setStatusNote(
+        report.isPartial
+          ? `續掃已暫停／中斷：累計 ${report.totalItems} 份教材，尚餘 ${report.resumeQueue?.length ?? 0} 個資料夾。`
+          : `中斷續掃完成：累計 ${report.totalItems} 份教材。`
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('AUTH_EXPIRED_401')) {
+        googleAuthManager.markTokenExpired('materials_readonly', msg);
+      }
+      setErrorMsg(msg);
+    } finally {
+      scanControllerRef.current = null;
+      setIsScanning(false);
+      setIsPaused(false);
+      setBusyMsg(null);
+    }
+  };
+
+  /** Retry ONLY failed folders from previous scan */
+  const handleRetryFailedFolders = async () => {
+    setErrorMsg(null);
+    if (!inventory || !inventory.failedFolders || inventory.failedFolders.length === 0) return;
+    const token = googleAuthManager.getValidToken('materials_readonly');
+    if (!token) {
+      setErrorMsg('請先連結／恢復 Google Drive 教材庫授權後再重試失敗資料夾。');
+      return;
+    }
+    const controller = createDriveScanController();
+    scanControllerRef.current = controller;
+    setIsScanning(true);
+    setIsPaused(false);
+    setBusyMsg(`正在僅重試 ${inventory.failedFolders.length} 個失敗資料夾...`);
+    try {
+      const report = await scanDriveFolderRecursive({
+        accessToken: token,
+        rootFolderId: inventory.rootFolderId ?? activeRootFolderId,
+        rootFolderLabel: inventory.rootFolderLabel,
+        authMode: inventory.authMode === 'local_folder_scan' ? 'drive_readonly' : inventory.authMode,
+        whitelistedExternalFolderIds: activeWhitelistedIds,
+        previousInventory: inventory,
+        seedQueue: inventory.failedFolders.map((f) => ({
+          folderId: f.folderId,
+          pathLabel: f.pathLabel,
+          depth: f.depth,
+          resourceKey: f.resourceKey,
+        })),
+        mergeWithPreviousInventory: true,
+        concurrency: 2,
+        controller,
+        onProgress: (m) => setBusyMsg(m),
+        onProgressDetail: (p) => setScanProgress(p),
+      });
+      saveInventory(report);
+      setStatusNote(
+        `失敗資料夾重試完成：剩餘失敗 ${report.failedFolders?.length ?? 0} 個，目前共索引 ${report.totalItems} 份教材。`
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('AUTH_EXPIRED_401')) {
+        googleAuthManager.markTokenExpired('materials_readonly', msg);
+      }
+      setErrorMsg(msg);
+    } finally {
+      scanControllerRef.current = null;
+      setIsScanning(false);
+      setIsPaused(false);
+      setBusyMsg(null);
+    }
+  };
+
+  const handleTogglePreviewTargetFolder = async (ext: PendingExternalFolderShortcut) => {
+    const existing = expandedPreviews[ext.targetFolderId];
+    if (existing) {
+      setExpandedPreviews((prev) => {
+        const copy = { ...prev };
+        delete copy[ext.targetFolderId];
+        return copy;
+      });
+      return;
+    }
+    const token = googleAuthManager.getValidToken('materials_readonly');
+    if (!token) {
+      setErrorMsg('請先連結／恢復 Google Drive 教材庫授權才能展開預覽目標資料夾。');
+      return;
+    }
+    setExpandedPreviews((prev) => ({ ...prev, [ext.targetFolderId]: 'loading' }));
+    const res = await previewDriveFolderChildren({
+      accessToken: token,
+      folderId: ext.targetFolderId,
+      resourceKey: ext.targetResourceKey,
+    });
+    if (res.authExpired) {
+      googleAuthManager.markTokenExpired('materials_readonly', res.error);
+    }
+    setExpandedPreviews((prev) => ({ ...prev, [ext.targetFolderId]: res }));
+  };
+
+  const handleRevokeWhitelistEntry = async (entry: DriveExternalWhitelistEntry) => {
+    if (!currentScopeKey) return;
+    await persistWhitelistUpdates(currentScopeKey, [
+      { ...entry, revoked: true, updatedAt: new Date().toISOString() },
+    ]);
+    setStatusNote(`已撤銷白名單「${entry.targetFolderName}」（既有本機教材索引與手寫筆記仍完整保留）。`);
+  };
+
+  const handleRevokeAllCurrentScopeWhitelist = async () => {
+    if (!currentScopeKey || currentScopeWhitelistEntries.length === 0) return;
+    const now = new Date().toISOString();
+    await persistWhitelistUpdates(
+      currentScopeKey,
+      currentScopeWhitelistEntries.map((e) => ({ ...e, revoked: true, updatedAt: now }))
+    );
+    setStatusNote('已撤銷目前根目錄的所有外部資料夾白名單（下次完整掃描將重新詢問確認）。');
+  };
+
+  // Batch selection helpers for pending external folder shortcuts
+  const pendingShortcuts = inventory?.pendingExternalFolderShortcuts ?? [];
+  const pendingCourseGroups = useMemo(() => {
+    const counts = new Map<DriveCourseBucket, number>();
+    for (const p of pendingShortcuts) {
+      counts.set(p.courseBucket, (counts.get(p.courseBucket) ?? 0) + 1);
+    }
+    return [...counts.entries()];
+  }, [pendingShortcuts]);
+
+  const pendingSourceGroups = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const p of pendingShortcuts) {
+      counts.set(p.sourceFolderGroup, (counts.get(p.sourceFolderGroup) ?? 0) + 1);
+    }
+    return [...counts.entries()];
+  }, [pendingShortcuts]);
+
+  const toggleSelectPendingId = (targetId: string) => {
+    setSelectedPendingIds((prev) =>
+      prev.includes(targetId) ? prev.filter((id) => id !== targetId) : [...prev, targetId]
+    );
+  };
+
+  const selectAllPending = () => {
+    setSelectedPendingIds(pendingShortcuts.map((p) => p.targetFolderId));
+  };
+
+  const clearAllPendingSelection = () => {
+    setSelectedPendingIds([]);
+  };
+
+  const selectPendingByCourse = (course: DriveCourseBucket) => {
+    const ids = pendingShortcuts.filter((p) => p.courseBucket === course).map((p) => p.targetFolderId);
+    setSelectedPendingIds((prev) => [...new Set([...prev, ...ids])]);
+  };
+
+  const selectPendingBySourceFolder = (sourceGroup: string) => {
+    const ids = pendingShortcuts.filter((p) => p.sourceFolderGroup === sourceGroup).map((p) => p.targetFolderId);
+    setSelectedPendingIds((prev) => [...new Set([...prev, ...ids])]);
+  };
 
   const handleOpenDriveItemInReader = async (item: DriveInventoryItem) => {
     setErrorMsg(null);
@@ -419,17 +888,6 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
     setStatusNote('已清空所有 Google Drive 教材離線快取（個人手寫筆記與作答紀錄完全保留）。');
   };
 
-  const handleApproveExternalFolder = async (targetFolderId: string) => {
-    const next = [...new Set([...whitelistedExtFolders, targetFolderId])];
-    setWhitelistedExtFolders(next);
-    try {
-      window.localStorage.setItem(WHITELIST_EXT_FOLDERS_KEY, JSON.stringify(next));
-    } catch {
-      // ignore
-    }
-    await handleScanFolder(next);
-  };
-
   const filteredItems = useMemo(() => {
     const list = inventory?.items ?? [];
     const q = searchQuery.trim().toLowerCase();
@@ -450,7 +908,7 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
             B. Google Drive 教材庫唯讀存取（考古共筆彙整 · 獨立 <code>drive.readonly</code>）
           </h2>
           <span className="small muted">
-            與 A 區私人同步（<code>drive.appdata</code>）完全分離：全域 Auth Manager 隔離通道（<code>include_granted_scopes: false</code>），access token 僅存記憶體且換頁不遺失，正常重取採 <code>prompt: &apos;&apos;</code>。
+            與 A 區私人同步（<code>drive.appdata</code>）完全分離：全域 Auth Manager 隔離通道（<code>include_granted_scopes: false</code>），支援有限並行掃描、批次白名單確認與增量續掃。
           </span>
         </div>
         <span
@@ -467,6 +925,7 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
           {authSnap.state === 'token_valid' ? (
             <>
               <ShieldCheck size={13} /> {AUTH_STATE_LABELS[authSnap.state]}
+              {accountLabel ? `（${accountLabel}）` : ''}
             </>
           ) : authSnap.state === 'needs_token_refresh' || authSnap.state === 'revoked_by_user' ? (
             <>
@@ -575,7 +1034,7 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
           <button
             id="btn-verify-drive-folder"
             className="btn btn-sm"
-            disabled={Boolean(busyMsg)}
+            disabled={Boolean(busyMsg) || isScanning}
             onClick={handleVerifyFolder}
           >
             驗證資料夾存取權限
@@ -608,11 +1067,29 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
           <button
             id="btn-scan-drive-materials"
             className="btn btn-sm btn-primary"
-            disabled={Boolean(busyMsg)}
-            onClick={() => handleScanFolder()}
+            disabled={isScanning || Boolean(busyMsg)}
+            onClick={handleScanFolder}
           >
             <FolderSearch size={14} /> {inventory ? '更新教材索引（比對改版）' : '掃描教材清冊（零批次下載）'}
           </button>
+          {!isScanning && inventory?.resumeQueue && inventory.resumeQueue.length > 0 && (
+            <button
+              id="btn-resume-drive-scan"
+              className="btn btn-sm btn-primary"
+              onClick={handleResumeInterruptedScan}
+            >
+              <Play size={14} /> 繼續中斷的掃描（剩餘 {inventory.resumeQueue.length} 資料夾）
+            </button>
+          )}
+          {!isScanning && inventory?.failedFolders && inventory.failedFolders.length > 0 && (
+            <button
+              id="btn-retry-failed-folders"
+              className="btn btn-sm"
+              onClick={handleRetryFailedFolders}
+            >
+              <RotateCcw size={14} /> 僅重試失敗資料夾 ({inventory.failedFolders.length})
+            </button>
+          )}
           <label className="small row" style={{ gap: 4 }}>
             <input
               type="checkbox"
@@ -622,37 +1099,307 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
             開啟 PDF／Google Docs 時同步加入本機離線快取（供 Windows 關機後 iPad 離線閱讀）
           </label>
         </div>
-        <div className="small muted">
-          更新策略：網站啟動、恢復網路連線或點擊「更新教材索引」時檢查已選取課程是否有新教材（註：iPad 關閉 Safari／PWA 後系統不會在背景持續掃描）。
-        </div>
       </div>
 
-      {busyMsg && <div className="notice-banner small">⏳ {busyMsg}</div>}
+      {/* Live Scan Progress + Pause / Cancel Controls */}
+      {isScanning && (
+        <div className="card-subtle stack-sm" style={{ borderColor: 'var(--brand-navy)' }}>
+          <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+            <strong className="small">
+              {isPaused ? '⏸ 掃描已暫停' : '⏳ 正在有限並行掃描 Google Drive 教材'}
+            </strong>
+            <div className="row" style={{ gap: 6 }}>
+              <button
+                id="btn-pause-resume-scan"
+                className="btn btn-sm"
+                onClick={() => {
+                  const ctrl = scanControllerRef.current;
+                  if (!ctrl) return;
+                  if (ctrl.isPaused()) {
+                    ctrl.resume();
+                    setIsPaused(false);
+                  } else {
+                    ctrl.pause();
+                    setIsPaused(true);
+                  }
+                }}
+              >
+                {isPaused ? <><Play size={13} /> 繼續掃描</> : <><Pause size={13} /> 暫停</>}
+              </button>
+              <button
+                id="btn-cancel-scan"
+                className="btn btn-sm"
+                onClick={() => {
+                  scanControllerRef.current?.cancel();
+                  setIsPaused(false);
+                }}
+              >
+                <Square size={13} /> 取消並保留進度
+              </button>
+            </div>
+          </div>
+          {scanProgress && (
+            <div className="small stack-xs">
+              <div>目前路徑：<code>{scanProgress.currentPath}</code></div>
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                <span className="badge badge-navy">已處理資料夾：{scanProgress.processedFolders}</span>
+                <span className="badge">剩餘佇列：{scanProgress.remainingFolders}</span>
+                <span className="badge badge-ok">已索引教材：{scanProgress.indexedItems}</span>
+                {scanProgress.failedFolderCount > 0 && (
+                  <span className="badge badge-danger">失敗資料夾：{scanProgress.failedFolderCount}</span>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!isScanning && busyMsg && <div className="notice-banner small">⏳ {busyMsg}</div>}
       {statusNote && <div className="notice-banner small">{statusNote}</div>}
       {errorMsg && <div className="notice-banner notice-warn small">⚠ {errorMsg}</div>}
 
-      {/* External Folder Shortcut Whitelist Confirmation */}
-      {inventory && inventory.pendingExternalFolderShortcuts.length > 0 && (
-        <div className="card-subtle stack-sm" style={{ borderColor: 'var(--med-warn)' }}>
-          <strong className="small">
-            ⚠ 發現 {inventory.pendingExternalFolderShortcuts.length} 個跨出根目錄之「資料夾型外部捷徑」（需本人確認白名單才展開）：
-          </strong>
-          {inventory.pendingExternalFolderShortcuts.map((ext) => (
-            <div key={ext.shortcutId} className="row-between small">
-              <span>
-                {ext.folderPath}/{ext.shortcutName} → 目標 ID: <code>{ext.targetFolderId.slice(0, 12)}…</code>
-              </span>
-              <button
-                className="btn btn-sm btn-primary"
-                disabled={Boolean(busyMsg)}
-                onClick={() => handleApproveExternalFolder(ext.targetFolderId)}
-              >
-                確認來源並加入白名單重掃
-              </button>
-            </div>
-          ))}
+      {/* Failed Folders List with Retry */}
+      {!isScanning && inventory?.failedFolders && inventory.failedFolders.length > 0 && (
+        <div className="card-subtle stack-sm" style={{ borderColor: 'var(--med-danger)' }}>
+          <div className="row-between">
+            <strong className="small">
+              ⚠ 有 {inventory.failedFolders.length} 個資料夾掃描失敗（可單獨重試，不重掃已完成目錄）：
+            </strong>
+            <button className="btn btn-sm btn-primary" onClick={handleRetryFailedFolders}>
+              <RotateCcw size={13} /> 重試全部失敗資料夾
+            </button>
+          </div>
+          <div style={{ maxHeight: 140, overflowY: 'auto' }} className="stack-xs">
+            {inventory.failedFolders.map((ff) => (
+              <div key={ff.folderId} className="small muted">
+                • <code>{ff.pathLabel}</code> — {ff.reason}
+              </div>
+            ))}
+          </div>
         </div>
       )}
+
+      {/* Batch External Folder Shortcut Whitelist Confirmation (NEVER pre-approves!) */}
+      {inventory && pendingShortcuts.length > 0 && (
+        <div id="batch-external-shortcut-panel" className="card-subtle stack-sm" style={{ borderColor: 'var(--med-warn)' }}>
+          <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+            <div>
+              <strong className="small">
+                ⚠ 發現 {pendingShortcuts.length} 個外部／無法確認歸屬之「資料夾型捷徑」（已依目標 ID 去重，預設不核准）：
+              </strong>
+              <div className="small muted">
+                請勾選確認信任的目標資料夾後，按下「確認並增量掃描」——系統僅掃描新增核准的目標，絕不重掃整個根目錄！
+              </div>
+            </div>
+            <button
+              id="btn-batch-approve-incremental-scan"
+              className="btn btn-sm btn-primary"
+              disabled={isScanning || Boolean(busyMsg) || selectedPendingIds.length === 0}
+              onClick={handleBatchApproveAndIncrementalScan}
+            >
+              確認並增量掃描已選取項目 ({selectedPendingIds.length})
+            </button>
+          </div>
+
+          {/* Batch Selection Toolbar */}
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            <button id="btn-select-all-ext" className="btn btn-sm" onClick={selectAllPending}>
+              全選 ({pendingShortcuts.length})
+            </button>
+            <button id="btn-deselect-all-ext" className="btn btn-sm" onClick={clearAllPendingSelection}>
+              取消全選
+            </button>
+            {pendingCourseGroups.length > 0 && (
+              <select
+                aria-label="依科目全選外部捷徑"
+                className="input"
+                style={{ width: 'auto', padding: '4px 8px', fontSize: 12 }}
+                value=""
+                onChange={(e) => {
+                  if (e.target.value) selectPendingByCourse(e.target.value as DriveCourseBucket);
+                }}
+              >
+                <option value="">依科目全選…</option>
+                {pendingCourseGroups.map(([course, count]) => (
+                  <option key={course} value={course}>
+                    + 全選 {course}（{count} 個）
+                  </option>
+                ))}
+              </select>
+            )}
+            {pendingSourceGroups.length > 0 && (
+              <select
+                aria-label="依來源資料夾全選外部捷徑"
+                className="input"
+                style={{ width: 'auto', padding: '4px 8px', fontSize: 12, maxWidth: 280 }}
+                value=""
+                onChange={(e) => {
+                  if (e.target.value) selectPendingBySourceFolder(e.target.value);
+                }}
+              >
+                <option value="">依來源資料夾全選…</option>
+                {pendingSourceGroups.map(([srcGroup, count]) => (
+                  <option key={srcGroup} value={srcGroup}>
+                    + {srcGroup}（{count} 個）
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          {/* Shortcut Rows with Checkboxes & Expandable Real Target Preview */}
+          <div className="stack-xs" style={{ maxHeight: 340, overflowY: 'auto' }}>
+            {pendingShortcuts.map((ext) => {
+              const checked = selectedPendingIds.includes(ext.targetFolderId);
+              const previewState = expandedPreviews[ext.targetFolderId];
+              const refCount = ext.duplicateSourcePaths?.length ?? 1;
+              return (
+                <div
+                  key={ext.targetFolderId}
+                  className="card-subtle stack-xs"
+                  style={{
+                    padding: '8px 10px',
+                    background: checked ? 'rgba(15, 76, 129, 0.06)' : undefined,
+                  }}
+                >
+                  <div className="row-between" style={{ gap: 8, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+                    <label className="row small" style={{ gap: 8, cursor: 'pointer', alignItems: 'flex-start', flex: 1 }}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleSelectPendingId(ext.targetFolderId)}
+                        style={{ marginTop: 3 }}
+                      />
+                      <div>
+                        <div>
+                          <strong>目標資料夾：{ext.targetFolderName}</strong>{' '}
+                          <span className="badge">{ext.courseBucket}</span>{' '}
+                          {refCount > 1 && <span className="badge badge-navy">{refCount} 處捷徑指向此目標</span>}{' '}
+                          {ext.targetChangedFromPrevious && (
+                            <span className="badge badge-danger">⚠ 捷徑目標已變更，請重審</span>
+                          )}{' '}
+                          {ext.membershipStatus === 'unknown' && (
+                            <span className="badge badge-warn">父層權限受限・無法自動確認歸屬</span>
+                          )}
+                        </div>
+                        <div className="muted" style={{ fontSize: 12 }}>
+                          來源路徑：{ext.folderPath}/{ext.shortcutName} ｜ 目標 ID：<code>{ext.targetFolderId}</code>
+                        </div>
+                        {ext.duplicateSourcePaths && ext.duplicateSourcePaths.length > 1 && (
+                          <div className="muted" style={{ fontSize: 11 }}>
+                            所有來源路徑：{ext.duplicateSourcePaths.join(' ； ')}
+                          </div>
+                        )}
+                      </div>
+                    </label>
+                    <div className="row" style={{ gap: 6 }}>
+                      <button
+                        className="btn btn-sm"
+                        onClick={() => handleTogglePreviewTargetFolder(ext)}
+                      >
+                        {previewState ? <ChevronDown size={13} /> : <ChevronRight size={13} />} 展開查看目標
+                      </button>
+                      <a
+                        href={ext.targetWebViewLink}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn btn-sm"
+                      >
+                        <ExternalLink size={13} /> Drive 原頁
+                      </a>
+                    </div>
+                  </div>
+
+                  {/* Expanded Preview of Target Folder Contents */}
+                  {previewState && (
+                    <div className="small" style={{ paddingLeft: 24, paddingTop: 4 }}>
+                      {previewState === 'loading' ? (
+                        <span className="muted">正在載入目標資料夾內容預覽（前 25 筆，零下載）...</span>
+                      ) : previewState.error ? (
+                        <span style={{ color: 'var(--med-danger)' }}>⚠ {previewState.error}</span>
+                      ) : previewState.items.length === 0 ? (
+                        <span className="muted">（此目標資料夾目前為空）</span>
+                      ) : (
+                        <div className="stack-xs">
+                          <div className="muted">
+                            目標資料夾即時預覽（顯示 {previewState.items.length} 筆{previewState.hasMore ? '，尚有更多項目' : ''}）：
+                          </div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                            {previewState.items.map((child) => (
+                              <span key={child.id} className="badge">
+                                {child.isFolder ? '📁' : child.isShortcut ? '🔗' : '📄'} {child.name}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Permanent Scoped Whitelist Manager & Optional appDataFolder Sync */}
+      <div className="card-subtle stack-sm">
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 6 }}>
+          <strong className="small">
+            <ShieldCheck size={14} style={{ verticalAlign: 'middle' }} /> 永久外部資料夾白名單（依目前 Google 帳號與根目錄隔離：已核准 {currentScopeWhitelistEntries.length} 個）
+          </strong>
+          <div className="row" style={{ gap: 6 }}>
+            <button
+              className="btn btn-sm"
+              onClick={() => setShowWhitelistManager((v) => !v)}
+            >
+              {showWhitelistManager ? '收合白名單管理' : '管理／撤銷白名單'}
+            </button>
+            {currentScopeWhitelistEntries.length > 0 && (
+              <button className="btn btn-sm" onClick={handleRevokeAllCurrentScopeWhitelist}>
+                <Trash2 size={13} /> 撤銷全部白名單
+              </button>
+            )}
+          </div>
+        </div>
+        <label className="small row" style={{ gap: 6, cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={syncWhitelistToAppData}
+            onChange={(e) => handleToggleWhitelistAppDataSync(e.target.checked)}
+          />
+          同意透過私人 Google Drive <code>appDataFolder</code> 跨裝置同步已核准的白名單（讓 iPad 與 Windows 免重複確認）
+        </label>
+        {showWhitelistManager && (
+          currentScopeWhitelistEntries.length === 0 ? (
+            <div className="small muted">目前帳號與根目錄尚未核准任何外部資料夾白名單。</div>
+          ) : (
+            <div className="stack-xs" style={{ maxHeight: 200, overflowY: 'auto' }}>
+              {currentScopeWhitelistEntries.map((entry) => (
+                <div key={entry.targetFolderId} className="row-between small" style={{ gap: 8 }}>
+                  <div>
+                    <strong>{entry.targetFolderName}</strong>{' '}
+                    <span className="badge">{entry.courseBucket}</span>
+                    <div className="muted" style={{ fontSize: 11 }}>
+                      來源：{entry.sourcePath} ｜ 目標 ID：<code>{entry.targetFolderId}</code>
+                    </div>
+                  </div>
+                  <div className="row" style={{ gap: 6 }}>
+                    {entry.targetWebViewLink && (
+                      <a href={entry.targetWebViewLink} target="_blank" rel="noreferrer" className="btn btn-sm">
+                        <ExternalLink size={12} /> 開啟
+                      </a>
+                    )}
+                    <button className="btn btn-sm" onClick={() => handleRevokeWhitelistEntry(entry)}>
+                      撤銷
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )
+        )}
+      </div>
 
       {/* Offline Cache Manager */}
       <div className="card-subtle stack-sm">
@@ -762,7 +1509,7 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
                       ) : (
                         <button
                           className="btn btn-sm btn-primary"
-                          disabled={Boolean(busyMsg)}
+                          disabled={Boolean(busyMsg) || isScanning}
                           onClick={() => handleOpenDriveItemInReader(it)}
                         >
                           <FileText size={13} /> 閱讀

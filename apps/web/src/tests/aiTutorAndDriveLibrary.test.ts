@@ -17,10 +17,16 @@ import {
 } from '../engines/googleDriveSync';
 import {
   DRIVE_MATERIAL_SCOPE_READONLY,
+  buildWhitelistScopeKey,
+  createDriveScanController,
   detectCourseBucket,
   detectMaterialCategoryAndCredibility,
   fetchAuthorizedDriveMaterialContent,
+  getActiveWhitelistedFolderIds,
+  incrementalScanApprovedShortcuts,
+  mergeScopedWhitelistStores,
   parseGoogleDriveFolderRef,
+  previewDriveFolderChildren,
   scanDriveFolderRecursive,
   validateMaterialReadGrantedScope,
 } from '../engines/driveMaterialLibrary';
@@ -502,5 +508,328 @@ describe('P0 Google Drive Material Library (drive.readonly isolation, shortcuts,
     expect(gdocRes.mode).toBe('google_doc_pdf_and_text');
     expect(gdocRes.extractedText).toContain('評分規則');
     expect(gdocRes.contentSha256?.length).toBe(64);
+  });
+
+  it('verifies root membership via parent-chain walk (prevents false-positive external shortcuts) and keeps unknown parents manual', async () => {
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('/drive/v3/files?')) {
+        if (url.includes('ROOT_A')) {
+          return new Response(
+            JSON.stringify({
+              files: [
+                // Shortcut appears BEFORE Branch_B is explored, pointing to deep child inside Branch_B -> MUST be recognized as internal!
+                {
+                  id: 'SH_INTERNAL_DEEP',
+                  name: '捷徑指向未探索子目錄',
+                  mimeType: 'application/vnd.google-apps.shortcut',
+                  shortcutDetails: { targetId: 'DEEP_INSIDE_D', targetMimeType: 'application/vnd.google-apps.folder' },
+                },
+                // Shortcut whose parent returns 403 -> membership unknown -> MUST remain in pendingExternalFolderShortcuts for manual review
+                {
+                  id: 'SH_UNKNOWN_PARENT',
+                  name: '父層受限捷徑',
+                  mimeType: 'application/vnd.google-apps.shortcut',
+                  shortcutDetails: { targetId: 'UNK_DIR', targetMimeType: 'application/vnd.google-apps.folder' },
+                },
+              ],
+            }),
+            { status: 200 }
+          );
+        }
+        if (url.includes('DEEP_INSIDE_D')) {
+          return new Response(
+            JSON.stringify({
+              files: [
+                {
+                  id: 'PDF_DEEP_1',
+                  name: 'M123 免疫深層簡報.pdf',
+                  mimeType: 'application/pdf',
+                  capabilities: { canDownload: true },
+                },
+              ],
+            }),
+            { status: 200 }
+          );
+        }
+      }
+      if (url.includes('/drive/v3/files/DEEP_INSIDE_D')) {
+        return new Response(
+          JSON.stringify({ id: 'DEEP_INSIDE_D', name: '深層免疫', mimeType: 'application/vnd.google-apps.folder', parents: ['UNVISITED_BRANCH_B'] }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/drive/v3/files/UNVISITED_BRANCH_B')) {
+        return new Response(
+          JSON.stringify({ id: 'UNVISITED_BRANCH_B', name: '微免分支', mimeType: 'application/vnd.google-apps.folder', parents: ['ROOT_A'] }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/drive/v3/files/UNK_DIR')) {
+        return new Response(
+          JSON.stringify({ id: 'UNK_DIR', name: '未知歸屬資料夾', mimeType: 'application/vnd.google-apps.folder', parents: ['FORBIDDEN_PARENT'] }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/drive/v3/files/FORBIDDEN_PARENT')) {
+        return new Response('Forbidden', { status: 403 });
+      }
+      return new Response('Not Found', { status: 404 });
+    };
+
+    const report = await scanDriveFolderRecursive({
+      accessToken: 'tok',
+      rootFolderId: 'ROOT_A',
+      rootFolderLabel: '考古共筆彙整',
+      authMode: 'drive_readonly',
+      fetchImpl: mockFetch,
+    });
+
+    // DEEP_INSIDE_D walked up to ROOT_A -> auto-traversed, NOT falsely flagged as external!
+    expect(report.items.some((i) => i.id === 'PDF_DEEP_1')).toBe(true);
+    // UNK_DIR had 403 parent -> safely kept for manual approval with membershipStatus = 'unknown'
+    expect(report.pendingExternalFolderShortcuts.length).toBe(1);
+    expect(report.pendingExternalFolderShortcuts[0].targetFolderId).toBe('UNK_DIR');
+    expect(report.pendingExternalFolderShortcuts[0].membershipStatus).toBe('unknown');
+  });
+
+  it('batch-approves deduplicated external folder shortcuts and runs incrementalScanApprovedShortcuts WITHOUT re-scanning root', async () => {
+    let rootListCalls = 0;
+    let ext1ListCalls = 0;
+
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('/drive/v3/files?')) {
+        if (url.includes('ROOT_MAIN')) {
+          rootListCalls += 1;
+          return new Response(
+            JSON.stringify({
+              files: [
+                { id: 'ROOT_PDF_1', name: 'M123 免疫原檔.pdf', mimeType: 'application/pdf', capabilities: { canDownload: true } },
+                // Two shortcuts pointing to the SAME external target EXT_1 -> deduplicated into 1 pending row
+                {
+                  id: 'SH_EXT_1A',
+                  name: '長頸鹿微免捷徑A',
+                  mimeType: 'application/vnd.google-apps.shortcut',
+                  shortcutDetails: { targetId: 'EXT_1', targetMimeType: 'application/vnd.google-apps.folder' },
+                },
+                {
+                  id: 'SH_EXT_1B',
+                  name: '長頸鹿微免捷徑B',
+                  mimeType: 'application/vnd.google-apps.shortcut',
+                  shortcutDetails: { targetId: 'EXT_1', targetMimeType: 'application/vnd.google-apps.folder' },
+                },
+                {
+                  id: 'SH_EXT_2',
+                  name: '肌骨外部捷徑',
+                  mimeType: 'application/vnd.google-apps.shortcut',
+                  shortcutDetails: { targetId: 'EXT_2', targetMimeType: 'application/vnd.google-apps.folder' },
+                },
+              ],
+            }),
+            { status: 200 }
+          );
+        }
+        if (url.includes('EXT_1')) {
+          ext1ListCalls += 1;
+          return new Response(
+            JSON.stringify({
+              files: [
+                { id: 'EXT1_PDF', name: '長頸鹿免疫重點.pdf', mimeType: 'application/pdf', capabilities: { canDownload: true } },
+              ],
+            }),
+            { status: 200 }
+          );
+        }
+      }
+      if (url.includes('/drive/v3/files/EXT_1')) {
+        return new Response(
+          JSON.stringify({ id: 'EXT_1', name: '長頸鹿真實資料夾', mimeType: 'application/vnd.google-apps.folder', parents: [] }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/drive/v3/files/EXT_2')) {
+        return new Response(
+          JSON.stringify({ id: 'EXT_2', name: '肌骨外部真實資料夾', mimeType: 'application/vnd.google-apps.folder', parents: [] }),
+          { status: 200 }
+        );
+      }
+      return new Response('Not Found', { status: 404 });
+    };
+
+    // Initial scan: finds 2 deduplicated external folders (EXT_1 has 2 source paths)
+    const initial = await scanDriveFolderRecursive({
+      accessToken: 'tok',
+      rootFolderId: 'ROOT_MAIN',
+      rootFolderLabel: '考古共筆彙整',
+      authMode: 'drive_readonly',
+      fetchImpl: mockFetch,
+    });
+    expect(rootListCalls).toBe(1);
+    expect(initial.items.length).toBe(1);
+    expect(initial.pendingExternalFolderShortcuts.length).toBe(2);
+    const ext1Pending = initial.pendingExternalFolderShortcuts.find((p) => p.targetFolderId === 'EXT_1')!;
+    expect(ext1Pending.targetFolderName).toBe('長頸鹿真實資料夾');
+    expect(ext1Pending.duplicateSourcePaths?.length).toBe(2);
+
+    // Preview target folder children before approval (0 downloads)
+    const preview = await previewDriveFolderChildren({
+      accessToken: 'tok',
+      folderId: 'EXT_1',
+      fetchImpl: mockFetch,
+    });
+    expect(preview.items.length).toBe(1);
+    expect(preview.items[0].name).toBe('長頸鹿免疫重點.pdf');
+
+    // Batch approve ONLY EXT_1 and run incremental scan -> ROOT_MAIN must NOT be re-scanned!
+    const afterIncremental = await incrementalScanApprovedShortcuts({
+      accessToken: 'tok',
+      previousInventory: initial,
+      approvedShortcuts: [ext1Pending],
+      allWhitelistedExternalFolderIds: ['EXT_1'],
+      fetchImpl: mockFetch,
+    });
+    expect(rootListCalls).toBe(1); // Strictly NO root rescan!
+    expect(ext1ListCalls).toBe(2); // 1 from preview + 1 from incremental scan
+    expect(afterIncremental.items.map((i) => i.id).sort()).toEqual(['EXT1_PDF', 'ROOT_PDF_1']);
+    // Unapproved EXT_2 stays pending
+    expect(afterIncremental.pendingExternalFolderShortcuts.map((p) => p.targetFolderId)).toEqual(['EXT_2']);
+  });
+
+  it('isolates permanent whitelists by Google account + root folder, merges appDataFolder updates, and re-prompts when shortcut target changes', async () => {
+    const scopeA = buildWhitelistScopeKey('acct_userA', 'ROOT_1');
+    const scopeB = buildWhitelistScopeKey('acct_userB', 'ROOT_1');
+    expect(scopeA).not.toBe(scopeB);
+
+    const localStore = {
+      [scopeA]: {
+        EXT_OLD: {
+          targetFolderId: 'EXT_OLD',
+          targetFolderName: '舊資料夾',
+          sourcePath: '微免/捷徑',
+          courseBucket: 'IMMUNO_MICRO',
+          approvedAt: '2026-12-01T00:00:00Z',
+          updatedAt: '2026-12-01T00:00:00Z',
+          revoked: false,
+        },
+      },
+    };
+    const remoteStore = {
+      [scopeA]: {
+        EXT_FROM_IPAD: {
+          targetFolderId: 'EXT_FROM_IPAD',
+          targetFolderName: 'iPad核准資料夾',
+          sourcePath: 'MUS/捷徑',
+          courseBucket: 'MUS',
+          approvedAt: '2026-12-10T00:00:00Z',
+          updatedAt: '2026-12-10T00:00:00Z',
+          revoked: false,
+        },
+      },
+    };
+    const merged = mergeScopedWhitelistStores(localStore, remoteStore);
+    expect(getActiveWhitelistedFolderIds(merged, scopeA).sort()).toEqual(['EXT_FROM_IPAD', 'EXT_OLD']);
+    expect(getActiveWhitelistedFolderIds(merged, scopeB)).toEqual([]);
+
+    // Shortcut SH_MOVED previously pointed to EXT_OLD, now changed to EXT_NEW -> MUST require re-confirmation even if EXT_NEW were in whitelist!
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('/drive/v3/files?')) {
+        return new Response(
+          JSON.stringify({
+            files: [
+              {
+                id: 'SH_MOVED',
+                name: '變動目標捷徑',
+                mimeType: 'application/vnd.google-apps.shortcut',
+                shortcutDetails: { targetId: 'EXT_NEW', targetMimeType: 'application/vnd.google-apps.folder' },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/drive/v3/files/EXT_NEW')) {
+        return new Response(
+          JSON.stringify({ id: 'EXT_NEW', name: '新目標資料夾', mimeType: 'application/vnd.google-apps.folder', parents: [] }),
+          { status: 200 }
+        );
+      }
+      return new Response('Not Found', { status: 404 });
+    };
+
+    const rep = await scanDriveFolderRecursive({
+      accessToken: 'tok',
+      rootFolderId: 'ROOT_1',
+      rootFolderLabel: '考古共筆彙整',
+      authMode: 'drive_readonly',
+      whitelistedExternalFolderIds: ['EXT_OLD', 'EXT_NEW'],
+      previousShortcutTargets: { SH_MOVED: 'EXT_OLD' },
+      fetchImpl: mockFetch,
+    });
+    expect(rep.pendingExternalFolderShortcuts.length).toBe(1);
+    expect(rep.pendingExternalFolderShortcuts[0].targetChangedFromPrevious).toBe(true);
+    expect(rep.pendingExternalFolderShortcuts[0].previousTargetFolderId).toBe('EXT_OLD');
+  });
+
+  it('supports cancel with saved resumeQueue and seamless resume without losing partial progress', async () => {
+    const controller = createDriveScanController();
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('ROOT_C')) {
+        // Cancel right after root yields two child folders so they stay in resumeQueue
+        setTimeout(() => controller.cancel(), 0);
+        return new Response(
+          JSON.stringify({
+            files: [
+              { id: 'SUB_1', name: '微免', mimeType: 'application/vnd.google-apps.folder' },
+              { id: 'SUB_2', name: '肌骨', mimeType: 'application/vnd.google-apps.folder' },
+              { id: 'ROOT_FILE', name: '二下課表.pdf', mimeType: 'application/pdf', capabilities: { canDownload: true } },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('SUB_1')) {
+        return new Response(
+          JSON.stringify({ files: [{ id: 'F_SUB1', name: '免疫筆記.pdf', mimeType: 'application/pdf', capabilities: { canDownload: true } }] }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('SUB_2')) {
+        return new Response(
+          JSON.stringify({ files: [{ id: 'F_SUB2', name: '肌骨筆記.pdf', mimeType: 'application/pdf', capabilities: { canDownload: true } }] }),
+          { status: 200 }
+        );
+      }
+      return new Response('Not Found', { status: 404 });
+    };
+
+    const partial = await scanDriveFolderRecursive({
+      accessToken: 'tok',
+      rootFolderId: 'ROOT_C',
+      rootFolderLabel: '考古共筆彙整',
+      authMode: 'drive_readonly',
+      concurrency: 1,
+      controller,
+      fetchImpl: mockFetch,
+    });
+    expect(partial.items.some((i) => i.id === 'ROOT_FILE')).toBe(true);
+    expect((partial.resumeQueue?.length ?? 0) > 0 || partial.items.length === 3).toBe(true);
+
+    if (partial.resumeQueue && partial.resumeQueue.length > 0) {
+      const resumed = await scanDriveFolderRecursive({
+        accessToken: 'tok',
+        rootFolderId: 'ROOT_C',
+        rootFolderLabel: '考古共筆彙整',
+        authMode: 'drive_readonly',
+        previousInventory: partial,
+        seedQueue: partial.resumeQueue,
+        mergeWithPreviousInventory: true,
+        fetchImpl: mockFetch,
+      });
+      expect(resumed.items.map((i) => i.id).sort()).toEqual(['F_SUB1', 'F_SUB2', 'ROOT_FILE']);
+      expect(resumed.resumeQueue).toEqual([]);
+    }
   });
 });

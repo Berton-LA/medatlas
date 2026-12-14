@@ -160,7 +160,98 @@ export interface PendingExternalFolderShortcut {
   shortcutName: string;
   folderPath: string;
   targetFolderId: string;
+  targetFolderName: string;
   targetResourceKey?: string;
+  targetWebViewLink: string;
+  courseBucket: DriveCourseBucket;
+  sourceFolderGroup: string;
+  membershipStatus: 'outside_root' | 'unknown';
+  /** Multiple shortcuts pointing to the same targetFolderId are deduplicated into one confirmation row */
+  duplicateShortcutIds?: string[];
+  duplicateSourcePaths?: string[];
+  /** True when the same shortcutId previously pointed to a different targetFolderId */
+  targetChangedFromPrevious?: boolean;
+  previousTargetFolderId?: string;
+}
+
+export interface DriveScanQueueEntry {
+  folderId: string;
+  pathLabel: string;
+  depth: number;
+  resourceKey?: string;
+}
+
+export interface FailedScanFolder {
+  folderId: string;
+  pathLabel: string;
+  depth: number;
+  resourceKey?: string;
+  statusCode?: number;
+  reason: string;
+}
+
+export interface DriveScanProgress {
+  currentPath: string;
+  processedFolders: number;
+  remainingFolders: number;
+  indexedItems: number;
+  failedFolderCount: number;
+  paused: boolean;
+  message: string;
+}
+
+export interface DriveScanController {
+  pause: () => void;
+  resume: () => void;
+  cancel: () => void;
+  isPaused: () => boolean;
+  isCancelled: () => boolean;
+  signal: AbortSignal;
+}
+
+export function createDriveScanController(): DriveScanController {
+  const abortController = new AbortController();
+  let paused = false;
+  let cancelled = false;
+  return {
+    pause: () => {
+      paused = true;
+    },
+    resume: () => {
+      paused = false;
+    },
+    cancel: () => {
+      cancelled = true;
+      paused = false;
+      abortController.abort();
+    },
+    isPaused: () => paused,
+    isCancelled: () => cancelled,
+    signal: abortController.signal,
+  };
+}
+
+export interface DriveFolderPreviewItem {
+  id: string;
+  name: string;
+  mimeType: string;
+  isFolder: boolean;
+  isShortcut: boolean;
+  modifiedTime?: string;
+  webViewLink?: string;
+}
+
+export interface DriveFolderPreviewResult {
+  folderId: string;
+  items: DriveFolderPreviewItem[];
+  hasMore: boolean;
+  error?: string;
+  authExpired?: boolean;
+}
+
+export interface DriveAccountIdentity {
+  accountKey: string;
+  displayName?: string;
 }
 
 export interface DriveInventoryReport {
@@ -182,6 +273,18 @@ export interface DriveInventoryReport {
   items: DriveInventoryItem[];
   pendingExternalFolderShortcuts: PendingExternalFolderShortcut[];
   gapsAndWarnings: string[];
+  /** Folder IDs already scanned in this root scope (enables incremental scan & cache reuse) */
+  scannedFolderIds?: string[];
+  /** Known folder IDs confirmed to belong inside rootFolderId */
+  knownInternalFolderIds?: string[];
+  /** Failed folders with reason so user can retry ONLY failed folders */
+  failedFolders?: FailedScanFolder[];
+  /** Non-empty when scan was paused/cancelled/interrupted, allowing seamless resume */
+  resumeQueue?: DriveScanQueueEntry[];
+  /** True if scan stopped early due to pause/cancel/error */
+  isPartial?: boolean;
+  /** Latest shortcutId -> targetFolderId mapping for change detection */
+  observedShortcutTargets?: Record<string, string>;
 }
 
 export interface DriveFolderVerifyResult {
@@ -598,6 +701,21 @@ export function extractCohortYear(folderPath: string, name: string): string | un
 // Google Drive API v3 Resilient Fetcher (401/403/404/429 + X-Goog-Drive-Resource-Keys)
 // ============================================================================
 
+async function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return;
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 async function driveApiFetchWithRetry(
   url: string,
   accessToken: string,
@@ -606,10 +724,11 @@ async function driveApiFetchWithRetry(
     fetchImpl?: typeof fetch;
     maxRetries?: number;
     baseDelayMs?: number;
+    signal?: AbortSignal;
   }
 ): Promise<Response> {
   const fetchFn = options?.fetchImpl ?? fetch;
-  const maxRetries = options?.maxRetries ?? 3;
+  const maxRetries = options?.maxRetries ?? 4;
   const baseDelayMs = options?.baseDelayMs ?? 300;
 
   const headers: Record<string, string> = {
@@ -622,16 +741,111 @@ async function driveApiFetchWithRetry(
 
   let attempt = 0;
   while (true) {
-    const res = await fetchFn(url, { method: 'GET', headers });
+    if (options?.signal?.aborted) {
+      throw new DOMException('Scan aborted', 'AbortError');
+    }
+    const res = await fetchFn(url, { method: 'GET', headers, signal: options?.signal });
     if (res.status === 429 && attempt < maxRetries) {
       const retryAfterSec = Number(res.headers.get('Retry-After') ?? '0');
-      const waitMs = retryAfterSec > 0 ? retryAfterSec * 1000 : baseDelayMs * Math.pow(2, attempt);
-      await new Promise((r) => setTimeout(r, Math.min(waitMs, 4000)));
+      const jitter = Math.floor(Math.random() * 120);
+      const waitMs =
+        retryAfterSec > 0
+          ? retryAfterSec * 1000
+          : Math.min(baseDelayMs * Math.pow(2, attempt) + jitter, 8000);
+      await sleepWithAbort(waitMs, options?.signal);
       attempt += 1;
       continue;
     }
     return res;
   }
+}
+
+export function buildWhitelistScopeKey(accountKey: string, rootFolderId: string): string {
+  const safeAcc = (accountKey || 'default_account').trim() || 'default_account';
+  const safeRoot = (rootFolderId || 'unknown_root').trim() || 'unknown_root';
+  return `${safeAcc}::${safeRoot}`;
+}
+
+/**
+ * Fetch a stable non-sensitive Google Drive account key (`user.permissionId`) using the existing
+ * `drive.readonly` token — requires ZERO extra OAuth scopes and NEVER stores raw email in Git.
+ */
+export async function fetchDriveAccountIdentity(params: {
+  accessToken: string;
+  fetchImpl?: typeof fetch;
+}): Promise<DriveAccountIdentity> {
+  try {
+    const res = await driveApiFetchWithRetry(
+      'https://www.googleapis.com/drive/v3/about?fields=user(permissionId,displayName)',
+      params.accessToken,
+      { fetchImpl: params.fetchImpl, maxRetries: 1 }
+    );
+    if (!res.ok) return { accountKey: 'default_account' };
+    const data = (await res.json()) as {
+      user?: { permissionId?: string; displayName?: string };
+    };
+    const pid = data.user?.permissionId?.trim();
+    return {
+      accountKey: pid ? `acct_${pid}` : 'default_account',
+      displayName: data.user?.displayName,
+    };
+  } catch {
+    return { accountKey: 'default_account' };
+  }
+}
+
+/**
+ * Preview immediate children (first 25 items, non-recursive, 0 downloads) of a target folder
+ * so users can inspect what an external folder shortcut actually points to BEFORE approving it.
+ */
+export async function previewDriveFolderChildren(params: {
+  accessToken: string;
+  folderId: string;
+  resourceKey?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<DriveFolderPreviewResult> {
+  const rkMap: Record<string, string> = {};
+  if (params.resourceKey) rkMap[params.folderId] = params.resourceKey;
+  const q = encodeURIComponent(`'${params.folderId}' in parents and trashed = false`);
+  const fields = encodeURIComponent(
+    'nextPageToken,files(id,name,mimeType,modifiedTime,webViewLink)'
+  );
+  const res = await driveApiFetchWithRetry(
+    `https://www.googleapis.com/drive/v3/files?q=${q}&fields=${fields}&pageSize=25&supportsAllDrives=true&includeItemsFromAllDrives=true`,
+    params.accessToken,
+    { resourceKeys: rkMap, fetchImpl: params.fetchImpl, maxRetries: 2 }
+  );
+  if (res.status === 401) {
+    return {
+      folderId: params.folderId,
+      items: [],
+      hasMore: false,
+      authExpired: true,
+      error: 'Google Drive 授權已過期（HTTP 401），請重新連線。',
+    };
+  }
+  if (!res.ok) {
+    return {
+      folderId: params.folderId,
+      items: [],
+      hasMore: false,
+      error: `無法預覽目標資料夾（HTTP ${res.status}）。`,
+    };
+  }
+  const data = (await res.json()) as { files?: RawDriveFile[]; nextPageToken?: string };
+  return {
+    folderId: params.folderId,
+    items: (data.files ?? []).map((f) => ({
+      id: f.id,
+      name: f.name,
+      mimeType: f.mimeType,
+      isFolder: f.mimeType === 'application/vnd.google-apps.folder',
+      isShortcut: f.mimeType === 'application/vnd.google-apps.shortcut',
+      modifiedTime: f.modifiedTime,
+      webViewLink: f.webViewLink,
+    })),
+    hasMore: Boolean(data.nextPageToken),
+  };
 }
 
 interface RawDriveFile {
@@ -737,11 +951,12 @@ export async function verifyDriveFolderAccess(params: {
   };
 }
 
-/**
- * Recursively inventory a user-specified Google Drive root folder (READ-ONLY metadata ONLY; 0 bulk downloads).
- * Strictly bounded to the user's root folder + explicitly whitelisted external folder shortcuts.
- */
-export async function scanDriveFolderRecursive(params: {
+function buildDriveFolderWebUrl(folderId: string, resourceKey?: string): string {
+  const base = `https://drive.google.com/drive/folders/${encodeURIComponent(folderId)}`;
+  return resourceKey ? `${base}?resourcekey=${encodeURIComponent(resourceKey)}` : base;
+}
+
+export interface ScanDriveFolderParams {
   accessToken: string;
   rootFolderId: string;
   rootResourceKey?: string;
@@ -749,31 +964,78 @@ export async function scanDriveFolderRecursive(params: {
   authMode: 'drive_readonly' | 'drive_file_picker' | 'drive_metadata_readonly';
   /** Explicitly confirmed external folder shortcut target IDs allowed to be traversed */
   whitelistedExternalFolderIds?: string[];
+  /** Previous shortcutId -> targetFolderId mapping to detect target changes and require re-confirmation */
+  previousShortcutTargets?: Record<string, string>;
   /** Optional course/grade filter: skip top-level subfolders that don't match selected buckets when specified */
   selectedCourseFilter?: DriveCourseBucket[];
-  /** Previous inventory to detect updated/missing files without losing history */
+  /** Previous inventory to detect updated/missing files or merge during incremental scans */
   previousInventory?: DriveInventoryReport | null;
+  /** When provided, scan ONLY these seed folders (used for incremental whitelist approval, resume, or failed-folder retry) */
+  seedQueue?: DriveScanQueueEntry[];
+  /** If true, preserve previousInventory items & visited folders (incremental mode — never re-scans unrelated folders) */
+  mergeWithPreviousInventory?: boolean;
+  /** Folder IDs already confirmed to belong inside rootFolderId */
+  seedInternalFolderIds?: string[];
+  /** Bounded parallel folder requests (default 3 to stay safe from 429) */
+  concurrency?: number;
   maxDepth?: number;
   maxFiles?: number;
+  controller?: DriveScanController;
   onProgress?: (msg: string) => void;
+  onProgressDetail?: (progress: DriveScanProgress) => void;
   fetchImpl?: typeof fetch;
-}): Promise<DriveInventoryReport> {
+}
+
+/**
+ * Recursively inventory a user-specified Google Drive root folder (READ-ONLY metadata ONLY; 0 bulk downloads).
+ * Supports bounded concurrency, ancestor-chain root membership verification, deduplicated external shortcuts,
+ * pause/resume/cancel checkpoints, failed-folder retry, and incremental whitelist-only scanning.
+ */
+export async function scanDriveFolderRecursive(
+  params: ScanDriveFolderParams
+): Promise<DriveInventoryReport> {
   const maxDepth = params.maxDepth ?? 8;
-  const maxFiles = params.maxFiles ?? 2000;
+  const maxFiles = params.maxFiles ?? 3000;
+  const concurrency = Math.max(1, Math.min(params.concurrency ?? 3, 5));
   const whitelistedSet = new Set(params.whitelistedExternalFolderIds ?? []);
+  const prevShortcutTargets: Record<string, string> = {
+    ...(params.previousInventory?.observedShortcutTargets ?? {}),
+    ...(params.previousShortcutTargets ?? {}),
+  };
+  const observedShortcutTargets: Record<string, string> = { ...prevShortcutTargets };
+
   const itemsByTargetId = new Map<string, DriveInventoryItem>();
-  const pendingExternalFolderShortcuts: PendingExternalFolderShortcut[] = [];
+  const pendingExtByTargetId = new Map<string, PendingExternalFolderShortcut>();
   const gapsAndWarnings: string[] = [];
+  const failedFoldersMap = new Map<string, FailedScanFolder>();
   const visitedFolderIds = new Set<string>();
-  const knownInternalFolderIds = new Set<string>([params.rootFolderId]);
+  const queuedFolderIds = new Set<string>();
+
+  // Accurate root membership cache: walks ancestor chain instead of relying solely on DFS order
+  const knownInternalFolderIds = new Set<string>([
+    params.rootFolderId,
+    ...(params.seedInternalFolderIds ?? []),
+    ...(params.previousInventory?.knownInternalFolderIds ?? []),
+  ]);
+  const ancestryCache = new Map<string, 'inside_root' | 'outside_root' | 'unknown'>();
+  for (const id of knownInternalFolderIds) {
+    ancestryCache.set(id, 'inside_root');
+  }
+
   const resourceKeyStore: Record<string, string> = {};
   if (params.rootResourceKey) resourceKeyStore[params.rootFolderId] = params.rootResourceKey;
 
-  let shortcutCount = 0;
-  let resolvedShortcutCount = 0;
-  let duplicateShortcutCount = 0;
-  let brokenShortcutCount = 0;
-  let viewOnlyCount = 0;
+  let shortcutCount = params.mergeWithPreviousInventory ? (params.previousInventory?.shortcutCount ?? 0) : 0;
+  let resolvedShortcutCount = params.mergeWithPreviousInventory
+    ? (params.previousInventory?.resolvedShortcutCount ?? 0)
+    : 0;
+  let duplicateShortcutCount = params.mergeWithPreviousInventory
+    ? (params.previousInventory?.duplicateShortcutCount ?? 0)
+    : 0;
+  let brokenShortcutCount = params.mergeWithPreviousInventory
+    ? (params.previousInventory?.brokenShortcutCount ?? 0)
+    : 0;
+  let viewOnlyCount = params.mergeWithPreviousInventory ? (params.previousInventory?.viewOnlyCount ?? 0) : 0;
 
   if (params.authMode === 'drive_file_picker') {
     gapsAndWarnings.push(
@@ -786,7 +1048,38 @@ export async function scanDriveFolderRecursive(params: {
     prevById.set(old.id, old);
   }
 
-  async function fetchTargetMetadata(targetId: string, targetRk?: string): Promise<{ file: RawDriveFile | null; status: number }> {
+  // Incremental mode: preserve all existing items, pending external shortcuts (except newly whitelisted / seeded), and scanned folders
+  const seedTargetIds = new Set((params.seedQueue ?? []).map((e) => e.folderId));
+  if (params.mergeWithPreviousInventory && params.previousInventory) {
+    for (const old of params.previousInventory.items) {
+      itemsByTargetId.set(old.id, { ...old });
+    }
+    for (const scannedId of params.previousInventory.scannedFolderIds ?? []) {
+      if (!seedTargetIds.has(scannedId)) {
+        visitedFolderIds.add(scannedId);
+      }
+    }
+    for (const oldPending of params.previousInventory.pendingExternalFolderShortcuts ?? []) {
+      if (!whitelistedSet.has(oldPending.targetFolderId) && !seedTargetIds.has(oldPending.targetFolderId)) {
+        pendingExtByTargetId.set(oldPending.targetFolderId, { ...oldPending });
+      }
+    }
+    for (const oldFail of params.previousInventory.failedFolders ?? []) {
+      if (!seedTargetIds.has(oldFail.folderId)) {
+        failedFoldersMap.set(oldFail.folderId, { ...oldFail });
+      }
+    }
+  }
+
+  const metadataCache = new Map<string, { file: RawDriveFile | null; status: number }>();
+
+  async function fetchTargetMetadata(
+    targetId: string,
+    targetRk?: string
+  ): Promise<{ file: RawDriveFile | null; status: number }> {
+    const cached = metadataCache.get(targetId);
+    if (cached) return cached;
+
     const fields = encodeURIComponent(
       'id,name,mimeType,size,modifiedTime,version,md5Checksum,resourceKey,webViewLink,parents,capabilities(canDownload),shortcutDetails(targetId,targetMimeType,targetResourceKey)'
     );
@@ -796,56 +1089,153 @@ export async function scanDriveFolderRecursive(params: {
     const res = await driveApiFetchWithRetry(
       `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(targetId)}?fields=${fields}&supportsAllDrives=true`,
       params.accessToken,
-      { resourceKeys: rkMap, fetchImpl: params.fetchImpl }
+      { resourceKeys: rkMap, fetchImpl: params.fetchImpl, signal: params.controller?.signal }
     );
     if (res.status === 401) {
       throw new Error('AUTH_EXPIRED_401: Google Drive 教材授權已過期，請點「重新授權」。');
     }
-    if (!res.ok) return { file: null, status: res.status };
+    if (!res.ok) {
+      const result = { file: null, status: res.status };
+      metadataCache.set(targetId, result);
+      return result;
+    }
     const data = (await res.json()) as RawDriveFile;
     if (data.resourceKey) resourceKeyStore[data.id] = data.resourceKey;
-    return { file: data, status: 200 };
+    const result = { file: data, status: 200 };
+    metadataCache.set(targetId, result);
+    return result;
   }
 
-  async function listFolderChildren(folderId: string): Promise<RawDriveFile[]> {
+  /**
+   * Accurate Root Membership Verification:
+   * Walks up the parent chain (up to 12 hops) with memoization so a folder inside `rootFolderId`
+   * is NEVER misclassified as an external shortcut merely because its parent branch wasn't visited yet.
+   * When membership cannot be confirmed (403/404 or depth > 12), returns `'unknown'` so manual approval is preserved.
+   */
+  async function resolveRootMembership(
+    targetFile: RawDriveFile
+  ): Promise<'inside_root' | 'outside_root' | 'unknown'> {
+    const startId = targetFile.id;
+    const cached = ancestryCache.get(startId);
+    if (cached) return cached;
+
+    const chain: string[] = [startId];
+    const seen = new Set<string>([startId]);
+    let currentParents = targetFile.parents ?? [];
+
+    for (let hop = 0; hop < 12; hop++) {
+      if (currentParents.length === 0) {
+        for (const id of chain) ancestryCache.set(id, 'outside_root');
+        return 'outside_root';
+      }
+      for (const p of currentParents) {
+        if (p === params.rootFolderId || knownInternalFolderIds.has(p) || ancestryCache.get(p) === 'inside_root') {
+          for (const id of chain) {
+            knownInternalFolderIds.add(id);
+            ancestryCache.set(id, 'inside_root');
+          }
+          return 'inside_root';
+        }
+      }
+      // If all parents are already known outside_root, short-circuit
+      if (currentParents.every((p) => ancestryCache.get(p) === 'outside_root')) {
+        for (const id of chain) ancestryCache.set(id, 'outside_root');
+        return 'outside_root';
+      }
+
+      const nextParentId = currentParents.find((p) => !seen.has(p));
+      if (!nextParentId) break;
+      seen.add(nextParentId);
+      chain.push(nextParentId);
+
+      const parentRes = await fetchTargetMetadata(nextParentId);
+      if (!parentRes.file) {
+        // 403/404 when checking parent: cannot confirm inside root -> keep manual confirmation ('unknown')
+        ancestryCache.set(startId, 'unknown');
+        return 'unknown';
+      }
+      currentParents = parentRes.file.parents ?? [];
+    }
+
+    ancestryCache.set(startId, 'unknown');
+    return 'unknown';
+  }
+
+  async function listFolderChildren(
+    entry: DriveScanQueueEntry
+  ): Promise<{ files: RawDriveFile[]; failed?: FailedScanFolder }> {
     const out: RawDriveFile[] = [];
     let pageToken: string | undefined;
-    do {
-      const q = encodeURIComponent(`'${folderId}' in parents and trashed = false`);
-      const fields = encodeURIComponent(
-        'nextPageToken,files(id,name,mimeType,size,modifiedTime,version,md5Checksum,resourceKey,webViewLink,parents,capabilities(canDownload),shortcutDetails(targetId,targetMimeType,targetResourceKey))'
-      );
-      const tokenPart = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '';
-      const res = await driveApiFetchWithRetry(
-        `https://www.googleapis.com/drive/v3/files?q=${q}&fields=${fields}&pageSize=200&supportsAllDrives=true&includeItemsFromAllDrives=true${tokenPart}`,
-        params.accessToken,
-        { resourceKeys: resourceKeyStore, fetchImpl: params.fetchImpl }
-      );
-      if (res.status === 401) {
-        throw new Error('AUTH_EXPIRED_401: Google Drive 授權已過期（HTTP 401），請點「重新授權教材讀取」。');
-      }
-      if (res.status === 403) {
-        gapsAndWarnings.push(`資料夾 ${folderId} 權限受限（HTTP 403），已跳過未授權內容。`);
-        return out;
-      }
-      if (res.status === 404) {
-        gapsAndWarnings.push(`資料夾 ${folderId} 不存在或已失效（HTTP 404）。`);
-        return out;
-      }
-      if (!res.ok) {
-        throw new Error(`Google Drive files.list 失敗 (HTTP ${res.status})`);
-      }
-      const data = (await res.json()) as { files?: RawDriveFile[]; nextPageToken?: string };
-      for (const f of data.files ?? []) {
-        if (f.resourceKey) resourceKeyStore[f.id] = f.resourceKey;
-        if (f.mimeType === 'application/vnd.google-apps.folder') {
-          knownInternalFolderIds.add(f.id);
+    if (entry.resourceKey) resourceKeyStore[entry.folderId] = entry.resourceKey;
+
+    try {
+      do {
+        if (params.controller?.isCancelled()) {
+          return { files: out };
         }
-        out.push(f);
+        const q = encodeURIComponent(`'${entry.folderId}' in parents and trashed = false`);
+        const fields = encodeURIComponent(
+          'nextPageToken,files(id,name,mimeType,size,modifiedTime,version,md5Checksum,resourceKey,webViewLink,parents,capabilities(canDownload),shortcutDetails(targetId,targetMimeType,targetResourceKey))'
+        );
+        const tokenPart = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '';
+        const res = await driveApiFetchWithRetry(
+          `https://www.googleapis.com/drive/v3/files?q=${q}&fields=${fields}&pageSize=200&supportsAllDrives=true&includeItemsFromAllDrives=true${tokenPart}`,
+          params.accessToken,
+          { resourceKeys: resourceKeyStore, fetchImpl: params.fetchImpl, signal: params.controller?.signal }
+        );
+        if (res.status === 401) {
+          throw new Error('AUTH_EXPIRED_401: Google Drive 授權已過期（HTTP 401），請點「重新授權教材讀取」。');
+        }
+        if (res.status === 403) {
+          const reason = `權限受限（HTTP 403），已跳過未授權內容。`;
+          gapsAndWarnings.push(`資料夾「${entry.pathLabel}」${reason}`);
+          return {
+            files: out,
+            failed: { ...entry, statusCode: 403, reason },
+          };
+        }
+        if (res.status === 404) {
+          const reason = `不存在或已失效（HTTP 404）。`;
+          gapsAndWarnings.push(`資料夾「${entry.pathLabel}」${reason}`);
+          return {
+            files: out,
+            failed: { ...entry, statusCode: 404, reason },
+          };
+        }
+        if (!res.ok) {
+          const reason = `Google Drive files.list 失敗（HTTP ${res.status}）`;
+          gapsAndWarnings.push(`資料夾「${entry.pathLabel}」${reason}`);
+          return {
+            files: out,
+            failed: { ...entry, statusCode: res.status, reason },
+          };
+        }
+        const data = (await res.json()) as { files?: RawDriveFile[]; nextPageToken?: string };
+        const parentIsInternal = knownInternalFolderIds.has(entry.folderId);
+        for (const f of data.files ?? []) {
+          if (f.resourceKey) resourceKeyStore[f.id] = f.resourceKey;
+          if (f.mimeType === 'application/vnd.google-apps.folder' && parentIsInternal) {
+            knownInternalFolderIds.add(f.id);
+            ancestryCache.set(f.id, 'inside_root');
+          }
+          out.push(f);
+        }
+        pageToken = data.nextPageToken;
+      } while (pageToken && itemsByTargetId.size + out.length < maxFiles);
+      return { files: out };
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return { files: out };
       }
-      pageToken = data.nextPageToken;
-    } while (pageToken && itemsByTargetId.size + out.length < maxFiles);
-    return out;
+      if (err instanceof Error && err.message.includes('AUTH_EXPIRED_401')) {
+        throw err;
+      }
+      const reason = err instanceof Error ? err.message : String(err);
+      return {
+        files: out,
+        failed: { ...entry, reason },
+      };
+    }
   }
 
   function registerFileItem(item: DriveInventoryItem): void {
@@ -858,9 +1248,6 @@ export async function scanDriveFolderRecursive(params: {
         item.folderPath,
       ]);
       existing.duplicatePaths = [...mergedPaths];
-      if (item.isShortcut && existing.shortcutResolutionStatus === 'resolved') {
-        // Keep primary resolved entry and note duplicate shortcut path
-      }
       return;
     }
 
@@ -932,21 +1319,99 @@ export async function scanDriveFolderRecursive(params: {
     };
   }
 
-  async function walk(folderId: string, pathLabel: string, depth: number): Promise<void> {
-    if (depth > maxDepth || itemsByTargetId.size >= maxFiles) return;
-    if (visitedFolderIds.has(folderId)) {
-      gapsAndWarnings.push(`偵測到循環資料夾捷徑（已安全攔截防無窮迴圈）：${pathLabel}`);
+  function registerPendingExternalShortcut(entry: PendingExternalFolderShortcut): void {
+    const existing = pendingExtByTargetId.get(entry.targetFolderId);
+    if (existing) {
+      const ids = new Set([existing.shortcutId, ...(existing.duplicateShortcutIds ?? []), entry.shortcutId]);
+      const paths = new Set([
+        `${existing.folderPath}/${existing.shortcutName}`,
+        ...(existing.duplicateSourcePaths ?? []),
+        `${entry.folderPath}/${entry.shortcutName}`,
+      ]);
+      existing.duplicateShortcutIds = [...ids];
+      existing.duplicateSourcePaths = [...paths];
+      if (entry.targetChangedFromPrevious) {
+        existing.targetChangedFromPrevious = true;
+        existing.previousTargetFolderId = entry.previousTargetFolderId;
+      }
       return;
     }
-    visitedFolderIds.add(folderId);
-    params.onProgress?.(`遞迴盤點：${pathLabel}（已索引 ${itemsByTargetId.size} 筆）`);
+    pendingExtByTargetId.set(entry.targetFolderId, entry);
+  }
 
-    const children = await listFolderChildren(folderId);
+  const queue: DriveScanQueueEntry[] = [];
+  function enqueueFolder(entry: DriveScanQueueEntry): void {
+    if (entry.depth > maxDepth) return;
+    if (visitedFolderIds.has(entry.folderId) || queuedFolderIds.has(entry.folderId)) return;
+    queuedFolderIds.add(entry.folderId);
+    queue.push(entry);
+  }
+
+  if (params.seedQueue && params.seedQueue.length > 0) {
+    for (const s of params.seedQueue) {
+      enqueueFolder(s);
+    }
+  } else {
+    enqueueFolder({
+      folderId: params.rootFolderId,
+      pathLabel: params.rootFolderLabel ?? '考古共筆彙整',
+      depth: 0,
+      resourceKey: params.rootResourceKey,
+    });
+  }
+
+  let processedFolders = 0;
+  let currentPath = queue[0]?.pathLabel ?? params.rootFolderLabel ?? '考古共筆彙整';
+  let abortedEarly = false;
+  let fatalAuthError: Error | null = null;
+
+  function emitProgress(pathLabel: string): void {
+    currentPath = pathLabel;
+    const paused = Boolean(params.controller?.isPaused());
+    const msg = paused
+      ? `掃描已暫停｜${pathLabel}（已處理 ${processedFolders} 資料夾、剩餘 ${queue.length}、已索引 ${itemsByTargetId.size} 份）`
+      : `掃描中：${pathLabel}（已處理 ${processedFolders} 資料夾、剩餘 ${queue.length}、已索引 ${itemsByTargetId.size} 份）`;
+    params.onProgress?.(msg);
+    params.onProgressDetail?.({
+      currentPath: pathLabel,
+      processedFolders,
+      remainingFolders: queue.length,
+      indexedItems: itemsByTargetId.size,
+      failedFolderCount: failedFoldersMap.size,
+      paused,
+      message: msg,
+    });
+  }
+
+  async function processSingleFolder(entry: DriveScanQueueEntry): Promise<void> {
+    if (entry.depth > maxDepth || itemsByTargetId.size >= maxFiles) return;
+    if (visitedFolderIds.has(entry.folderId)) {
+      gapsAndWarnings.push(`偵測到循環資料夾捷徑（已安全攔截防無窮迴圈）：${entry.pathLabel}`);
+      return;
+    }
+    visitedFolderIds.add(entry.folderId);
+    emitProgress(entry.pathLabel);
+
+    const { files: children, failed } = await listFolderChildren(entry);
+    processedFolders += 1;
+    if (failed) {
+      failedFoldersMap.set(entry.folderId, failed);
+      // Remove from visitedFolderIds so a future "retry failed folders" can re-scan it
+      visitedFolderIds.delete(entry.folderId);
+    } else {
+      failedFoldersMap.delete(entry.folderId);
+    }
+
     for (const child of children) {
-      if (itemsByTargetId.size >= maxFiles) break;
+      if (itemsByTargetId.size >= maxFiles || params.controller?.isCancelled()) break;
 
       if (child.mimeType === 'application/vnd.google-apps.folder') {
-        await walk(child.id, `${pathLabel}/${child.name}`, depth + 1);
+        enqueueFolder({
+          folderId: child.id,
+          pathLabel: `${entry.pathLabel}/${child.name}`,
+          depth: entry.depth + 1,
+          resourceKey: child.resourceKey,
+        });
         continue;
       }
 
@@ -959,40 +1424,67 @@ export async function scanDriveFolderRecursive(params: {
 
         if (!targetId) {
           brokenShortcutCount += 1;
-          gapsAndWarnings.push(`捷徑「${pathLabel}/${child.name}」缺少 targetId（失效捷徑）。`);
+          gapsAndWarnings.push(`捷徑「${entry.pathLabel}/${child.name}」缺少 targetId（失效捷徑）。`);
           continue;
         }
 
         if (targetMime === 'application/vnd.google-apps.folder') {
-          if (visitedFolderIds.has(targetId)) {
-            gapsAndWarnings.push(`循環資料夾捷徑已攔截：${pathLabel}/${child.name}`);
+          const prevBoundTarget = prevShortcutTargets[child.id];
+          const targetChanged = Boolean(prevBoundTarget && prevBoundTarget !== targetId);
+          observedShortcutTargets[child.id] = targetId;
+
+          if (visitedFolderIds.has(targetId) || queuedFolderIds.has(targetId)) {
+            if (visitedFolderIds.has(targetId)) {
+              gapsAndWarnings.push(`循環資料夾捷徑已攔截：${entry.pathLabel}/${child.name}`);
+            }
             continue;
           }
+
           const targetCheck = await fetchTargetMetadata(targetId, targetRk);
           if (!targetCheck.file) {
             brokenShortcutCount += 1;
             gapsAndWarnings.push(
-              `外部資料夾捷徑「${pathLabel}/${child.name}」無法讀取（HTTP ${targetCheck.status}）。`
+              `外部資料夾捷徑「${entry.pathLabel}/${child.name}」無法讀取（HTTP ${targetCheck.status}）。`
             );
             continue;
           }
-          const isInternal = (targetCheck.file.parents ?? []).some((p) => knownInternalFolderIds.has(p));
-          if (!isInternal && !whitelistedSet.has(targetId)) {
-            // External folder shortcut requires explicit user confirmation & whitelist!
-            pendingExternalFolderShortcuts.push({
+
+          const membership = await resolveRootMembership(targetCheck.file);
+          const isApprovedWhitelist = whitelistedSet.has(targetId) && !targetChanged;
+
+          if (membership !== 'inside_root' && !isApprovedWhitelist) {
+            const targetName = targetCheck.file.name || child.name;
+            const targetLink =
+              targetCheck.file.webViewLink || buildDriveFolderWebUrl(targetId, targetRk ?? targetCheck.file.resourceKey);
+            registerPendingExternalShortcut({
               shortcutId: child.id,
               shortcutName: child.name,
-              folderPath: pathLabel,
+              folderPath: entry.pathLabel,
               targetFolderId: targetId,
+              targetFolderName: targetName,
               targetResourceKey: targetRk ?? targetCheck.file.resourceKey,
+              targetWebViewLink: targetLink,
+              courseBucket: detectCourseBucket(entry.pathLabel, `${child.name} ${targetName}`),
+              sourceFolderGroup: entry.pathLabel,
+              membershipStatus: membership,
+              targetChangedFromPrevious: targetChanged || undefined,
+              previousTargetFolderId: targetChanged ? prevBoundTarget : undefined,
             });
             gapsAndWarnings.push(
-              `發現跨出教材根目錄的「資料夾型外部捷徑」：${pathLabel}/${child.name}（targetId: ${targetId.slice(0, 8)}…），需經本人確認加入白名單後才遞迴展開。`
+              targetChanged
+                ? `捷徑「${entry.pathLabel}/${child.name}」目標已變更（原 ${prevBoundTarget?.slice(0, 8)}… → 新 ${targetId.slice(0, 8)}…），已要求重新確認。`
+                : `發現外部或無法確認歸屬之資料夾捷徑：${entry.pathLabel}/${child.name} →「${targetName}」（需批次核准後增量掃描）。`
             );
             continue;
           }
+
           resolvedShortcutCount += 1;
-          await walk(targetId, `${pathLabel}/${child.name} [捷徑]`, depth + 1);
+          enqueueFolder({
+            folderId: targetId,
+            pathLabel: `${entry.pathLabel}/${child.name} [捷徑]`,
+            depth: entry.depth + 1,
+            resourceKey: targetRk ?? targetCheck.file.resourceKey,
+          });
           continue;
         }
 
@@ -1001,10 +1493,10 @@ export async function scanDriveFolderRecursive(params: {
         if (!targetRes.file) {
           brokenShortcutCount += 1;
           gapsAndWarnings.push(
-            `檔案捷徑「${pathLabel}/${child.name}」目標失效或無權限（HTTP ${targetRes.status}，未偽裝為 PDF）。`
+            `檔案捷徑「${entry.pathLabel}/${child.name}」目標失效或無權限（HTTP ${targetRes.status}，未偽裝為 PDF）。`
           );
           registerFileItem(
-            buildItem(child, pathLabel, {
+            buildItem(child, entry.pathLabel, {
               isShortcut: true,
               shortcutId: child.id,
               resolvedTargetId: targetId,
@@ -1021,7 +1513,7 @@ export async function scanDriveFolderRecursive(params: {
         const canDl = targetRes.file.capabilities?.canDownload !== false;
         if (!canDl) viewOnlyCount += 1;
         registerFileItem(
-          buildItem(targetRes.file, pathLabel, {
+          buildItem(targetRes.file, entry.pathLabel, {
             overrideName: child.name,
             isShortcut: true,
             shortcutId: child.id,
@@ -1038,29 +1530,79 @@ export async function scanDriveFolderRecursive(params: {
       const canDl = child.capabilities?.canDownload !== false;
       if (!canDl) viewOnlyCount += 1;
       registerFileItem(
-        buildItem(child, pathLabel, {
+        buildItem(child, entry.pathLabel, {
           isShortcut: false,
           shortcutResolutionStatus: 'not_shortcut',
           canDownload: canDl,
         })
       );
     }
+
+    emitProgress(entry.pathLabel);
   }
 
-  await walk(params.rootFolderId, params.rootFolderLabel ?? '考古共筆彙整', 0);
+  // Bounded-concurrency worker pool with pause/resume/cancel support
+  let activeWorkers = 0;
+  await new Promise<void>((resolve) => {
+    const pump = () => {
+      if (fatalAuthError || params.controller?.isCancelled() || itemsByTargetId.size >= maxFiles) {
+        abortedEarly = Boolean(fatalAuthError || params.controller?.isCancelled());
+        if (activeWorkers === 0) resolve();
+        return;
+      }
+      if (params.controller?.isPaused()) {
+        emitProgress(currentPath);
+        setTimeout(pump, 200);
+        return;
+      }
+      while (activeWorkers < concurrency && queue.length > 0 && itemsByTargetId.size < maxFiles) {
+        const nextEntry = queue.shift()!;
+        activeWorkers += 1;
+        processSingleFolder(nextEntry)
+          .catch((err) => {
+            if (err instanceof Error && err.message.includes('AUTH_EXPIRED_401')) {
+              fatalAuthError = err;
+              // Put folder back at front of resumeQueue so user can seamlessly continue after reauth
+              queue.unshift(nextEntry);
+              visitedFolderIds.delete(nextEntry.folderId);
+            } else {
+              failedFoldersMap.set(nextEntry.folderId, {
+                ...nextEntry,
+                reason: err instanceof Error ? err.message : String(err),
+              });
+              visitedFolderIds.delete(nextEntry.folderId);
+            }
+          })
+          .finally(() => {
+            activeWorkers -= 1;
+            pump();
+          });
+      }
+      if (activeWorkers === 0 && queue.length === 0) {
+        resolve();
+      }
+    };
+    pump();
+  });
+
+  if (fatalAuthError) {
+    throw fatalAuthError;
+  }
 
   let items = [...itemsByTargetId.values()];
-  if (params.selectedCourseFilter && params.selectedCourseFilter.length > 0) {
+  if (params.selectedCourseFilter && params.selectedCourseFilter.length > 0 && !params.mergeWithPreviousInventory) {
     const allowed = new Set(params.selectedCourseFilter);
     items = items.filter((it) => allowed.has(it.courseBucket));
   }
 
-  // Detect disappeared / revoked files compared with previous inventory
+  // Detect disappeared / revoked files ONLY on full complete scans (never falsely flag during partial or incremental scans!)
   let missingOrDeadCount = 0;
-  for (const [oldId, oldItem] of prevById.entries()) {
-    if (!itemsByTargetId.has(oldId)) {
-      missingOrDeadCount += 1;
-      gapsAndWarnings.push(`先前教材「${oldItem.name}」本次掃描已消失或權限被撤銷（保留既有筆記不刪除）。`);
+  if (!abortedEarly && !params.mergeWithPreviousInventory) {
+    for (const [oldId, oldItem] of prevById.entries()) {
+      if (!itemsByTargetId.has(oldId)) {
+        missingOrDeadCount += 1;
+        gapsAndWarnings.push(`先前教材「${oldItem.name}」本次掃描已消失或權限被撤銷（保留既有筆記不刪除）。`);
+      }
     }
   }
 
@@ -1078,8 +1620,61 @@ export async function scanDriveFolderRecursive(params: {
     viewOnlyCount,
     updatedCount,
     missingOrDeadCount,
-    pendingExternalFolderShortcuts,
+    pendingExternalFolderShortcuts: [...pendingExtByTargetId.values()],
     gapsAndWarnings,
+    scannedFolderIds: [...visitedFolderIds],
+    knownInternalFolderIds: [...knownInternalFolderIds],
+    failedFolders: [...failedFoldersMap.values()],
+    resumeQueue: queue.length > 0 ? [...queue] : [],
+    isPartial: abortedEarly || queue.length > 0,
+    observedShortcutTargets,
+  });
+}
+
+/**
+ * Incrementally scan ONLY newly approved external folder shortcuts (and their subfolders),
+ * preserving the entire existing material index without ever re-scanning unrelated root folders.
+ */
+export async function incrementalScanApprovedShortcuts(params: {
+  accessToken: string;
+  previousInventory: DriveInventoryReport;
+  approvedShortcuts: PendingExternalFolderShortcut[];
+  allWhitelistedExternalFolderIds: string[];
+  concurrency?: number;
+  controller?: DriveScanController;
+  onProgress?: (msg: string) => void;
+  onProgressDetail?: (progress: DriveScanProgress) => void;
+  fetchImpl?: typeof fetch;
+}): Promise<DriveInventoryReport> {
+  const dedupedSeeds = new Map<string, DriveScanQueueEntry>();
+  for (const sc of params.approvedShortcuts) {
+    if (!dedupedSeeds.has(sc.targetFolderId)) {
+      dedupedSeeds.set(sc.targetFolderId, {
+        folderId: sc.targetFolderId,
+        pathLabel: `${sc.folderPath}/${sc.shortcutName} [白名單]`,
+        depth: 1,
+        resourceKey: sc.targetResourceKey,
+      });
+    }
+  }
+
+  return scanDriveFolderRecursive({
+    accessToken: params.accessToken,
+    rootFolderId: params.previousInventory.rootFolderId ?? 'root',
+    rootFolderLabel: params.previousInventory.rootFolderLabel,
+    authMode:
+      params.previousInventory.authMode === 'local_folder_scan'
+        ? 'drive_readonly'
+        : params.previousInventory.authMode,
+    whitelistedExternalFolderIds: params.allWhitelistedExternalFolderIds,
+    previousInventory: params.previousInventory,
+    seedQueue: [...dedupedSeeds.values()],
+    mergeWithPreviousInventory: true,
+    concurrency: params.concurrency ?? 3,
+    controller: params.controller,
+    onProgress: params.onProgress,
+    onProgressDetail: params.onProgressDetail,
+    fetchImpl: params.fetchImpl,
   });
 }
 
@@ -1331,6 +1926,12 @@ function summarizeInventoryReport(params: {
   missingOrDeadCount?: number;
   pendingExternalFolderShortcuts: PendingExternalFolderShortcut[];
   gapsAndWarnings: string[];
+  scannedFolderIds?: string[];
+  knownInternalFolderIds?: string[];
+  failedFolders?: FailedScanFolder[];
+  resumeQueue?: DriveScanQueueEntry[];
+  isPartial?: boolean;
+  observedShortcutTargets?: Record<string, string>;
 }): DriveInventoryReport {
   const byCourse: Record<DriveCourseBucket, number> = {
     INT: 0,
@@ -1383,7 +1984,121 @@ function summarizeInventoryReport(params: {
     items: params.items,
     pendingExternalFolderShortcuts: params.pendingExternalFolderShortcuts,
     gapsAndWarnings: params.gapsAndWarnings,
+    scannedFolderIds: params.scannedFolderIds ?? [],
+    knownInternalFolderIds: params.knownInternalFolderIds ?? [],
+    failedFolders: params.failedFolders ?? [],
+    resumeQueue: params.resumeQueue ?? [],
+    isPartial: params.isPartial ?? false,
+    observedShortcutTargets: params.observedShortcutTargets ?? {},
   };
+}
+
+// ============================================================================
+// Scoped Persistent External Folder Whitelist (Account + Root Folder Isolation)
+// ============================================================================
+
+export type ScopedWhitelistStore = Record<string, Record<string, import('../types/models').DriveExternalWhitelistEntry>>;
+
+const WHITELIST_STORE_V2_KEY = 'medatlas_drive_ext_folder_whitelist_v2';
+const LEGACY_WHITELIST_V1_KEY = 'medatlas_drive_ext_folder_whitelist_v1';
+
+export function loadScopedWhitelistStore(storage?: Pick<Storage, 'getItem'>): ScopedWhitelistStore {
+  const s = storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined);
+  if (!s) return {};
+  try {
+    const raw = s.getItem(WHITELIST_STORE_V2_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as ScopedWhitelistStore;
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch {
+    // ignore corrupt JSON
+  }
+  return {};
+}
+
+export function saveScopedWhitelistStore(
+  store: ScopedWhitelistStore,
+  storage?: Pick<Storage, 'setItem'>
+): void {
+  const s = storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined);
+  if (!s) return;
+  try {
+    s.setItem(WHITELIST_STORE_V2_KEY, JSON.stringify(store));
+  } catch {
+    // ignore quota
+  }
+}
+
+/**
+ * Migrate legacy v1 string[] whitelist into the scoped v2 store without losing previously approved IDs.
+ */
+export function migrateLegacyWhitelistIfNeeded(
+  scopeKey: string,
+  store: ScopedWhitelistStore,
+  storage?: Pick<Storage, 'getItem' | 'setItem'>
+): ScopedWhitelistStore {
+  const s = storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined);
+  if (!s || !scopeKey) return store;
+  try {
+    const legacyRaw = s.getItem(LEGACY_WHITELIST_V1_KEY);
+    if (!legacyRaw) return store;
+    const legacyIds = JSON.parse(legacyRaw) as unknown;
+    if (!Array.isArray(legacyIds) || legacyIds.length === 0) return store;
+
+    const now = new Date().toISOString();
+    const bucket = { ...(store[scopeKey] ?? {}) };
+    let changed = false;
+    for (const id of legacyIds) {
+      if (typeof id === 'string' && id.trim() && !bucket[id]) {
+        bucket[id] = {
+          targetFolderId: id,
+          targetFolderName: `已核准資料夾 (${id.slice(0, 8)}…)`,
+          sourcePath: '既有白名單（自動遷移保留）',
+          courseBucket: 'UNCLASSIFIED',
+          approvedAt: now,
+          updatedAt: now,
+          revoked: false,
+        };
+        changed = true;
+      }
+    }
+    if (!changed) return store;
+    const nextStore: ScopedWhitelistStore = { ...store, [scopeKey]: bucket };
+    saveScopedWhitelistStore(nextStore, s);
+    return nextStore;
+  } catch {
+    return store;
+  }
+}
+
+/**
+ * Merge two scoped whitelist maps (e.g., local + appDataFolder cloud sync) using latest `updatedAt` wins.
+ */
+export function mergeScopedWhitelistStores(
+  localStore: ScopedWhitelistStore,
+  remoteStore?: ScopedWhitelistStore
+): ScopedWhitelistStore {
+  if (!remoteStore) return localStore;
+  const merged: ScopedWhitelistStore = { ...localStore };
+  for (const [scopeKey, remoteBucket] of Object.entries(remoteStore)) {
+    const localBucket = { ...(merged[scopeKey] ?? {}) };
+    for (const [targetId, remoteEntry] of Object.entries(remoteBucket ?? {})) {
+      const existing = localBucket[targetId];
+      if (!existing || (remoteEntry.updatedAt && remoteEntry.updatedAt > existing.updatedAt)) {
+        localBucket[targetId] = remoteEntry;
+      }
+    }
+    merged[scopeKey] = localBucket;
+  }
+  return merged;
+}
+
+export function getActiveWhitelistedFolderIds(store: ScopedWhitelistStore, scopeKey: string): string[] {
+  const bucket = store[scopeKey] ?? {};
+  return Object.values(bucket)
+    .filter((entry) => !entry.revoked)
+    .map((entry) => entry.targetFolderId);
 }
 
 // ============================================================================

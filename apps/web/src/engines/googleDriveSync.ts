@@ -609,6 +609,27 @@ async function applyRemoteEventToDatabase(
     case 'anki_card':
       await database.ankiCards.put(ev.payload as never);
       break;
+    case 'drive_whitelist': {
+      const incoming = ev.payload as {
+        scopeKey?: string;
+        entry?: import('../types/models').DriveExternalWhitelistEntry;
+      };
+      if (!incoming?.scopeKey || !incoming?.entry?.targetFolderId) break;
+      const curSettings = await database.settings.get('singleton');
+      if (!curSettings) break;
+      const existingMap = { ...(curSettings.driveExternalFolderWhitelists ?? {}) };
+      const bucket = { ...(existingMap[incoming.scopeKey] ?? {}) };
+      const prevEntry = bucket[incoming.entry.targetFolderId];
+      if (!prevEntry || incoming.entry.updatedAt >= prevEntry.updatedAt) {
+        bucket[incoming.entry.targetFolderId] = incoming.entry;
+      }
+      existingMap[incoming.scopeKey] = bucket;
+      await database.settings.put({
+        ...curSettings,
+        driveExternalFolderWhitelists: existingMap,
+      });
+      break;
+    }
   }
 }
 
