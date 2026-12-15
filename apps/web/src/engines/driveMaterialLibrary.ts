@@ -302,7 +302,7 @@ export interface DriveFolderVerifyResult {
 }
 
 export interface FetchedDriveMaterialResult {
-  mode: 'pdf_bytes' | 'google_doc_pdf_and_text' | 'image_bytes' | 'view_only_external_link' | 'external_link';
+  mode: 'docx_bytes' | 'pdf_bytes' | 'google_doc_pdf_and_text' | 'image_bytes' | 'view_only_external_link' | 'external_link';
   fileId: string;
   fileName: string;
   mimeType: string;
@@ -1704,6 +1704,8 @@ export async function incrementalScanApprovedShortcuts(params: {
 export async function fetchAuthorizedDriveMaterialContent(params: {
   accessToken: string;
   item: DriveInventoryItem;
+  /** Opt in only from the answer sheet reader, never the PDF viewer. */
+  answerDocxOnly?: boolean;
   fetchImpl?: typeof fetch;
 }): Promise<FetchedDriveMaterialResult> {
   const targetId = params.item.resolvedTargetId ?? params.item.id;
@@ -1740,6 +1742,15 @@ export async function fetchAuthorizedDriveMaterialContent(params: {
       modifiedTime: liveMeta.modifiedTime,
       notice: '此檔案於 Google Drive 設為「禁止下載（canDownload=false）」，依合規規則未下載原檔，僅提供官方原頁連結開啟。',
     };
+  }
+
+  if (params.answerDocxOnly) {
+    if (liveMeta.capabilities?.canDownload !== true) {
+      throw new Error('無法確認答案檔下載權限，請到 Drive 核對原檔。');
+    }
+    if (liveMeta.mimeType !== 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+      throw new Error('此功能只支援 Word DOCX 答案檔，請勿選擇 PDF 或舊版 DOC。');
+    }
   }
 
   // Step 2: Official Export API for Google Docs & Google Slides
@@ -1821,19 +1832,20 @@ export async function fetchAuthorizedDriveMaterialContent(params: {
   }
 
   // Step 3: Binary PDF / Image fetch via `alt=media`
-  if (liveMeta.mimeType === 'application/pdf' || liveMeta.mimeType.startsWith('image/')) {
+  if (params.answerDocxOnly || liveMeta.mimeType === 'application/pdf' || liveMeta.mimeType.startsWith('image/')) {
     const mediaRes = await driveApiFetchWithRetry(
       `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(liveMeta.id)}?alt=media&supportsAllDrives=true`,
       params.accessToken,
       { resourceKeys: rkMap, fetchImpl: params.fetchImpl }
     );
     if (!mediaRes.ok) {
+      if (mediaRes.status === 401) throw new Error('AUTH_EXPIRED_401: 教材授權已過期，請恢復連線。');
       throw new Error(`讀取檔案內容失敗 (HTTP ${mediaRes.status})。`);
     }
     const bytes = new Uint8Array(await mediaRes.arrayBuffer());
     const sha256 = await computeBytesSha256(bytes);
     return {
-      mode: liveMeta.mimeType === 'application/pdf' ? 'pdf_bytes' : 'image_bytes',
+      mode: params.answerDocxOnly ? 'docx_bytes' : liveMeta.mimeType === 'application/pdf' ? 'pdf_bytes' : 'image_bytes',
       fileId: liveMeta.id,
       fileName: params.item.name,
       mimeType: liveMeta.mimeType,

@@ -1220,6 +1220,34 @@ export interface ParsedDocxAnswerCandidate {
   suggestedStructures: string[];
 }
 
+// Only restore an unambiguous, single top-level decimal Word list.
+// Never derive question numbers from slide references, filenames or image order.
+function restoreLabList(xml: string, numbering: string): string {
+  const paras = xml.match(/<w:p(?=[\s>])[^>]*>[\s\S]*?<\/w:p>/g) ?? [];
+  const attr = (s: string, tag: string) =>
+    s.match(new RegExp('<w:' + tag + '\\b[^>]*\\bw:val="([^"]+)"'))?.[1];
+  const rows = paras.map(p => ({
+    text: Array.from(p.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g), t => t[1]).join('').trim(),
+    num: p.match(/<w:numPr\b[^>]*>([\s\S]*?)<\/w:numPr>/)?.[1] ?? '',
+  })).filter(row => row.text && row.num);
+  if (!rows.length) return xml;
+  const bad = () => new Error('這份 Word 清單含未支援的編號格式，請開啟原檔核對。');
+  const id = attr(rows[0].num, 'numId');
+  if (!id || id === '0' || rows.some(r => attr(r.num, 'numId') !== id ||
+      (attr(r.num, 'ilvl') ?? '0') !== '0')) throw bad();
+  const num = Array.from(numbering.matchAll(/<w:num\b[^>]*w:numId="(\d+)"[^>]*>([\s\S]*?)<\/w:num>/g))
+    .find(m => m[1] === id)?.[2];
+  if (!num || /<w:lvlOverride\b/.test(num)) throw bad();
+  const absId = attr(num, 'abstractNumId');
+  const def = Array.from(numbering.matchAll(/<w:abstractNum\b[^>]*w:abstractNumId="(\d+)"[^>]*>([\s\S]*?)<\/w:abstractNum>/g))
+    .find(m => m[1] === absId)?.[2];
+  const level = def?.match(/<w:lvl\b[^>]*w:ilvl="0"[^>]*>([\s\S]*?)<\/w:lvl>/)?.[1];
+  if (!level || attr(level, 'numFmt') !== 'decimal' || !/^%1[.)、：:]?$/.test(attr(level, 'lvlText') ?? '')) throw bad();
+  const start = Number(attr(level, 'start'));
+  if (!Number.isSafeInteger(start) || start < 1 || start + rows.length > 1000) throw bad();
+  return rows.map((r, i) => String(start + i) + '. ' + r.text).join('\n');
+}
+
 /**
  * Parses a real `.docx` answer sheet (e.g. `品寬_組織實_第一次考試_練習_答案.docx`)
  * extracting numbered lines/table rows as UNVERIFIED candidate answers.
@@ -1232,10 +1260,11 @@ export async function parseAnswerDocxCandidates(docxBytes: Uint8Array): Promise<
   const xml = zip.files['word/document.xml']
     ? await zip.files['word/document.xml'].async('string')
     : '';
-  if (!xml) return { rawLines: [], candidates: [] };
+  if (!xml) throw new Error('缺少 word/document.xml，請確認檔案為有效的 DOCX。');
+  const numbering = await zip.files['word/numbering.xml']?.async('string') ?? '';
 
   // Split by paragraph </w:p> or table row </w:tr> so numbered items stay cleanly separated
-  const rawLines = xml
+  const rawLines = restoreLabList(xml, numbering)
     .replace(/<\/w:tc>/gi, ' | ')
     .replace(/<\/w:p>/gi, '\n')
     .replace(/<\/w:tr>/gi, '\n')
@@ -1247,7 +1276,8 @@ export async function parseAnswerDocxCandidates(docxBytes: Uint8Array): Promise<
   const candidates: ParsedDocxAnswerCandidate[] = [];
   const seenNums = new Set<number>();
 
-  for (const line of rawLines) {
+  for (const raw of rawLines) {
+    const line = raw.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
     // Match "1. Simple squamous epithelium", "01) 單層扁平上皮", "第1題：...", "1 | 單層扁平上皮"
     const m = line.match(/^(?:第\s*)?(\d{1,3})\s*(?:題)?\s*[.、:：)\]\|]\s*(.+)$/);
     if (!m) continue;

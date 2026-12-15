@@ -107,9 +107,19 @@ export const LabDriveFolderImporter: React.FC<Props> = ({
 
   // Sibling Answer DOCX parsing & UNVERIFIED candidate pairing state
   const [docxBusy, setDocxBusy] = useState(false);
+  const [docxNote, setDocxNote] = useState('');
+  const docxRequest = useRef(0);
   const [parsedDocxName, setParsedDocxName] = useState<string>('');
   const [parsedAnswers, setParsedAnswers] = useState<ParsedDocxAnswerCandidate[]>([]);
   const [pairings, setPairings] = useState<ImageAnswerPairingCandidate[]>([]);
+  useEffect(() => {
+    docxRequest.current++;
+    setDocxBusy(false);
+    setDocxNote('');
+    setParsedDocxName('');
+    setParsedAnswers([]);
+    setPairings([]);
+  }, [selectedFolderPath]);
 
   useEffect(() => {
     return () => {
@@ -375,39 +385,51 @@ export const LabDriveFolderImporter: React.FC<Props> = ({
 
   const handleParseSiblingAnswerDocx = async (docItem: DriveInventoryItem) => {
     const token = googleAuthManager.getValidToken('materials_readonly');
+    const request = ++docxRequest.current;
+    const alertHere = (msg: string) => { setDocxNote(msg); onErrorMessage(msg); };
+    setPairings([]);
+    setParsedAnswers([]);
+    setParsedDocxName('');
     if (!token) {
       onRequireReconnect();
-      onErrorMessage('請先恢復 Google Drive 連線以讀取答案文件。');
+      alertHere('請先恢復 Google Drive 連線以讀取答案文件。');
       return;
     }
     setDocxBusy(true);
+    onErrorMessage('');
+    setDocxNote('讀取中…');
     try {
       const fetched = await fetchAuthorizedDriveMaterialContent({
         accessToken: token,
         item: docItem,
+        answerDocxOnly: true,
       });
-      if (!fetched.bytes) {
-        onErrorMessage(`無法讀取答案文件「${docItem.name}」：檔案內容為空或僅供檢視。`);
-        return;
-      }
+      if (request !== docxRequest.current) return;
+      if (!fetched.canDownload) return alertHere(fetched.notice);
+      if (fetched.mode !== 'docx_bytes' || !fetched.bytes) return alertHere('未取得 DOCX 原檔。');
+      if (!fetched.bytes.byteLength) return alertHere('Drive 回傳的檔案大小為 0。');
       const parsed = await parseAnswerDocxCandidates(fetched.bytes);
+      if (request !== docxRequest.current) return;
+      const n = parsed.candidates.length;
+      if (!n) return alertHere('已讀取原檔，但未辨識到題號，請核對編號格式。');
       setParsedDocxName(docItem.name);
       setParsedAnswers(parsed.candidates);
-      // Generate UNVERIFIED candidate pairings for currently filtered folder images
-      const eligibleFolderImgs = filteredCandidates.filter((c) => c.defaultEligibleForSlideBank);
-      setPairings(proposeImageAnswerPairings(eligibleFolderImgs, parsed.candidates));
-      onStatusMessage(
-        `已解析「${docItem.name}」共 ${parsed.candidates.length} 筆編號答案候選！請逐張目視核對圖片與題號後再點擊確認（系統絕不假設檔名順序即為正確題號）。`
-      );
+      const imgs = filteredCandidates.filter(c => c.defaultEligibleForSlideBank && !c.likelyContainsAnswer);
+      const note = `已讀取 ${n} 筆答案、${imgs.length} 張候選圖。` +
+        (n === imgs.length ? '請逐張核對。' : '數量不符，已暫停配對。請先核對圖上題號，勿依順序推定。');
+      if (n === imgs.length) setPairings(proposeImageAnswerPairings(imgs, parsed.candidates));
+      setDocxNote(note);
+      onStatusMessage(note);
     } catch (err) {
+      if (request !== docxRequest.current) return;
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.includes('AUTH_EXPIRED_401')) {
         googleAuthManager.markTokenExpired('materials_readonly', msg);
         onRequireReconnect();
       }
-      onErrorMessage(msg);
+      alertHere(msg);
     } finally {
-      setDocxBusy(false);
+      if (request === docxRequest.current) setDocxBusy(false);
     }
   };
 
@@ -899,10 +921,10 @@ export const LabDriveFolderImporter: React.FC<Props> = ({
               <button
                 key={doc.id}
                 className="btn btn-sm btn-primary"
-                disabled={docxBusy}
+                disabled={docxBusy || !/\.docx$/i.test(doc.name)}
                 onClick={() => void handleParseSiblingAnswerDocx(doc)}
               >
-                {docxBusy ? '解析中...' : `解析「${doc.name}」並產生候選配對`}
+                {!/\.docx$/i.test(doc.name) ? `${doc.name}（僅支援 DOCX）` : docxBusy ? '解析中...' : `解析「${doc.name}」並產生候選配對`}
               </button>
             ))}
           </div>
@@ -910,6 +932,13 @@ export const LabDriveFolderImporter: React.FC<Props> = ({
             ⚠ 誠實原則：系統絕不假設圖片檔名或排序即為正式題號；所有配對皆為候選，必須由您逐張目視確認後才成為正式答案。
           </div>
 
+          <div role="status" aria-live="polite">{docxNote}</div>
+          {parsedAnswers.length > 0 && (
+            <details>
+              <summary>查看原檔題號與答案（待核對）</summary>
+              {parsedAnswers.map(a => <p key={a.questionNumber}>{a.questionNumber}. {a.rawAnswerText}</p>)}
+            </details>
+          )}
           {pairings.length > 0 && (
             <div className="stack-xs" style={{ maxHeight: 320, overflowY: 'auto' }}>
               {pairings.map((pair) => (
