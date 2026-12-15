@@ -8,6 +8,7 @@ import type {LabSlideSpecimen as Spec} from '../types/labModels'
 import {eligible,analyzeSlide,pairRound,slidePayload} from '../components/geminiRound'
 import {model} from '../components/slideGemini'
 import {SlidePractice} from '../components/SlidePractice'
+import {WINDOWS_SYNC_BASE_URL} from '../engines/windowsSyncClient'
 import * as vision from '../engines/slideMarks'
 
 const s={courseId:'histology',id:'one',unitName:'unit',imageBlob:new Blob(['a']),sha256:'hash',
@@ -22,10 +23,13 @@ function mockService(){
  const get=vi.spyOn(db.settings,'get').mockResolvedValue({cloudAiEnabled:true} as never)
  const requests:string[]=[]
  const network=vi.fn(async(url:string,opts:RequestInit)=>{
-  expect(url.startsWith('http://127.0.0.1:11436/')).toBe(true)
+  expect(new URL(url).origin).not.toBe(WINDOWS_SYNC_BASE_URL)
+  expect(url.startsWith('http://127.0.0.1:11437/')).toBe(true)
   if(url.endsWith('/session'))return Response.json({version:2,model,limit:528})
   requests.push(opts.body as string)
-  return Response.json({model,answers:[{...result,label:'B',name:'Second sample'},result]})
+  const answers=[{...result,label:'B',name:'Second sample'},result]
+  if(JSON.parse(requests[requests.length-1]).points.length===3)answers.unshift({...result,label:'C',name:'Third sample'})
+  return Response.json({model,answers})
  })
  vi.stubGlobal('fetch',network)
  return {get,network,requests,fillRect}
@@ -69,7 +73,8 @@ it('pairs once, skips without sending, and reveals all answers on one click unde
  const data=new Uint8ClampedArray(100*60*4)
  for(let i=0;i<data.length;i+=4)data.set([198,115,153,255],i)
  vi.spyOn(vision,'slideFrame').mockReturnValue({data,width:100,height:60} as ImageData)
- vi.spyOn(vision,'findArrows').mockReturnValue(points.map(p=>({...p,x:p.u,y:p.v-.1,w:.03,h:.1})))
+ const three=[...points,{u:.8,v:.75,kind:'original' as const}]
+ vi.spyOn(vision,'findArrows').mockReturnValue(three.map(p=>({...p,x:p.u,y:p.v-.1,w:.03,h:.1})))
  const host=document.createElement('div'),root=createRoot(host)
  const button=(txt:string)=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent?.startsWith(txt))!
  const click=(txt:string)=>act(async()=>button(txt).click())
@@ -101,7 +106,9 @@ it('pairs once, skips without sending, and reveals all answers on one click unde
   expect(requests).toHaveLength(1)
   expect(host.textContent).toContain('A · 示範 / Sample structure')
   expect(host.textContent).toContain('B · 示範 / Second sample')
-  await click('B')
+  expect(host.textContent).toContain('C · 示範 / Third sample')
+  expect(JSON.parse(requests[0]).points).toHaveLength(3)
+  await click('C')
   expect(network).toHaveBeenCalledTimes(2)
  }finally{await act(async()=>root.unmount())}
 })

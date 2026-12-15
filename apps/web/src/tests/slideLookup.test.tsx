@@ -94,7 +94,7 @@ it('sends only the crop and location to loopback and rejects placeholders',async
  await expect(requestGemini(crop,'',signal)).rejects.toThrow(/配對碼/)
  expect(call).not.toHaveBeenCalled()
  await expect(requestGemini(crop,'12345678',signal)).rejects.toThrow(/形態/)
- expect(call).toHaveBeenCalledWith('http://127.0.0.1:11436/histology',expect.objectContaining({body:JSON.stringify(crop),credentials:'omit',redirect:'error'}))
+ expect(call).toHaveBeenCalledWith('http://127.0.0.1:11437/histology',expect.objectContaining({body:JSON.stringify(crop),credentials:'omit',redirect:'error'}))
  sample.name='Test structure with evidence'
  expect((await requestGemini(crop,'12345678',signal)).name).toBe(sample.name)
 })

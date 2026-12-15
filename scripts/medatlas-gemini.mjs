@@ -46,7 +46,7 @@ export function reserve(dir,day=new Date().toLocaleDateString('sv-SE',{timeZone:
   renameSync(path+'.tmp',path)
   return true
 }
-export function bridge({key,pin,send=fetch,take,port=11436,limit=10}){
+export function bridge({key,pin,send=fetch,take,port=11437,limit=10}){
   let busy=false
   if(!key||!pin)throw Error('Missing local configuration')
   return createServer(async(req,res)=>{
@@ -123,6 +123,6 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const limit=dailyLimit(process.env.MEDATLAS_GEMINI_LIMIT)
   const pin=randomInt(10000000,100000000).toString()
   const dir=join(process.env.LOCALAPPDATA||homedir(),'MedAtlasGemini')
-  bridge({key,pin,limit,take:()=>reserve(dir,undefined,limit)}).on('error',()=>{console.error('無法啟動，請確認 11436 連接埠是否已使用。');process.exitCode=1})
-    .listen(11436,'127.0.0.1',()=>console.log('MedAtlas Gemini · '+model+' · 每日最多 '+limit+' 次（可能計費）\n本次配對碼 '+pin+' · 僅輸入 MedAtlas 網站。關閉視窗即可停止。'))
+  bridge({key,pin,limit,take:()=>reserve(dir,undefined,limit)}).on('error',()=>{console.error('無法啟動，請確認 11437 連接埠是否已使用。');process.exitCode=1})
+    .listen(11437,'127.0.0.1',()=>console.log('MedAtlas Gemini · '+model+' · 每日最多 '+limit+' 次（可能計費）\n本次配對碼 '+pin+' · 僅輸入 MedAtlas 網站。關閉視窗即可停止。'))
 }

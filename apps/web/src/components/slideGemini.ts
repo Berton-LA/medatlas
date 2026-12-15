@@ -43,7 +43,7 @@ export async function bridgeCall(path:''|'/session'|'/slide',payload:unknown,cod
  if(!/^\d{8}$/.test(code))throw Error('請輸入啟動視窗顯示的 8 位配對碼')
  let response:Response
  try{
-  response=await fetch('http://127.0.0.1:11436/histology'+path,{method:'POST',credentials:'omit',redirect:'error',
+  response=await fetch('http://127.0.0.1:11437/histology'+path,{method:'POST',credentials:'omit',redirect:'error',
    referrerPolicy:'no-referrer',signal,headers:{'Content-Type':'application/json','X-MedAtlas-Pin':code},
    body:JSON.stringify(payload)})
  }catch{throw Error('無法連線，請在同一台 Windows 開啟 Gemini 服務並允許本機連線。')}
