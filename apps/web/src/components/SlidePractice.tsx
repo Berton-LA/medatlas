@@ -2,12 +2,14 @@ import {useEffect,useMemo,useState,useRef} from 'react'
 import type {LabSlideSpecimen as Spec,LabOspeQuestion} from '../types/labModels'
 import {keyFor,type Candidate} from '../engines/labReview'
 import {findArrows,slideFrame,type SlideArrow} from '../engines/slideMarks'
-import {arrowNumbers,canPractice,groupNumbers,references,usableDraft,type SessionKey} from '../engines/slidePractice'
+import {PracticeAnswers} from './PracticeAnswers'
+import type {DriveInventoryReport as Inventory} from '../engines/driveMaterialLibrary'
+import {arrowNumbers,canPractice,groupNumbers,usableDraft,type SessionKey} from '../engines/slidePractice'
 import {drafts} from '../engines/slidePractice'
 
-type Props={mode:'free'|'ai';specimens:Spec[];questions:LabOspeQuestion[];answerSheet?:SessionKey;exit:()=>void}
+type Props={inventory?:Inventory|null;mode:'free'|'ai';specimens:Spec[];questions:LabOspeQuestion[];answerSheet?:SessionKey;exit:()=>void}
 type Card={s:Spec;hint?:Candidate}
-export function SlidePractice({mode,specimens,questions,answerSheet,exit}:Props){
+export function SlidePractice({inventory,mode,specimens,questions,answerSheet,exit}:Props){
  const pool=useMemo(()=>specimens.filter(canPractice),[specimens])
  const [prepared,setPrepared]=useState<{pool:Spec[];cards:Card[];error:string}>()
  const loading=prepared?.pool!==pool
@@ -53,7 +55,7 @@ export function SlidePractice({mode,specimens,questions,answerSheet,exit}:Props)
     </select></label>
     <label><input type="checkbox" checked={random} onChange={e=>shuffle(e.target.checked)}/> 隨機順序</label>
    </div>
-   {!ai&&<small>{answerSheet?'已讀取 '+answerSheet.name+'，僅同資料夾按題號試配。':'需要對答案時，可先在「Drive 與多格式匯入」讀取同資料夾的解答 DOCX。'}</small>}
+   {!ai&&<small>{answerSheet?'已讀取 '+answerSheet.name+'，僅同資料夾按題號試配。':'按「查看對照」會先查本機。已登入唯讀教材庫時可直接讀取相符的解答，或當場選擇 DOCX。'}</small>}
    <button className="btn btn-primary" disabled={loading||!filtered.length||!!error} onClick={begin}>{loading?'準備中…':'開始練習 · '+filtered.length+(ai?' 個候選':' 張圖')}</button>
    {!loading&&!filtered.length&&<p>{error||(ai?'沒有符合條件的新版草稿。可先到切片圖庫分析，或改用自由練習。':'此範圍尚無可讀的切片圖片。')}</p>}
   </div>:i>=deck.length?<div className="stack-sm">
@@ -63,12 +65,12 @@ export function SlidePractice({mode,specimens,questions,answerSheet,exit}:Props)
    <div className="row-between"><strong>{ai?'候選':'圖片'} {i+1} / {deck.length}</strong>
     <button className="btn btn-sm" onClick={()=>start([])}>結束本輪</button>
    </div>
-   <PracticeImage key={i} card={deck[i]} limit={limit} questions={questions} sheet={answerSheet} next={()=>go(i+1)}/>
+   <PracticeImage inventory={inventory} key={i} card={deck[i]} limit={limit} questions={questions} sheet={answerSheet} next={()=>go(i+1)}/>
   </>}
  </section>
 }
 
-function PracticeImage({card,questions,sheet,next,limit}:{card:Card;questions:LabOspeQuestion[];sheet?:SessionKey;next:()=>void;limit:number}){
+function PracticeImage({inventory,card,questions,sheet,next,limit}:{inventory?:Inventory|null;card:Card;questions:LabOspeQuestion[];sheet?:SessionKey;next:()=>void;limit:number}){
  const {s,hint}=card
  const image=useRef<HTMLImageElement>(null)
  const [ready,setReady]=useState(false),[bad,failed]=useState(false)
@@ -120,10 +122,7 @@ function PracticeImage({card,questions,sheet,next,limit}:{card:Card;questions:La
   {reveal&&<div className="card-subtle stack-xs" role="status">
    {limit>0&&left===0&&<strong>時間到</strong>}
    {hint?<><strong>AI 候選（待核對） · {hint.name}</strong><div>{hint.clue}</div></>:
-    groupNumbers(numbers).length?groupNumbers(numbers).map(n=>{
-     const refs=references(s,n,questions,sheet)
-     return <div key={n}>第 {n} 題 · {refs.length?refs.map((r,j)=><div key={j}>{r.answer} ｜ {r.source}</div>):'沒有可配對的答案，請查原始教材。'}</div>
-    }):<div>{numbers?'題號格式不符，請更正。':'請以教材核對本圖。'} {s.teacherNotes||s.highYieldExamSpots}</div>}
+    groupNumbers(numbers).length?<PracticeAnswers key={index} s={s} nums={groupNumbers(numbers)} questions={questions} sheet={sheet} inventory={inventory} manual={revealed}/>:<div>{numbers?'題號格式不符，請更正。':'請以教材核對本圖。'} {s.teacherNotes||s.highYieldExamSpots}</div>}
    <small>來源 · {s.sourceMaterialTitle} {s.sourcePageOrSlideNum}</small>
   </div>}
   <div className="row" style={{flexWrap:'wrap',gap:10}}>

@@ -1,4 +1,5 @@
 import {findArrows,slideFrame,type SlideArrow} from '../engines/slideMarks'
+import {cachedKey,sheetApplies} from '../engines/practiceAnswers'
 import {drafts,references,groupNumbers,arrowNumbers,type SessionKey} from '../engines/slidePractice'
 import type {LabOspeQuestion} from '../types/labModels'
 import {useEffect,useRef,useState} from 'react'
@@ -10,7 +11,7 @@ import { allowedImage,keyFor,mergeCandidates,proposeMasks,reviewPlan,type Pack,t
 
 const note=(e:unknown)=>e instanceof Error?e.message:String(e)
 const toggle=<T,>(a:T[],v:T)=>a.includes(v)?a.filter(x=>x!==v):[...a,v]
-type Props={questions?:LabOspeQuestion[];practiceKey?:SessionKey;specimen:Spec;extendedPoints:Point[];queue:Spec[];onRefresh:()=>Promise<void>;onSelect:(id:string)=>void}
+type Props={inventory?:import('../engines/driveMaterialLibrary').DriveInventoryReport|null;questions?:LabOspeQuestion[];practiceKey?:SessionKey;specimen:Spec;extendedPoints:Point[];queue:Spec[];onRefresh:()=>Promise<void>;onSelect:(id:string)=>void}
 
 export async function confirmReview(r:Review,store=db){
  await store.transaction('rw',[store.labSpecimens,store.labExtendedSpotterPoints,store.labOspeQuestions],async()=>{
@@ -35,6 +36,7 @@ export function LabReview(props:Props){
  const [busy,setBusy]=useState(false)
  const [paused,pause]=useState(false)
  const [errors,fail]=useState<string[]>([])
+ const [storedAnswer,setStoredAnswer]=useState<SessionKey>()
  const [pack,setPack]=useState<Pack>()
  const [saved,status]=useState('')
  const gate=useRef(false),ctrl=useRef<AbortController|null>(null)
@@ -45,6 +47,12 @@ export function LabReview(props:Props){
   void drafts.get(key).then(p=>{if(live)setPack(p)}).catch(()=>{if(live)report('無法載入本機草稿，可改用標籤檔')})
   return ()=>{live=false}
  },[key,version])
+ useEffect(()=>{
+  let live=true
+  void cachedKey(s,props.inventory).then(sheet=>{if(live)setStoredAnswer(sheet)}).catch(()=>{})
+  return ()=>{live=false}
+ },[s,props.inventory,props.practiceKey])
+ const effectiveSheet=[storedAnswer,props.practiceKey].find(k=>sheetApplies(k,s,props.inventory))
  const run=async(list:Spec[])=>{
   if(ctrl.current||focusing||!list.length)return
   const batch=new AbortController()
@@ -164,7 +172,7 @@ export function LabReview(props:Props){
   {current&&!current.maskScanned&&<small>本次模型只回傳針點，未檢查文字遮罩。請對照原圖或載入標籤。</small>}
   {current&&!pins.length&&<small>沒有可新增的候選。可直接前往 OSPE 自由練習，或依原圖箭頭自行核對。</small>}
   {allowedImage(s)?<Check key={JSON.stringify([key,s.updatedAt,points.map(p=>[p.id,p.updatedAt]),labels,pins])}
-   model={model} setFocusing={setFocusing} questions={props.questions} sheet={props.practiceKey} s={s} points={points} pins={pins} masks={proposeMasks(s,labels)} busy={busy}
+   model={model} setFocusing={setFocusing} questions={props.questions} sheet={effectiveSheet} s={s} points={points} pins={pins} masks={proposeMasks(s,labels)} busy={busy}
    save={async r=>{status('');await confirmReview(r);status('✓ 已儲存核對結果：'+s.sourceMaterialTitle+' '+(s.sourcePageOrSlideNum||'')+'（可於正式跑台出題）');await props.onRefresh()}}/>:<p>參考圖、答案表、缺檔或無版本資訊的圖不可核對。</p>}
  </details>
 }

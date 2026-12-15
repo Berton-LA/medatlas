@@ -47,6 +47,7 @@ import { googleAuthManager } from '../engines/googleAuthManager';
 import { db } from '../db/medatlasDb';
 import { OspeMultiQuestionPreviewPanel } from './OspeMultiQuestionPreviewPanel';
 
+import {bindDriveKey,saveKey} from '../engines/practiceAnswers'
 import {answerKey,type SessionKey} from '../engines/slidePractice'
 interface Props {
   onPracticeKey?:(key?:SessionKey)=>void;
@@ -419,11 +420,14 @@ export const LabDriveFolderImporter: React.FC<Props> = ({
       setParsedDocxVersion(fetched.version || docItem.version || fetched.modifiedTime || 'v1');
       setParsedAnswers(parsed.candidates);
       if(activeCourse.id==='histology'&&selectedFolderPath){
-        onPracticeKey?.(answerKey(selectedFolderPath,docItem.name,fetched.version||docItem.version||fetched.modifiedTime||'v1',parsed.candidates,parsed.rawLines));
+        const sheet=bindDriveKey(answerKey(selectedFolderPath,docItem.name,fetched.version||docItem.version||fetched.modifiedTime||'v1',parsed.candidates,parsed.rawLines),docItem,inventory,fetched.version,fetched.modifiedTime)
+        onPracticeKey?.(sheet)
+        try{await saveKey(sheet)}catch{onErrorMessage('本機解答儲存失敗，仍可在本次使用。')}
+        if(request!==docxRequest.current)return
       }
       const imgs = filteredCandidates.filter(c => c.defaultEligibleForSlideBank && !c.likelyContainsAnswer);
       const note = `已讀取 ${n} 筆答案、${imgs.length} 張候選圖。` +
-        (activeCourse.id==='histology'&&selectedFolderPath?'可至圖庫或自由練習，依同資料夾原圖題號試配（本次工作階段有效）。':
+        (activeCourse.id==='histology'&&selectedFolderPath?'可至圖庫或自由練習按原圖題號試配，解答僅存本機。':
          n === imgs.length ? '請逐張核對。' : '數量不符，已暫停配對。請先核對圖上題號，勿依順序推定。');
       if (activeCourse.id!=='histology'&&n === imgs.length) setPairings(proposeImageAnswerPairings(imgs, parsed.candidates));
       setDocxNote(note);

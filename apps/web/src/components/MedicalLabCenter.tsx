@@ -1007,7 +1007,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
                 </div>
               </div>
 
-                {selectedCourseId==='histology'&&activeSpecimen&&<LabReview specimen={activeSpecimen} practiceKey={practiceKey} questions={courseQuestions}
+                {selectedCourseId==='histology'&&activeSpecimen&&<LabReview specimen={activeSpecimen} inventory={inventory} practiceKey={practiceKey} questions={courseQuestions}
                   queue={filteredCourseSpecimens.filter(s=>galleryBatchIds.includes(s.id))} extendedPoints={extendedPoints}
                   onSelect={setActiveSpecimenId} onRefresh={reloadLabDb}/>}
 
@@ -1273,7 +1273,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
 
       {/* SUBTAB 3: OSPE Timed Spotter Simulator */}
       {subTab === 'ospe' && activeCourse && (
-        <LabOspeSimulator key={selectedCourseId} practiceKey={practiceKey}
+        <LabOspeSimulator key={selectedCourseId} inventory={inventory} practiceKey={practiceKey}
           courseConfig={activeCourse}
           specimens={courseSpecimens}
           questions={courseQuestions}

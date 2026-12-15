@@ -40,6 +40,7 @@ import {
 import {SlidePractice} from './SlidePractice'
 import type {SessionKey} from '../engines/slidePractice'
 interface Props {
+  inventory?:import('../engines/driveMaterialLibrary').DriveInventoryReport|null;
   practiceKey?:SessionKey;
   courseConfig: LabCourseConfig;
   specimens: LabSlideSpecimen[];
@@ -223,6 +224,7 @@ function buildStationFromExtendedPoint(
 export const LabOspeSimulator: React.FC<Props> = ({
   courseConfig,
   practiceKey,
+  inventory,
   specimens,
   questions,
   extendedPoints = [],
@@ -578,7 +580,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
     if(phase==='running'&&!paused&&remainingSec===0&&secondsPerStation>0)latest.current()
   },[phase,paused,remainingSec,secondsPerStation,currentIdx])
   if(phase==='setup'&&courseConfig.id==='histology'&&practice!=='formal'){
-    return <SlidePractice mode={practice} specimens={specimens} questions={questions} answerSheet={practiceKey} exit={()=>setPractice('formal')}/>
+    return <SlidePractice inventory={inventory} mode={practice} specimens={specimens} questions={questions} answerSheet={practiceKey} exit={()=>setPractice('formal')}/>
   }
   if (phase === 'setup') {
     return (
