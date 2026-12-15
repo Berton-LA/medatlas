@@ -3,11 +3,14 @@ import JSZip from 'jszip';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MedAtlasDatabase } from '../db/medatlasDb';
 import {
+  buildDriveFolderTree,
   classifyDriveLabResources,
+  classifyLabImageAsset,
   computeLabWeaknessAnalytics,
   createDefaultLabCourseConfigs,
   extractDocxTextAndImages,
   extractPptxSlidesAndImages,
+  findSiblingAnswerDocs,
   gradeOspeTextAnswer,
   hammingDistanceHex64,
   importRealImageSpecimen,
@@ -15,6 +18,9 @@ import {
   isSpecimenEligibleForFormalOspe,
   isUnseenTransferSpecimen,
   loadOrSeedLabCourseConfigs,
+  parseAnswerDocxCandidates,
+  proposeImageAnswerPairings,
+  rollbackImportBatch,
   sanitizeSpecimenForFormalOspe,
   updateLabVisualSrs,
   verifyOfflinePackIntegrity,
@@ -484,3 +490,135 @@ describe('Stage 5: OSPE Anti-Leak, Mask Coordinates, Grading, Unseen Transfer, S
     expect(integrity.isComplete).toBe(false);
   });
 });
+
+describe('Stage 5.2: 8-Role Image Classifier, Drive Folder Tree, Sibling DOCX Pairing & Safe Batch Rollback', () => {
+  it('excludes answer sheets and frequency tables from default slide bank while identifying Exam-1 practice spotters', () => {
+    const answerImg = classifyLabImageAsset({
+      id: 'f_ans',
+      fileId: 'f_ans',
+      name: 'M123_組織實_第四次考試_答案.jpg',
+      folderPath: '考古共筆彙整 / 5. 大二下 / 1. 組織學實驗(二下~三上) / 2. 考古 / 第四次考試',
+      formatKind: 'image',
+      isShortcut: false,
+    } as unknown as DriveInventoryItem);
+    expect(answerImg.role).toBe('answer_sheet');
+    expect(answerImg.examNumberTag).toBe('exam_4');
+    expect(answerImg.cohortYear).toBe('M123');
+    expect(answerImg.likelyContainsAnswer).toBe(true);
+    expect(answerImg.defaultEligibleForSlideBank).toBe(false);
+
+    const freqTable = classifyLabImageAsset({
+      id: 'f_stat',
+      fileId: 'f_stat',
+      name: '歷屆跑台考題頻率統計表.png',
+      folderPath: '考古共筆彙整 / 5. 大二下 / 1. 組織學實驗(二下~三上)',
+      formatKind: 'image',
+      isShortcut: false,
+    } as unknown as DriveInventoryItem);
+    expect(freqTable.role).toBe('frequency_table');
+    expect(freqTable.defaultEligibleForSlideBank).toBe(false);
+
+    const exam1Spotter = classifyLabImageAsset({
+      id: 'f_p01',
+      fileId: 'f_p01',
+      name: '01.jpg',
+      folderPath: '考古共筆彙整 / 5. 大二下 / 1. 組織學實驗(二下~三上) / 2. 考古 / 第一次考試 / 品寬_組織實_第一次考試_練習_題目圖檔',
+      formatKind: 'image',
+      isShortcut: true,
+    } as unknown as DriveInventoryItem);
+    expect(exam1Spotter.role).toBe('spotter_question');
+    expect(exam1Spotter.examNumberTag).toBe('exam_1');
+    expect(exam1Spotter.defaultEligibleForSlideBank).toBe(true);
+
+    // Dynamic folder tree accurately counts both folders without hardcoded totals
+    const tree = buildDriveFolderTree([answerImg, freqTable, exam1Spotter]);
+    expect(tree[0].totalImageCount).toBe(3);
+    expect(tree[0].eligibleSlideOrQuestionCount).toBe(1);
+    expect(tree[0].nonSlideExcludedCount).toBe(2);
+  });
+
+  it('finds sibling answer DOCX, parses numbered candidates, and keeps all pairings unverified until user confirms', async () => {
+    const folderPath = '考古共筆彙整 / 5. 大二下 / 1. 組織學實驗(二下~三上) / 2. 考古 / 第一次考試 / 品寬_組織實_第一次考試_練習_題目圖檔';
+    const inv = {
+      items: [
+        {
+          id: 'doc_ans',
+          fileId: 'doc_ans',
+          name: '品寬_組織實_第一次考試_練習_答案.docx',
+          folderPath: '考古共筆彙整 / 5. 大二下 / 1. 組織學實驗(二下~三上) / 2. 考古 / 第一次考試',
+          formatKind: 'docx',
+        },
+      ],
+    } as unknown as DriveInventoryReport;
+
+    const siblings = findSiblingAnswerDocs(inv, folderPath);
+    expect(siblings).toHaveLength(1);
+    expect(siblings[0].name).toContain('答案.docx');
+
+    const zip = new JSZip();
+    zip.file(
+      'word/document.xml',
+      `<w:document><w:body>
+        <w:p><w:r><w:t>1. Simple squamous epithelium (單層扁平上皮)</w:t></w:r></w:p>
+        <w:p><w:r><w:t>2. Dense regular connective tissue (緻密規則結締組織)</w:t></w:r></w:p>
+      </w:body></w:document>`
+    );
+    const docxBytes = await zip.generateAsync({ type: 'uint8array' });
+    const parsed = await parseAnswerDocxCandidates(docxBytes);
+    expect(parsed.candidates).toHaveLength(2);
+    expect(parsed.candidates[0].questionNumber).toBe(1);
+    expect(parsed.candidates[0].suggestedUnit).toContain('上皮');
+    expect(parsed.candidates[1].suggestedUnit).toContain('結締');
+
+    const imgCand = classifyLabImageAsset({
+      id: 'img_1',
+      fileId: 'img_1',
+      name: '01.jpg',
+      folderPath,
+      formatKind: 'image',
+      isShortcut: true,
+    } as unknown as DriveInventoryItem);
+    const pairings = proposeImageAnswerPairings([imgCand], parsed.candidates);
+    expect(pairings).toHaveLength(1);
+    expect(pairings[0].verifiedByUser).toBe(false);
+    expect(pairings[0].proposedQuestionNumber).toBe(1);
+  });
+
+  it('defaults imported unitName to 未分類／待核對 and rolls back batch while preserving edited specimens', async () => {
+    const testDb = new MedAtlasDatabase();
+    await testDb.delete();
+    await testDb.open();
+
+    const batchId = 'batch_test_rollback';
+    const r1 = await importRealImageSpecimen({
+      database: testDb,
+      bytes: new Uint8Array([1, 2, 3, 4, 5]),
+      mimeType: 'image/jpeg',
+      courseId: 'histology',
+      importBatchId: batchId,
+      sourceType: 'gdrive_image',
+      sourceMaterialTitle: 'slide_unedited.jpg',
+    });
+    expect(r1.specimen.unitName).toBe('未分類／待核對');
+
+    const r2 = await importRealImageSpecimen({
+      database: testDb,
+      bytes: new Uint8Array([9, 8, 7, 6, 5]),
+      mimeType: 'image/jpeg',
+      courseId: 'histology',
+      importBatchId: batchId,
+      sourceType: 'gdrive_image',
+      sourceMaterialTitle: 'slide_with_notes.jpg',
+    });
+    // User adds personal notes to r2 -> rollback MUST preserve r2!
+    await testDb.labSpecimens.put({ ...r2.specimen, personalNotes: '重要切片筆記不可刪' });
+
+    const rb = await rollbackImportBatch(batchId, testDb);
+    expect(rb.deletedCount).toBe(1);
+    expect(rb.preservedCount).toBe(1);
+    expect(await testDb.labSpecimens.count()).toBe(1);
+    const remaining = await testDb.labSpecimens.get(r2.specimen.id);
+    expect(remaining?.personalNotes).toBe('重要切片筆記不可刪');
+  });
+});
+

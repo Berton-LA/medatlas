@@ -38,11 +38,7 @@ import {
   verifyOfflinePackIntegrity,
   type OfflinePackIntegrityReport,
 } from '../engines/labAtlasEngine';
-import {
-  fetchAuthorizedDriveMaterialContent,
-  type DriveInventoryItem,
-  type DriveInventoryReport,
-} from '../engines/driveMaterialLibrary';
+import type { DriveInventoryReport } from '../engines/driveMaterialLibrary';
 import {
   loadUnifiedDriveInventory,
   subscribeUnifiedDriveInventory,
@@ -52,6 +48,7 @@ import { ensureGisLoaded, getConfiguredGoogleClientId } from '../engines/googleD
 import { db } from '../db/medatlasDb';
 import { LabMicroscopeViewer } from './LabMicroscopeViewer';
 import { LabOspeSimulator } from './LabOspeSimulator';
+import { LabDriveFolderImporter } from './LabDriveFolderImporter';
 
 interface Props {
   isOnline: boolean;
@@ -117,8 +114,10 @@ export const MedicalLabCenter: React.FC<Props> = ({
   const [newUnitName, setNewUnitName] = useState('');
   const [portalUrlInput, setPortalUrlInput] = useState('');
 
-  // Local / Drive import states
-  const [importUnitName, setImportUnitName] = useState('上皮組織');
+  // Local / Drive import states (NEVER default to 上皮組織!)
+  const [importUnitName, setImportUnitName] = useState('未分類／待核對');
+  const [galleryBatchIds, setGalleryBatchIds] = useState<string[]>([]);
+  const [galleryBatchUnit, setGalleryBatchUnit] = useState<string>('');
   const [importBusyMsg, setImportBusyMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -250,73 +249,22 @@ export const MedicalLabCenter: React.FC<Props> = ({
     }
   };
 
-  /** Import selected Drive image items (including resolved 28 JPEG practice image shortcuts!) */
-  const handleImportDriveImages = async (items: DriveInventoryItem[]) => {
-    setErrorMsg(null);
-    const token = googleAuthManager.getValidToken('materials_readonly');
-    if (!token) {
-      setNeedsDriveReconnect(true);
-      setErrorMsg('Google Drive Token 尚未連線或已過期，請點擊「恢復連線」後再匯入真實圖片（不需重掃教材庫）。');
-      return;
+  /** Batch-assign unit name to selected gallery specimens (never forces all slides into 上皮組織!) */
+  const handleBatchAssignUnit = async (targetUnit: string) => {
+    const unit = targetUnit.trim();
+    if (!unit || galleryBatchIds.length === 0) return;
+    const idSet = new Set(galleryBatchIds);
+    const now = new Date().toISOString();
+    const toUpdate = courseSpecimens
+      .filter((s) => idSet.has(s.id))
+      .map((s) => ({ ...s, unitName: unit, updatedAt: now }));
+    if (toUpdate.length > 0) {
+      await db.labSpecimens.bulkPut(toUpdate);
+      setGalleryBatchIds([]);
+      setGalleryBatchUnit('');
+      await reloadLabDb();
+      setStatusMsg(`已批次更新 ${toUpdate.length} 張切片之單元為「${unit}」。`);
     }
-
-    let created = 0;
-    let updated = 0;
-    let skipped = 0;
-    let failed = 0;
-    const similarNotes: string[] = [];
-
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i];
-      setImportBusyMsg(`正在從 Google Drive 匯入真實圖片 (${i + 1}/${items.length})：${it.name}`);
-      try {
-        const fetched = await fetchAuthorizedDriveMaterialContent({ accessToken: token, item: it });
-        if (!fetched.bytes) {
-          failed += 1;
-          continue;
-        }
-        const out = await importRealImageSpecimen({
-          bytes: fetched.bytes,
-          mimeType: fetched.mimeType,
-          courseId: selectedCourseId,
-          unitName: importUnitName || '第一次考試',
-          examScopeId: activeCourse?.examScopes[0]?.id,
-          yearOrCohort: it.cohortYear ?? 'Drive 實檔',
-          sourceType: 'gdrive_image',
-          sourceMaterialTitle: it.name,
-          sourceFolderPath: it.folderPath,
-          driveFileId: it.id,
-          driveShortcutId: it.shortcutId,
-          driveResourceKey: it.resourceKey,
-          driveVersion: fetched.version ?? it.version,
-          driveModifiedTime: fetched.modifiedTime ?? it.modifiedTime,
-          driveWebViewLink: fetched.webViewLink ?? it.webViewLink,
-        });
-        if (out.status === 'created') created += 1;
-        else if (out.status === 'updated_version') updated += 1;
-        else skipped += 1;
-        if (out.similarCandidateIds.length > 0) {
-          similarNotes.push(`「${it.name}」與既有 ${out.similarCandidateIds.length} 張圖片相似`);
-        }
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (msg.includes('AUTH_EXPIRED_401')) {
-          googleAuthManager.markTokenExpired('materials_readonly', msg);
-          setNeedsDriveReconnect(true);
-          setErrorMsg('匯入過程中 Google Drive Token 過期（HTTP 401），已保留已匯入項目，請恢復連線後繼續。');
-          break;
-        }
-        failed += 1;
-      }
-    }
-
-    setImportBusyMsg(null);
-    await reloadLabDb();
-    setStatusMsg(
-      `Drive 圖片匯入完成：新增 ${created} 張、更新版本 ${updated} 張、雜湊去重略過 ${skipped} 張、無法讀取 ${failed} 張。${
-        similarNotes.length > 0 ? ` 相似圖候選：${similarNotes.slice(0, 3).join('；')}` : ''
-      }`
-    );
   };
 
   /** Multi-format local batch import: JPEG/PNG/WebP, PDF pages, PPTX embedded images, DOCX embedded images */
@@ -740,26 +688,16 @@ export const MedicalLabCenter: React.FC<Props> = ({
             <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
               <div>
                 <h2 className="section-title" style={{ margin: 0 }}>
-                  C. 串接 Google Drive 統一清冊 — {activeCourse.titleZh}
+                  C. 串接 Google Drive 統一清冊（資料夾階層篩選與 8 類圖片辨識）— {activeCourse.titleZh}
                 </h2>
                 <div className="small muted">
-                  直接沿用同步頁之 <code>drive.readonly</code> 清冊與白名單，不重掃整個雲端硬碟；受限或失效檔案獨立列出且絕不偽裝成功匯入。
+                  直接沿用同步頁之 <code>drive.readonly</code> 清冊與白名單；可展開原始資料夾、單獨選取第一次考試練習圖檔、預覽縮圖與解析同層答案 DOCX 候選配對。
                 </div>
               </div>
               <div className="row" style={{ gap: 6 }}>
                 <button className="btn btn-sm" onClick={onGoToSync}>
                   <FolderSearch size={13} /> 前往同步頁更新清冊
                 </button>
-                {classifiedDrive && classifiedDrive.practiceImages.length > 0 && (
-                  <button
-                    id="btn-import-drive-lab-images"
-                    className="btn btn-sm btn-primary"
-                    disabled={Boolean(importBusyMsg)}
-                    onClick={() => void handleImportDriveImages(classifiedDrive.practiceImages)}
-                  >
-                    <Download size={13} /> 批次匯入練習圖片 ({classifiedDrive.practiceImages.length} 張含捷徑)
-                  </button>
-                )}
               </div>
             </div>
 
@@ -769,41 +707,34 @@ export const MedicalLabCenter: React.FC<Props> = ({
               classifiedDrive.coNotes.length === 0 &&
               classifiedDrive.pastSpotters.length === 0) ? (
               <div className="notice-banner small">
-                目前統一清冊尚未掃描到「{activeCourse.titleZh}」目錄下的檔案。請於同步頁確認已掃描「大二下 → {activeCourse.titleZh}」或核准對應外部捷徑，即可在此一鍵匯入（例如組織學第一次考試 28 個練習圖片捷徑）。
+                目前統一清冊尚未掃描到「{activeCourse.titleZh}」目錄下的檔案。請於同步頁確認已掃描對應目錄或核准外部捷徑，即可在此依資料夾階層篩選並選擇性匯入。
               </div>
             ) : (
-              <div className="grid-2 small">
-                <div className="card-subtle stack-xs">
-                  <strong>練習圖片與捷徑原檔（{classifiedDrive.practiceImages.length}）</strong>
-                  {classifiedDrive.practiceImages.slice(0, 12).map((it) => (
-                    <div key={it.id} className="row-between" style={{ gap: 6 }}>
-                      <span>
-                        {it.isShortcut ? '🔗 ' : '🖼️ '}{it.name}
-                      </span>
-                      <button
-                        className="btn btn-sm"
-                        disabled={Boolean(importBusyMsg)}
-                        onClick={() => void handleImportDriveImages([it])}
-                      >
-                        匯入
-                      </button>
-                    </div>
-                  ))}
-                  {classifiedDrive.practiceImages.length > 12 && (
-                    <div className="muted">…尚有 {classifiedDrive.practiceImages.length - 12} 張，可點右上「批次匯入」一次匯入</div>
-                  )}
-                </div>
+              <div className="stack-md">
+                {activeCourse && (
+                  <LabDriveFolderImporter
+                    activeCourse={activeCourse}
+                    inventory={inventory}
+                    practiceImages={classifiedDrive.practiceImages}
+                    existingSpecimens={courseSpecimens}
+                    onRequireReconnect={() => setNeedsDriveReconnect(true)}
+                    onReloadLabDb={reloadLabDb}
+                    onStatusMessage={(m) => setStatusMsg(m)}
+                    onErrorMessage={(m) => setErrorMsg(m)}
+                  />
+                )}
 
-                <div className="card-subtle stack-xs">
-                  <strong>教師簡報（{classifiedDrive.teacherSlides.length}）· 講義（{classifiedDrive.labHandouts.length}）· 共筆（{classifiedDrive.coNotes.length}）</strong>
+                <div className="card-subtle stack-xs small">
+                  <strong>
+                    同課程非圖片文件清冊：教師簡報（{classifiedDrive.teacherSlides.length}）· 講義（{classifiedDrive.labHandouts.length}）· 共筆（{classifiedDrive.coNotes.length}）· 前後測（{classifiedDrive.prePostTests.length}）· 歷屆跑台（{classifiedDrive.pastSpotters.length}）· 準備方法（{classifiedDrive.prepGuides.length}）
+                  </strong>
                   {[...classifiedDrive.teacherSlides, ...classifiedDrive.labHandouts, ...classifiedDrive.coNotes]
-                    .slice(0, 10)
+                    .slice(0, 8)
                     .map((it) => (
                       <div key={it.id} className="muted">
                         • {it.name}（{it.folderPath}）
                       </div>
                     ))}
-                  <strong>前後測（{classifiedDrive.prePostTests.length}）· 歷屆跑台（{classifiedDrive.pastSpotters.length}）· 準備方法（{classifiedDrive.prepGuides.length}）</strong>
                 </div>
               </div>
             )}
@@ -861,17 +792,50 @@ export const MedicalLabCenter: React.FC<Props> = ({
             </div>
           ) : (
             <div className="stack-md">
+              {/* Batch Unit Assignment Bar */}
+              <div className="card-subtle row-between small" style={{ flexWrap: 'wrap', gap: 8 }}>
+                <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                  <strong>批次單元分類（已勾選 {galleryBatchIds.length} 張）：</strong>
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => setGalleryBatchIds(filteredCourseSpecimens.map((s) => s.id))}
+                  >
+                    全選本頁 ({filteredCourseSpecimens.length})
+                  </button>
+                  <button className="btn btn-sm" onClick={() => setGalleryBatchIds([])}>
+                    取消勾選
+                  </button>
+                </div>
+                <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                  <input
+                    className="input"
+                    style={{ width: 170 }}
+                    placeholder="輸入目標單元（例：結締組織）"
+                    value={galleryBatchUnit}
+                    onChange={(e) => setGalleryBatchUnit(e.target.value)}
+                  />
+                  <button
+                    className="btn btn-sm btn-primary"
+                    disabled={galleryBatchIds.length === 0 || !galleryBatchUnit.trim()}
+                    onClick={() => void handleBatchAssignUnit(galleryBatchUnit)}
+                  >
+                    套用至已勾選切片
+                  </button>
+                </div>
+              </div>
+
               {/* Thumbnail Strip */}
               <div className="row" style={{ gap: 8, overflowX: 'auto', paddingBottom: 4 }}>
                 {filteredCourseSpecimens.map((s) => {
                   const selected = s.id === activeSpecimen?.id;
                   const inCompare = compareIds.includes(s.id);
+                  const inBatch = galleryBatchIds.includes(s.id);
                   return (
                     <div
                       key={s.id}
                       className="card-subtle stack-xs small"
                       style={{
-                        minWidth: 190,
+                        minWidth: 200,
                         borderColor: selected ? 'var(--brand-navy)' : undefined,
                         borderWidth: selected ? 2 : 1,
                         cursor: 'pointer',
@@ -897,6 +861,33 @@ export const MedicalLabCenter: React.FC<Props> = ({
                         </span>
                       </div>
                       <div className="muted">{s.unitName} · 🔬 {s.opticalMagnification}</div>
+                      {s.suggestedUnitName && s.unitName === '未分類／待核對' && (
+                        <button
+                          className="btn btn-sm"
+                          style={{ fontSize: '0.72rem', padding: '2px 6px' }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleSaveSpecimen({ ...s, unitName: s.suggestedUnitName!, updatedAt: new Date().toISOString() });
+                          }}
+                        >
+                          套用建議：{s.suggestedUnitName}
+                        </button>
+                      )}
+                      <label
+                        className="row"
+                        style={{ gap: 4 }}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={inBatch}
+                          onChange={(e) => {
+                            if (e.target.checked) setGalleryBatchIds([...galleryBatchIds, s.id]);
+                            else setGalleryBatchIds(galleryBatchIds.filter((id) => id !== s.id));
+                          }}
+                        />
+                        勾選批次改單元
+                      </label>
                       <label
                         className="row"
                         style={{ gap: 4 }}

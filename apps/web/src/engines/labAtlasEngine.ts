@@ -9,6 +9,8 @@ import JSZip from 'jszip';
 import type {
   LabCourseConfig,
   LabCourseId,
+  LabExamNumberTag,
+  LabImageAssetRole,
   LabOfflinePack,
   LabPracticeAttempt,
   LabSlideSpecimen,
@@ -415,8 +417,12 @@ export async function importRealImageSpecimen(params: {
   bytes: Uint8Array;
   mimeType: string;
   courseId: LabCourseId;
-  unitName: string;
+  unitName?: string;
   examScopeId?: string;
+  examNumberTag?: LabExamNumberTag;
+  imageAssetRole?: LabImageAssetRole;
+  importBatchId?: string;
+  knowledgePointIds?: string[];
   yearOrCohort?: string;
   sourceType: LabSlideSpecimen['sourceType'];
   sourceMaterialTitle: string;
@@ -484,12 +490,22 @@ export async function importRealImageSpecimen(params: {
     : [];
 
   const id = `spec_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const effectiveUnitName = params.unitName?.trim() || '未分類／待核對';
+  const suggestedUnit = suggestUnitFromSourceAndAnswer(
+    `${params.sourceFolderPath ?? ''} ${params.sourceMaterialTitle}`,
+    params.initialNotes
+  );
   const specimen: LabSlideSpecimen = {
     id,
     courseId: params.courseId,
     yearOrCohort: params.yearOrCohort ?? '待標註屆別',
-    unitName: params.unitName,
+    unitName: effectiveUnitName,
     examScopeId: params.examScopeId,
+    examNumberTag: params.examNumberTag,
+    imageAssetRole: params.imageAssetRole ?? 'unclassified_image',
+    importBatchId: params.importBatchId,
+    knowledgePointIds: params.knowledgePointIds ?? [],
+    suggestedUnitName: suggestedUnit,
     sourceType: params.sourceType,
     driveFileId: params.driveFileId,
     driveShortcutId: params.driveShortcutId,
@@ -917,3 +933,453 @@ export async function verifyOfflinePackIntegrity(
     checkedAt,
   };
 }
+
+// ============================================================================
+// 7. Stage 5.2: 8-Category Image Asset Classifier, Drive Folder Tree,
+//    Sibling Answer DOCX Candidate Pairing & Safe Batch Rollback
+// ============================================================================
+
+export interface LabImageAssetRoleMeta {
+  labelZh: string;
+  badgeClass: string;
+  /** Answer sheets, frequency tables, handouts, and exam screenshots MUST NOT default into OSPE slide bank! */
+  defaultEligibleForSlideBank: boolean;
+}
+
+export const IMAGE_ASSET_ROLE_META: Record<LabImageAssetRole, LabImageAssetRoleMeta> = {
+  real_slide: {
+    labelZh: '真實切片圖片',
+    badgeClass: 'badge-ok',
+    defaultEligibleForSlideBank: true,
+  },
+  spotter_question: {
+    labelZh: '跑台題目圖片',
+    badgeClass: 'badge-navy',
+    defaultEligibleForSlideBank: true,
+  },
+  answer_sheet: {
+    labelZh: '答案圖片（非切片題庫）',
+    badgeClass: 'badge-danger',
+    defaultEligibleForSlideBank: false,
+  },
+  teacher_annotated: {
+    labelZh: '教師標註圖片',
+    badgeClass: 'badge-warn',
+    defaultEligibleForSlideBank: true,
+  },
+  past_exam_screenshot: {
+    labelZh: '考古題截圖',
+    badgeClass: 'badge-warn',
+    defaultEligibleForSlideBank: false,
+  },
+  frequency_table: {
+    labelZh: '表格與考題頻率統計',
+    badgeClass: 'badge-danger',
+    defaultEligibleForSlideBank: false,
+  },
+  handout_figure: {
+    labelZh: '講義與教材插圖',
+    badgeClass: 'badge',
+    defaultEligibleForSlideBank: false,
+  },
+  unclassified_image: {
+    labelZh: '尚待辨識圖片',
+    badgeClass: 'badge',
+    defaultEligibleForSlideBank: true,
+  },
+};
+
+export const LAB_EXAM_NUMBER_LABELS: Record<LabExamNumberTag, string> = {
+  exam_1: '第一次考試',
+  exam_2: '第二次考試',
+  exam_3: '第三次考試',
+  exam_4: '第四次考試',
+  other: '未分考次／其他',
+};
+
+export interface ClassifiedLabImageCandidate {
+  item: DriveInventoryItem;
+  role: LabImageAssetRole;
+  examNumberTag: LabExamNumberTag;
+  cohortYear: string;
+  likelyContainsAnswer: boolean;
+  defaultEligibleForSlideBank: boolean;
+  reason: string;
+  /** Optional numeric sequence hint extracted from filename ONLY as a display hint (NEVER assumed as official question number!) */
+  filenameOrderHint?: number;
+}
+
+export function detectLabExamNumberTag(folderPath: string, fileName: string): LabExamNumberTag {
+  const hay = `${folderPath} ${fileName}`;
+  if (/第一次|一考|第1次|exam[\s_-]*1|midterm[\s_-]*1/i.test(hay)) return 'exam_1';
+  if (/第二次|二考|第2次|exam[\s_-]*2|midterm[\s_-]*2/i.test(hay)) return 'exam_2';
+  if (/第三次|三考|第3次|exam[\s_-]*3/i.test(hay)) return 'exam_3';
+  if (/第四次|四考|第4次|exam[\s_-]*4|final/i.test(hay)) return 'exam_4';
+  return 'other';
+}
+
+export function detectCohortYearFromPath(folderPath: string, fileName: string): string {
+  const hay = `${folderPath} ${fileName}`;
+  const mMatch = hay.match(/(?:^|[^A-Za-z0-9])(M\d{2,3})(?=$|[^A-Za-z0-9])/i);
+  if (mMatch) return mMatch[1].toUpperCase();
+  const yMatch = hay.match(/(?:^|[^0-9])(20\d{2}|11[0-9])(?=$|[^0-9])/);
+  if (yMatch) return yMatch[1];
+  return '未標註屆別';
+}
+
+/**
+ * Strictly classifies a Drive image candidate into one of 8 asset roles.
+ * Ensures answer sheets (e.g. `M123_組織實_第四次考試_答案.jpg`), frequency tables,
+ * exam screenshots, and handout diagrams NEVER default into the formal OSPE slide bank!
+ */
+export function classifyLabImageAsset(item: DriveInventoryItem): ClassifiedLabImageCandidate {
+  const name = item.name || '';
+  const folder = item.folderPath || '';
+  const hay = `${folder} ${name}`;
+  const examNumberTag = detectLabExamNumberTag(folder, name);
+  const cohortYear = detectCohortYearFromPath(folder, name);
+  const numMatch = name.match(/(?:^|[\s_-])(\d{1,3})(?=[.\s_-]|$)/);
+  const filenameOrderHint = numMatch ? Number(numMatch[1]) : undefined;
+
+  let role: LabImageAssetRole = 'unclassified_image';
+  let likelyContainsAnswer = false;
+  let reason = '依檔名與路徑尚無法確定類型，建議預覽後分類';
+
+  // Priority 1: Answer sheets (NEVER default into slide bank!)
+  if (/(?:答案|解答|詳解|參考答案|answer|ans(?:wer)?[_\s-]|_ans\.|key)/i.test(name)) {
+    role = 'answer_sheet';
+    likelyContainsAnswer = true;
+    reason = '檔名含「答案／解答／Answer／Key」，歸類為答案圖片，預設排除於正式切片題庫';
+  }
+  // Priority 2: Frequency tables, score sheets, schedules, statistics
+  else if (/(?:統計|頻率|配分|表格|總覽|出題率|範圍表|課表|進度表|frequency|stat|table|schedule)/i.test(hay)) {
+    role = 'frequency_table';
+    likelyContainsAnswer = /答案|解答/.test(hay);
+    reason = '檔名或路徑含統計／頻率／表格關鍵字，非顯微鏡切片';
+  }
+  // Priority 3: Teacher annotated slides/images
+  else if (/(?:標註|註解|老師畫|annotated|labeled|labelled|with[\s_-]*label|有標)/i.test(hay)) {
+    role = 'teacher_annotated';
+    likelyContainsAnswer = true;
+    reason = '含教師標註或文字標籤，進正式跑台前須確認答案遮罩';
+  }
+  // Priority 4: Past exam screenshots (non-clean photo captures of written/mixed exam pages)
+  else if (/(?:截圖|screenshot|screen[\s_-]*shot|擷取|考古題頁|考卷)/i.test(name)) {
+    role = 'past_exam_screenshot';
+    likelyContainsAnswer = /詳解|答案|解/.test(hay);
+    reason = '檔名為螢幕截圖或考卷影像，非純切片原圖';
+  }
+  // Priority 5: Spotter practice / exam question images (e.g. `品寬_組織實_第一次考試_練習_題目圖檔`)
+  else if (/(?:題目圖|題目|練習|跑台|spotter|ospe|quiz|test|question|考題圖)/i.test(hay)) {
+    role = 'spotter_question';
+    likelyContainsAnswer = false;
+    reason = '位於練習／跑台題目圖檔目錄，適合作為跑台候選題圖（答案須另行核對）';
+  }
+  // Priority 6: Handout / textbook schematic figures
+  else if (/(?:講義|示意圖|模式圖|插圖|圖解|diagram|schematic|illustration|figure)/i.test(hay)) {
+    role = 'handout_figure';
+    likelyContainsAnswer = true;
+    reason = '講義或教材示意插圖，非真實組織切片';
+  }
+  // Priority 7: Real microscope slides
+  else if (/(?:切片|玻片|顯微|slide|histo|h&e|pas|masson|4x|10x|40x|100x|epithel|connective|muscle|nerve)/i.test(hay)) {
+    role = 'real_slide';
+    likelyContainsAnswer = false;
+    reason = '符合真實切片／組織染色命名特徵';
+  }
+
+  return {
+    item,
+    role,
+    examNumberTag,
+    cohortYear,
+    likelyContainsAnswer,
+    defaultEligibleForSlideBank: IMAGE_ASSET_ROLE_META[role].defaultEligibleForSlideBank,
+    reason,
+    filenameOrderHint,
+  };
+}
+
+export interface DriveFolderTreeNode {
+  fullPath: string;
+  name: string;
+  depth: number;
+  directImageCount: number;
+  totalImageCount: number;
+  eligibleSlideOrQuestionCount: number;
+  nonSlideExcludedCount: number;
+  shortcutCount: number;
+  children: DriveFolderTreeNode[];
+}
+
+/**
+ * Dynamically builds an expandable hierarchical folder tree from classified Drive image candidates.
+ * Zero hardcoded folder counts or paths!
+ */
+export function buildDriveFolderTree(candidates: ClassifiedLabImageCandidate[]): DriveFolderTreeNode[] {
+  const nodeMap = new Map<string, DriveFolderTreeNode>();
+
+  const ensureNode = (segments: string[]): DriveFolderTreeNode => {
+    const fullPath = segments.join(' / ');
+    let node = nodeMap.get(fullPath);
+    if (!node) {
+      node = {
+        fullPath,
+        name: segments[segments.length - 1] || '根目錄',
+        depth: segments.length - 1,
+        directImageCount: 0,
+        totalImageCount: 0,
+        eligibleSlideOrQuestionCount: 0,
+        nonSlideExcludedCount: 0,
+        shortcutCount: 0,
+        children: [],
+      };
+      nodeMap.set(fullPath, node);
+      if (segments.length > 1) {
+        const parent = ensureNode(segments.slice(0, -1));
+        if (!parent.children.some((c) => c.fullPath === node!.fullPath)) {
+          parent.children.push(node);
+        }
+      }
+    }
+    return node;
+  };
+
+  for (const c of candidates) {
+    const rawPath = (c.item.folderPath || '未分類資料夾').trim();
+    const segments = rawPath
+      .split(/\s*\/\s*/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const effectiveSegs = segments.length > 0 ? segments : ['未分類資料夾'];
+    const leaf = ensureNode(effectiveSegs);
+    leaf.directImageCount += 1;
+
+    // Bubble aggregate counts up to all ancestors
+    for (let i = 1; i <= effectiveSegs.length; i++) {
+      const anc = ensureNode(effectiveSegs.slice(0, i));
+      anc.totalImageCount += 1;
+      if (c.defaultEligibleForSlideBank) {
+        anc.eligibleSlideOrQuestionCount += 1;
+      } else {
+        anc.nonSlideExcludedCount += 1;
+      }
+      if (c.item.isShortcut) {
+        anc.shortcutCount += 1;
+      }
+    }
+  }
+
+  const sortNodes = (list: DriveFolderTreeNode[]) => {
+    list.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant', { numeric: true }));
+    for (const n of list) sortNodes(n.children);
+  };
+
+  const roots = [...nodeMap.values()].filter((n) => n.depth === 0);
+  sortNodes(roots);
+  return roots;
+}
+
+/**
+ * Dynamically finds sibling/parent answer documents (e.g. `*_答案.docx` / `.pdf` / Google Docs)
+ * relative to a selected image folder path.
+ */
+export function findSiblingAnswerDocs(
+  inventory: DriveInventoryReport | null,
+  selectedFolderPath: string
+): DriveInventoryItem[] {
+  if (!inventory || !selectedFolderPath.trim()) return [];
+  const norm = (p: string) =>
+    p
+      .split(/\s*\/\s*/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  const selSegs = norm(selectedFolderPath);
+  const parentPath = selSegs.slice(0, -1).join(' / ');
+  const exactPath = selSegs.join(' / ');
+
+  return inventory.items.filter((it) => {
+    if (it.formatKind === 'image') return false;
+    const itPath = norm(it.folderPath || '').join(' / ');
+    const inSameOrParent = itPath === exactPath || (parentPath.length > 0 && itPath === parentPath);
+    if (!inSameOrParent) return false;
+    const isDoc =
+      it.formatKind === 'doc' ||
+      it.formatKind === 'google_doc' ||
+      it.formatKind === 'pdf' ||
+      /\.docx?$/i.test(it.name);
+    const looksLikeAnswer = /(?:答案|解答|詳解|answer|key|題解)/i.test(it.name);
+    return isDoc && looksLikeAnswer;
+  });
+}
+
+export interface ParsedDocxAnswerCandidate {
+  questionNumber: number;
+  rawAnswerText: string;
+  suggestedUnit?: string;
+  suggestedStructures: string[];
+}
+
+/**
+ * Parses a real `.docx` answer sheet (e.g. `品寬_組織實_第一次考試_練習_答案.docx`)
+ * extracting numbered lines/table rows as UNVERIFIED candidate answers.
+ */
+export async function parseAnswerDocxCandidates(docxBytes: Uint8Array): Promise<{
+  rawLines: string[];
+  candidates: ParsedDocxAnswerCandidate[];
+}> {
+  const zip = await JSZip.loadAsync(docxBytes);
+  const xml = zip.files['word/document.xml']
+    ? await zip.files['word/document.xml'].async('string')
+    : '';
+  if (!xml) return { rawLines: [], candidates: [] };
+
+  // Split by paragraph </w:p> or table row </w:tr> so numbered items stay cleanly separated
+  const rawLines = xml
+    .replace(/<\/w:tc>/gi, ' | ')
+    .replace(/<\/w:p>/gi, '\n')
+    .replace(/<\/w:tr>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .split('\n')
+    .map((line) => line.replace(/\s+/g, ' ').replace(/^\|\s*|\s*\|$/g, '').trim())
+    .filter((line) => line.length > 0);
+
+  const candidates: ParsedDocxAnswerCandidate[] = [];
+  const seenNums = new Set<number>();
+
+  for (const line of rawLines) {
+    // Match "1. Simple squamous epithelium", "01) 單層扁平上皮", "第1題：...", "1 | 單層扁平上皮"
+    const m = line.match(/^(?:第\s*)?(\d{1,3})\s*(?:題)?\s*[.、:：)\]\|]\s*(.+)$/);
+    if (!m) continue;
+    const qNum = Number(m[1]);
+    const answerText = m[2].trim();
+    if (!Number.isInteger(qNum) || qNum <= 0 || !answerText || seenNums.has(qNum)) continue;
+    seenNums.add(qNum);
+
+    const structures = answerText
+      .split(/[,，、;；/|]+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 2)
+      .slice(0, 6);
+
+    candidates.push({
+      questionNumber: qNum,
+      rawAnswerText: answerText,
+      suggestedUnit: suggestUnitFromSourceAndAnswer('', answerText),
+      suggestedStructures: structures,
+    });
+  }
+
+  candidates.sort((a, b) => a.questionNumber - b.questionNumber);
+  return { rawLines, candidates };
+}
+
+export interface ImageAnswerPairingCandidate {
+  id: string;
+  imageItem: DriveInventoryItem;
+  /** Proposed question number — ALWAYS unverified until user confirms! */
+  proposedQuestionNumber?: number;
+  proposedAnswerText: string;
+  suggestedUnit?: string;
+  matchingBasis: 'filename_number_hint_unverified' | 'manual_selection_required';
+  verifiedByUser: boolean;
+}
+
+/**
+ * Generates UNVERIFIED pairing candidates between folder images and parsed DOCX answer items.
+ * Strictly NEVER assumes filename order or array index is the official answer!
+ */
+export function proposeImageAnswerPairings(
+  images: ClassifiedLabImageCandidate[],
+  answerCandidates: ParsedDocxAnswerCandidate[]
+): ImageAnswerPairingCandidate[] {
+  const byQNum = new Map(answerCandidates.map((a) => [a.questionNumber, a]));
+  return images.map((img, idx) => {
+    const hinted =
+      typeof img.filenameOrderHint === 'number' ? byQNum.get(img.filenameOrderHint) : undefined;
+    return {
+      id: `pair_${img.item.id}_${idx}`,
+      imageItem: img.item,
+      proposedQuestionNumber: hinted?.questionNumber,
+      proposedAnswerText: hinted?.rawAnswerText ?? '',
+      suggestedUnit: hinted?.suggestedUnit,
+      matchingBasis: hinted ? 'filename_number_hint_unverified' : 'manual_selection_required',
+      // ALWAYS false until user explicitly inspects image & confirms!
+      verifiedByUser: false,
+    };
+  });
+}
+
+/**
+ * Suggests a unit name from source path or verified answer text (ONLY as an optional suggestion, NEVER forced!).
+ */
+export function suggestUnitFromSourceAndAnswer(
+  sourceText: string,
+  answerText = ''
+): string | undefined {
+  const hay = `${sourceText} ${answerText}`.toLowerCase();
+  if (/上皮|epithel|squamous|cuboidal|columnar|transitional|urothel|pseudostratified|goblet/.test(hay)) {
+    return '上皮組織 (Epithelial Tissue)';
+  }
+  if (/結締|connective|collagen|elastic|reticular|fibroblast|mast cell|adipose|mesenchym|mucoid/.test(hay)) {
+    return '結締組織 (Connective Tissue)';
+  }
+  if (/軟骨|硬骨|骨組織|cartilage|hyaline|fibrocartilage|bone|osteon|chondrocyte/.test(hay)) {
+    return '軟骨與骨組織 (Cartilage & Bone)';
+  }
+  if (/肌|muscle|skeletal|cardiac|smooth muscle|intercalated/.test(hay)) {
+    return '肌肉組織 (Muscle Tissue)';
+  }
+  if (/神經|nerve|neuron|axon|myelin|astrocyte|purkinje|ganglion/.test(hay)) {
+    return '神經組織 (Nervous Tissue)';
+  }
+  if (/血液|骨髓|blood|erythrocyte|neutrophil|eosinophil|basophil|lymphocyte|monocyte|megakaryocyte/.test(hay)) {
+    return '血液與造血 (Blood & Hematopoiesis)';
+  }
+  return undefined;
+}
+
+export interface BatchRollbackResult {
+  batchId: string;
+  deletedCount: number;
+  preservedCount: number;
+  preservedReasons: string[];
+}
+
+/**
+ * Safely rolls back an import batch while strictly preserving any specimen
+ * that already has user notes, annotations, verification, or practice attempts!
+ */
+export async function rollbackImportBatch(
+  batchId: string,
+  database: MedAtlasDatabase = db
+): Promise<BatchRollbackResult> {
+  const allSpecs = await database.labSpecimens.toArray();
+  const batchSpecs = allSpecs.filter((s) => s.importBatchId === batchId);
+  const allAttempts = await database.labPracticeAttempts.toArray();
+  const attemptedIds = new Set(allAttempts.map((a) => a.specimenId));
+
+  let deletedCount = 0;
+  let preservedCount = 0;
+  const preservedReasons: string[] = [];
+
+  for (const spec of batchSpecs) {
+    const hasUserWork =
+      Boolean(spec.personalNotes?.trim()) ||
+      spec.annotations.length > 0 ||
+      spec.verificationStatus !== 'unverified_gallery_only' ||
+      attemptedIds.has(spec.id);
+
+    if (hasUserWork) {
+      preservedCount += 1;
+      preservedReasons.push(`已保留「${spec.nameZh || spec.sourceMaterialTitle}」（已有筆記、標註、核對或作答紀錄）`);
+      continue;
+    }
+
+    await database.labSpecimens.delete(spec.id);
+    deletedCount += 1;
+  }
+
+  return { batchId, deletedCount, preservedCount, preservedReasons };
+}
+

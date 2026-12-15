@@ -85,12 +85,29 @@ export type LabSpecimenVerificationStatus =
   | 'answer_verified'
   | 'mask_confirmed_exam_ready';
 
+export type LabImageAssetRole =
+  | 'real_slide'
+  | 'spotter_question'
+  | 'answer_sheet'
+  | 'teacher_annotated'
+  | 'past_exam_screenshot'
+  | 'frequency_table'
+  | 'handout_figure'
+  | 'unclassified_image';
+
+export type LabExamNumberTag = 'exam_1' | 'exam_2' | 'exam_3' | 'exam_4' | 'other';
+
 export interface LabSlideSpecimen {
   id: string;
   courseId: LabCourseId;
   yearOrCohort: string;
   unitName: string;
   examScopeId?: string;
+  examNumberTag?: LabExamNumberTag;
+  imageAssetRole?: LabImageAssetRole;
+  importBatchId?: string;
+  knowledgePointIds?: string[];
+  suggestedUnitName?: string;
   /** Origin source metadata (NEVER exposed during formal OSPE exam!) */
   sourceType: LabSpecimenSourceType;
   driveFileId?: string;
