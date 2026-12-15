@@ -72,20 +72,27 @@ function regions(frame:PixelFrame,arrows:SlideArrow[],second=false){
  const {width:w,height:h}=frame
  if(w<1||h<1||w*h>1800*1800||frame.data.length!==w*h*4)throw Error('invalid frame')
  const list=parts(frame,arrows,second).sort((a,b)=>a.x-b.x)
- const rows:{box:Part;count:number;size:number}[]=[]
+ const rows:{box:Part;glyphs:Part[];size:number}[]=[]
  for(const p of list){
   const d=height(p)
   const row=rows.findLast(({box:q,size})=>
+   (!second||p.x>=q.r-.15*size&&Math.min(d,size)>=.63*Math.max(d,size)&&
+    Math.abs(q.b-p.b)<=.18*Math.max(d,size)&&p.x-q.r<.9*Math.max(d,size))&&
    p.ink===q.ink&&p.x-q.r<Math.max(d,size)*1.25&&Math.min(d,size)>=.41*Math.max(d,size)&&
    Math.min(q.b,p.b)-Math.max(q.y,p.y)>=.54*Math.min(d,size)&&
    Math.abs(q.b-p.b)<=.42*Math.max(d,size))
-  if(!row){rows.push({box:{...p},count:1,size:d});continue}
+  if(!row){rows.push({box:{...p},glyphs:[p],size:d});continue}
   const a=row.box
-  row.count++;row.size=Math.max(d,row.size)
+  row.glyphs.push(p);row.size=Math.max(d,row.size)
   a.r=Math.max(p.r,a.r);a.y=Math.min(a.y,p.y);a.b=Math.max(a.b,p.b)
  }
- const out:{normal:PracticeMask;tight:PracticeMask}[]=[]
- for(const {box:q,count,size} of rows){
+ const out:{normal:PracticeMask;tight:PracticeMask;glyphs:Part[]}[]=[]
+ for(const {box:q,glyphs,size} of rows){
+  const count=glyphs.length
+  // Reject large, irregular patches of muted background. Only the secondary
+  // palette needs this check. Preserve high-contrast and short primary labels.
+  if(second&&(height(q)>.14*Math.min(w,h)||glyphs.filter(g=>width(g)<=size*1.45&&
+    Math.abs(g.b-q.b)<=.19*size&&height(g)>=size*.63).length<Math.max(3,count*.65)))continue
   if(second&&(count<3||width(q)<size*1.6||height(q)>size*1.35))continue
   if(count<2||width(q)<size*.62||(count===2&&size<Math.max(w,h)*.008))continue
   const pad=Math.max(3,Math.ceil(size*.27))
@@ -93,16 +100,17 @@ function regions(frame:PixelFrame,arrows:SlideArrow[],second=false){
   const r=Math.min(w,q.r+pad*1.6),b=Math.min(h,q.b+pad)
   // Small detached punctuation (e.g. the colon in a two-letter key)
   // can fall between runs when a diagram is downsampled.
-  const prev=out.find(({normal:a})=>Math.abs((a.u+a.w)*w-x)<size*.65&&
+  const prev=!second&&out.find(({normal:a})=>Math.abs((a.u+a.w)*w-x)<size*.65&&
     Math.abs((a.v+a.h/2)*h-(y+b)/2)<size*.27&&Math.abs(a.h*h-(b-y))<size*.48)
   const margin=Math.max(2,Math.ceil(size*.12))
   const tx=Math.max(x,q.x-margin),ty=Math.max(y,q.y-margin)
   const tight={u:tx/w,v:ty/h,w:(Math.min(r,q.r+margin)-tx)/w,h:(Math.min(b,q.b+margin)-ty)/h}
   const normal={u:x/w,v:y/h,w:(r-x)/w,h:(b-y)/h}
   if(prev){
+   prev.glyphs.push(...glyphs)
    prev.normal=union(prev.normal,normal)
    prev.tight=union(prev.tight,tight)
-  }else out.push({normal,tight})
+  }else out.push({normal,tight,glyphs})
  }
  return out
 }
@@ -118,7 +126,7 @@ export function printedMasks(frame:PixelFrame,arrows:SlideArrow[]=[]):PracticeMa
 
 export type AuditIssue='textPage'|'missing'|'overlap'|'excess'|'check'|'ok'|'error'
 export type AuditResult={issue:AuditIssue;coverage:number;masks:PracticeMask[];arrows:SlideArrow[];extra:number;
- beforeCoverage?:number;trimmed?:number;added?:number;retry?:boolean;failure?:'invalidMask'|'decode'|'timeout'|'frame'|'dense'|'analysis'}
+ beforeCoverage?:number;split?:number;trimmed?:number;added?:number;retry?:boolean;failure?:'invalidMask'|'decode'|'timeout'|'frame'|'dense'|'analysis'}
 type ImageSource=Pick<import('../types/labModels').LabSlideSpecimen,
  'annotations'|'answerMaskConfirmed'|'hasEmbeddedAnswerText'|'imageAssetRole'|'isReferenceOnly'>
 
@@ -157,30 +165,79 @@ function surface(f:PixelFrame,masks:PracticeMask[]){
   mostlyBlank:count>0&&(light+dark)/count>.91&&solid<5}
 }
 
+// Only open whitespace between two groups of glyphs. Keep an ink margin
+// on both sides, and keep the mask intact if the tip touches a glyph.
+function splitAtTips(box:PracticeMask,glyphs:Part[],tips:number[][],frame:PixelFrame){
+ const {width:w,height:h,data}=frame
+ const pieces=[box]
+ for(const [u,v] of tips){
+  const index=pieces.findIndex(m=>covers(m,u,v))
+  if(index<0)continue
+  const m=pieces[index]
+  let left=0,right=w
+  for(const g of glyphs){
+   if(g.x<=u*w)left=Math.max(left,g.r)
+   else right=Math.min(right,g.x)
+  }
+  const pad=Math.max(2,Math.ceil(Math.max(...glyphs.map(height))*.1))
+  const end=(left+pad)/w,start=(right-pad)/w
+  if(left&&right<w&&end>m.u&&start<m.u+m.w&&end+1/w<u&&start-1/w>u){
+   // The arrow detector removes entire candidate rectangles before letters
+   // are grouped. Check the original pixels too, in case this is a letter.
+   let ink=false
+   for(let y=Math.floor(m.v*h);!ink&&y<Math.min(h,Math.ceil((m.v+m.h)*h));y++){
+    for(let x=Math.floor(end*w);x<Math.ceil(start*w);x++){
+     const p=(y*w+x)*4,r=data[p],g=data[p+1],b=data[p+2]
+     if(color(r,g,b)||secondary(r,g,b)){ink=true;break}
+    }
+   }
+   if(ink)continue
+   pieces.splice(index,1,{...m,w:end-m.u},{...m,u:start,w:m.u+m.w-start})
+  }
+ }
+ return pieces
+}
+
 export function analyzePractice(s:ImageSource,frame:PixelFrame,detected:SlideArrow[],focus?:number[]):AuditResult{
  const manual=s.annotations.filter(m=>m.kind==='answer_mask').map(m=>({u:m.u,v:m.v,w:m.w||0,h:m.h||0}))
  const invalid=manual.some(m=>![m.u,m.v,m.w,m.h].every(Number.isFinite)||m.u<0||m.v<0||
    m.w<=0||m.h<=0||m.u+m.w>1.0001||m.v+m.h>1.0001)
  const primary=regions(frame,detected)
  const existing=[...manual,...primary.map(r=>r.normal)]
- // Check both corners. A label is not covered merely because its centre is.
- const extraRows=regions(frame,detected,true).filter(({tight:m})=>!existing.some(a=>
-   covers(a,m.u,m.v)&&covers(a,m.u+m.w,m.v+m.h)))
  const before=surface(frame,existing)
- const crowded=before.coverage>=32||existing.length>45
  const protectedPoints=detected.map(a=>[a.u,a.v])
  if(focus)protectedPoints.push(focus)
- let trimmed=0
- const masks=[...primary,...extraRows].map(({normal,tight})=>{
+ const candidates=regions(frame,detected,true)
+ // A second pass may itself be what crowds a previously clear slide.
+ const crowded=before.coverage>=32||existing.length>45||candidates.length>0&&(
+  existing.length+candidates.length>45||surface(frame,[...existing,...candidates.map(r=>r.normal)]).coverage>=32)
+ let trimmed=0,split=0
+ function fit({normal,tight,glyphs}:typeof primary[number],secondary=false){
   const touches=protectedPoints.some(([u,v])=>covers(normal,u,v))
-  if((touches||crowded)&&(tight.w<normal.w||tight.h<normal.h)){
-   // Never trim a manual cover or cut through detected ink to expose a pin.
+  if((touches||crowded||secondary)&&(tight.w<normal.w||tight.h<normal.h)){
    trimmed++
-   return tight
+   if(touches){
+    const pieces=splitAtTips(tight,glyphs,protectedPoints,frame)
+    split+=pieces.length-1
+    return pieces
+   }
+   return [tight]
   }
-  return normal
- })
+  return [normal]
+ }
+ const masks=primary.flatMap(row=>fit(row))
+ // Compare against the actual adjusted boxes. A previously covered label
+ // might otherwise be lost on trimming. Leave manual rectangles untouched.
  const all=[...manual,...masks]
+ let added=0
+ for(const row of candidates){
+  const m=row.tight
+  if(all.some(a=>covers(a,m.u,m.v)&&covers(a,m.u+m.w,m.v+m.h)))continue
+  const pieces=fit(row,true)
+  masks.push(...pieces)
+  all.push(...pieces)
+  added+=pieces.length
+ }
  const {coverage,mostlyBlank}=surface(frame,all)
  const risky=s.isReferenceOnly||s.hasEmbeddedAnswerText||s.imageAssetRole==='teacher_annotated'||s.imageAssetRole==='handout_figure'
  const extra=masks.filter(m=>!manual.some(a=>covers(a,m.u+m.w/2,m.v+m.h/2))).length
@@ -194,8 +251,8 @@ export function analyzePractice(s:ImageSource,frame:PixelFrame,detected:SlideArr
  else if(collision)issue='overlap'
  else if(coverage>=48||all.length>100)issue='excess'
  else if(risky&&!all.length&&(!s.answerMaskConfirmed||s.hasEmbeddedAnswerText))issue='missing'
- else if(crowded||extraRows.length||trimmed||coverage>=32||all.length>45||detected.length!==arrows.length||manual.length&&extra>0)issue='check'
- return {masks:all,coverage,issue,extra,arrows,trimmed,added:extraRows.length,beforeCoverage:before.coverage,
+ else if(crowded||added||trimmed||coverage>=32||all.length>45||detected.length!==arrows.length||manual.length&&extra>0)issue='check'
+ return {masks:all,coverage,issue,extra,arrows,trimmed,split,added,beforeCoverage:before.coverage,
   ...(invalid?{failure:'invalidMask' as const}:{})}
 }
 export function isHeld(issue:AuditIssue){return issue!=='ok'&&issue!=='check'}

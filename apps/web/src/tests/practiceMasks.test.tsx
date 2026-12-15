@@ -5,7 +5,7 @@ import {createRoot} from 'react-dom/client'
 import {afterEach,expect,it,vi} from 'vitest'
 import type {LabSlideSpecimen as Spec} from '../types/labModels'
 import {SlidePractice} from '../components/SlidePractice'
-import {scanPractice,summary,type Row} from '../engines/practiceAudit'
+import {inspectFrame,scanPractice,summary,type Row} from '../engines/practiceAudit'
 import {analyzePractice,printedMasks} from '../engines/practiceMasks'
 import * as vision from '../engines/slideMarks'
 
@@ -265,4 +265,47 @@ it('reports decode failure without serializing private exception details or a du
  expect(rows[0].failure).toBe('decode')
  expect(JSON.stringify(rows)).not.toContain('hidden source')
  expect(summary(2,[rows[0],rows[0]]).complete).toBe(false)
+})
+
+it('splits between words only when the original pixels are clear, including strokes suppressed as pointers',()=>{
+ const f=makeFrame()
+ f.letters(100,100,2,[0,0,0]);f.letters(160,100,2,[0,0,0])
+ const a={u:150/600,v:110/360,x:147/600,y:94/360,w:7/600,h:36/360,number:4}
+ const result=analyzePractice(sample,f,[a])
+ expect(result.split).toBe(1)
+ expect(result.issue).toBe('check')
+ expect(covered(result.masks,150,110)).toBe(false)
+ for(const x of [100,139,160,199])expect(covered(result.masks,x,110)).toBe(true)
+ f.paint(149,101,3,23,[0,0,0])
+ const blocked=analyzePractice(sample,f,[a])
+ expect(blocked.split).toBe(0)
+ expect(blocked.issue).toBe('overlap')
+ expect(covered(blocked.masks,150,110)).toBe(true)
+})
+it('ignores uneven secondary fragments and broad muted shapes while retaining aligned labels',()=>{
+ const f=makeFrame()
+ for(let i=0;i<4;i++){
+  f.letters(50+23*i,50+8*(i%2),1,[112,112,112])
+  const x=60+i*105
+  f.paint(x,180,8,85,[112,112,112]);f.paint(x+56,180,8,85,[112,112,112]);f.paint(x,216,60,7,[112,112,112])
+ }
+ f.letters(200,114,5,[112,112,112])
+ const result=analyzePractice(sample,f,[])
+ expect(result.added).toBe(1)
+ expect(covered(result.masks,52,54)).toBe(false)
+ expect(covered(result.masks,62,202)).toBe(false)
+ expect(covered(result.masks,201,115)).toBe(true)
+})
+it('uses a bounded preview after repeated dense frames, without clearing the slide for practice',()=>{
+ const f=makeFrame()
+ for(let x=0;x<590;x+=6)for(let y=0;y<350;y+=10){
+  f.paint(x,y,2,7,[0,0,0]);f.paint(x+2,y,2,2,[0,0,0])
+ }
+ const frame=vi.spyOn(vision,'slideFrame').mockImplementation((_,max)=>
+  ((max||1800)>=720?f:makeFrame()) as unknown as ImageData)
+ vi.spyOn(vision,'findArrows').mockReturnValue([])
+ const audited=inspectFrame(sample,new Image())
+ expect(frame.mock.calls.map(c=>c[1])).toEqual([1800,1200,720,360])
+ expect(audited.retry).toBe(true)
+ expect(audited.issue).toBe('excess')
 })

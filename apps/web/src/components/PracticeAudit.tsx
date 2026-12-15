@@ -81,7 +81,8 @@ function Run({restart}:{restart:()=>void}){
    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))',gap:8}}>
     {Object.entries(labels).map(([k,title])=><button className="btn" key={k} aria-pressed={filter===k} onClick={()=>{choose(k);select(0)}}>{title} · {report.counts[k]}</button>)}
    </div>
-   <div>已縮小自動遮罩邊距 {rows.filter(r=>r.trimmed).length} 張 · 第二次偵測補遮 {rows.filter(r=>r.added).length} 張 · 降低解析度重試 {rows.filter(r=>r.retry).length} 張</div>
+   <div>已縮小自動遮罩邊距 {rows.filter(r=>r.trimmed).length} 張 · 第二次偵測補遮 {rows.filter(r=>r.added).length} 張 · 避開箭尖拆框 {rows.filter(r=>r.split).length} 張 · 降低解析度重試 {rows.filter(r=>r.retry).length} 張</div>
+   <small>已獲得分析結果 {rows.length-report.counts.error} 張，仍需處理 {report.counts.error} 張。補遮與拆框均為自動判斷。</small>
    <p>每張只計一個主要結果。自由練習會跳過疑似大綱或空白頁，隱藏疑似漏遮、遮到箭尖、遮罩過多及錯誤的圖片。自動檢查仍可能漏判，原圖與手繪遮罩均保留。</p>
    <div className="row" style={{flexWrap:'wrap',gap:8}}>
     <button className="btn" onClick={()=>{choose('');select(0)}}>所有需留意的圖片</button>
@@ -95,6 +96,7 @@ function Run({restart}:{restart:()=>void}){
    {selected&&<>
     <strong>第 {selection} 張 · {selected.failure?failures[selected.failure]:labels[selected.issue]}</strong>
     {!selected.failure&&<div>遮罩範圍約 {selected.beforeCoverage}% → {selected.coverage}% · 縮小 {selected.trimmed||0} 個邊框 · 補遮 {selected.added||0} 處 · 偵測到 {selected.arrows} 支箭頭</div>}
+    {!!selected.split&&<small>在文字間的空隙拆開遮罩 {selected.split} 處，請對照箭尖是否可見。</small>}
     {selected.retry&&<small>原圖標記太多，改用縮圖檢查，請核對細字。</small>}
     <Preview key={selection} s={pool[selection-1]}/>
    </>}

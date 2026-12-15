@@ -16,9 +16,9 @@ class InspectionError extends Error{
  constructor(code:Failure){super(code);this.code=code}
 }
 export type Row={n:number;issue:AuditIssue;coverage:number;maskCount:number;arrows:number;extra:number;
- beforeCoverage?:number;trimmed?:number;added?:number;retry?:boolean;failure?:Failure}
+ beforeCoverage?:number;split?:number;trimmed?:number;added?:number;retry?:boolean;failure?:Failure}
 export function inspectFrame(s:Spec,img:HTMLImageElement,focus?:number[]):AuditResult{
- for(const size of [1800,1200]){
+ for(const size of [1800,1200,720,360]){
   let frame
   try{frame=slideFrame(img,size)}catch{throw new InspectionError('frame')}
   try{
@@ -35,7 +35,7 @@ export function inspectFrame(s:Spec,img:HTMLImageElement,focus?:number[]):AuditR
 }
 export function summary(total:number,rows:Row[]){
  const counts=Object.fromEntries(Object.keys(labels).map(k=>[k,rows.filter(r=>r.issue===k).length]))
- return {version:2,total,processed:rows.length,complete:rows.length===total&&total>0&&rows.every((r,i)=>r.n===i+1),counts,rows}
+ return {version:3,total,processed:rows.length,complete:rows.length===total&&total>0&&rows.every((r,i)=>r.n===i+1),counts,rows}
 }
 export async function inspect(s:Spec):Promise<AuditResult>{
  const img=new Image()
@@ -61,7 +61,7 @@ export async function scanPractice(pool:Spec[],signal:AbortSignal,progress:(row:
   try{
    const result=await read(pool[i])
    row={n:i+1,issue:result.issue,coverage:result.coverage,maskCount:result.masks.length,arrows:result.arrows.length,extra:result.extra,
-    beforeCoverage:result.beforeCoverage,trimmed:result.trimmed,added:result.added,retry:result.retry,failure:result.failure}
+    beforeCoverage:result.beforeCoverage,split:result.split,trimmed:result.trimmed,added:result.added,retry:result.retry,failure:result.failure}
   }catch(e){
    row={n:i+1,issue:'error',coverage:0,maskCount:0,arrows:0,extra:0,failure:e instanceof InspectionError?e.code:'analysis'}
   }
