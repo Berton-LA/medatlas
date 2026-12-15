@@ -1,0 +1,4 @@
+repo: mattpocock/skills
+path: skills/engineering/tdd
+commit: 830563b137a12139f022e76a3cdea95617620e44
+license: MIT
