@@ -104,6 +104,7 @@ export interface OllamaModelInfo {
   parameterSize?: string;
   quantizationLevel?: string;
   supportsVision: boolean;
+  supportsThinking?: boolean;
 }
 
 export interface OllamaProbeResult {
@@ -112,6 +113,25 @@ export interface OllamaProbeResult {
   models: OllamaModelInfo[];
   error?: string;
   checkedAt: string;
+}
+
+/**
+ * Prevents stale failed probe results from permanently blocking reconnection.
+ * Failed probes expire quickly (default 10s), while successful probes stay fresh for 60s.
+ */
+export function shouldReprobeOllama(
+  probe: OllamaProbeResult | null,
+  options?: { failedTtlMs?: number; successTtlMs?: number; nowMs?: number }
+): boolean {
+  if (!probe) return true;
+  const now = options?.nowMs ?? Date.now();
+  const checkedMs = Date.parse(probe.checkedAt || '');
+  if (Number.isNaN(checkedMs)) return true;
+  const age = now - checkedMs;
+  if (!probe.connected) {
+    return age >= (options?.failedTtlMs ?? 10_000);
+  }
+  return age >= (options?.successTtlMs ?? 60_000);
 }
 
 export type AiStatusCode =
@@ -457,12 +477,16 @@ export async function probeOllamaConnection(
         /vl|vision|llava|minicpm-v|moondream|bakllava|gemma3|llama3\.2-vision|pixtral/.test(lower) ||
         fams.includes('clip') ||
         fams.includes('mllama');
+      const supportsThinking =
+        /qwen3|deepseek-r1|qwq|r1:|thinking|o1|o3/.test(lower) ||
+        fams.includes('qwen3');
       return {
         name: m.name,
         sizeBytes: m.size ?? 0,
         parameterSize: m.details?.parameter_size,
         quantizationLevel: m.details?.quantization_level,
         supportsVision,
+        supportsThinking,
       };
     });
 
@@ -820,6 +844,7 @@ export async function streamOllamaChat(params: {
   timeoutMs?: number;
   signal?: AbortSignal;
   onToken?: (delta: string, accumulated: string) => void;
+  onThinkingToken?: (delta: string, accumulatedThinking: string) => void;
   fetchImpl?: typeof fetch;
 }): Promise<StreamGenerationResult> {
   const check = isSafePrivateOllamaUrl(params.baseUrl);
@@ -827,16 +852,26 @@ export async function streamOllamaChat(params: {
     throw new Error(check.reason ?? '不允許的 Ollama 連線位址');
   }
   const fetchFn = params.fetchImpl ?? fetch;
-  const timeoutMs = params.timeoutMs ?? 90_000;
+  // Cold-start friendly timeout (default 180s for qwen3:4b / 7b model load into VRAM)
+  const timeoutMs = params.timeoutMs ?? 180_000;
   const controller = new AbortController();
   let timedOut = false;
 
   const onExternalAbort = () => controller.abort();
   params.signal?.addEventListener('abort', onExternalAbort, { once: true });
-  const timer = setTimeout(() => {
+
+  // Sliding idle timer: resets whenever a streaming token or thinking chunk arrives!
+  let timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
   }, timeoutMs);
+  const resetIdleTimer = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+  };
 
   const startedAt = Date.now();
   try {
@@ -861,6 +896,7 @@ export async function streamOllamaChat(params: {
     }
 
     let accumulated = '';
+    let accumulatedThinking = '';
     let evalCount: number | undefined;
     let evalDurationNs: number | undefined;
 
@@ -872,6 +908,7 @@ export async function streamOllamaChat(params: {
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
+        resetIdleTimer();
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
         buffer = lines.pop() ?? '';
@@ -880,13 +917,17 @@ export async function streamOllamaChat(params: {
           const line = rawLine.trim();
           if (!line) continue;
           const chunk = JSON.parse(line) as {
-            message?: { content?: string };
+            message?: { content?: string; thinking?: string };
             done?: boolean;
             eval_count?: number;
             eval_duration?: number;
             error?: string;
           };
           if (chunk.error) throw new Error(`Ollama 模型錯誤：${chunk.error}`);
+          if (chunk.message?.thinking) {
+            accumulatedThinking += chunk.message.thinking;
+            params.onThinkingToken?.(chunk.message.thinking, accumulatedThinking);
+          }
           if (chunk.message?.content) {
             accumulated += chunk.message.content;
             params.onToken?.(chunk.message.content, accumulated);
@@ -899,10 +940,14 @@ export async function streamOllamaChat(params: {
       }
       if (buffer.trim()) {
         const tail = JSON.parse(buffer.trim()) as {
-          message?: { content?: string };
+          message?: { content?: string; thinking?: string };
           eval_count?: number;
           eval_duration?: number;
         };
+        if (tail.message?.thinking) {
+          accumulatedThinking += tail.message.thinking;
+          params.onThinkingToken?.(tail.message.thinking, accumulatedThinking);
+        }
         if (tail.message?.content) {
           accumulated += tail.message.content;
           params.onToken?.(tail.message.content, accumulated);
@@ -911,16 +956,19 @@ export async function streamOllamaChat(params: {
         if (tail.eval_duration) evalDurationNs = tail.eval_duration;
       }
     } else {
-      // Fallback for non-streaming Response implementations in tests
       const textBody = await res.text();
       for (const rawLine of textBody.split('\n')) {
         const line = rawLine.trim();
         if (!line) continue;
         const chunk = JSON.parse(line) as {
-          message?: { content?: string };
+          message?: { content?: string; thinking?: string };
           eval_count?: number;
           eval_duration?: number;
         };
+        if (chunk.message?.thinking) {
+          accumulatedThinking += chunk.message.thinking;
+          params.onThinkingToken?.(chunk.message.thinking, accumulatedThinking);
+        }
         if (chunk.message?.content) {
           accumulated += chunk.message.content;
           params.onToken?.(chunk.message.content, accumulated);

@@ -83,6 +83,13 @@ import {
 import { generateEventId } from '../engines/syncEngine';
 import { computeBytesSha256 } from '../engines/materialBlobSync';
 import { AiTutorSidebarPanel } from './AiTutorSidebarPanel';
+import { db } from '../db/medatlasDb';
+import { googleAuthManager } from '../engines/googleAuthManager';
+import {
+  fetchAuthorizedDriveMaterialContent,
+  type DriveInventoryItem,
+} from '../engines/driveMaterialLibrary';
+import { loadUnifiedDriveInventory } from '../engines/knowledgeIndexEngine';
 
 // Configure PDF.js worker gracefully for both HTTPS PWA and standalone offline file:// builds
 try {
@@ -95,6 +102,7 @@ try {
 }
 
 interface Props {
+  isOnline?: boolean;
   materials: Material[];
   versions: MaterialVersion[];
   knowledgePoints: KnowledgePoint[];
@@ -102,6 +110,7 @@ interface Props {
   videos: VideoAsset[];
   bookmarks: VideoBookmark[];
   ankiCards: AnkiCardRecord[];
+  pendingQuestions?: PendingTutorQuestion[];
   settings: AppSettings;
   activeMaterialId: string;
   activePageNum: number;
@@ -113,6 +122,7 @@ interface Props {
   onSaveBookmark: (bmk: VideoBookmark) => Promise<void>;
   onImportSubtitles: (videoId: string, rawText: string) => Promise<void>;
   onQueueTutorQuestion: (q: PendingTutorQuestion) => Promise<void>;
+  onDeletePendingQuestion?: (id: string) => Promise<void>;
   onSaveAnkiCards: (cards: AnkiCardRecord[]) => Promise<void>;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onMigrateVersionInk: (migratedLayers: InkLayer[], targetVersionId: string) => Promise<void>;
@@ -122,6 +132,7 @@ interface Props {
 type ToolMode = 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'occlusion' | 'crop_ai';
 
 export const ReaderWorkspace: React.FC<Props> = ({
+  isOnline = true,
   materials,
   versions,
   knowledgePoints,
@@ -129,6 +140,7 @@ export const ReaderWorkspace: React.FC<Props> = ({
   videos,
   bookmarks,
   ankiCards,
+  pendingQuestions = [],
   settings,
   activeMaterialId,
   activePageNum,
@@ -140,6 +152,7 @@ export const ReaderWorkspace: React.FC<Props> = ({
   onSaveBookmark,
   onImportSubtitles,
   onQueueTutorQuestion,
+  onDeletePendingQuestion,
   onSaveAnkiCards,
   onUpdateSettings,
   onMigrateVersionInk,
@@ -165,7 +178,9 @@ export const ReaderWorkspace: React.FC<Props> = ({
 
   // PDF binary bytes, rendered canvas size, and REAL per-page PDF.js / local OCR text index
   const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
-  const [pdfStatus, setPdfStatus] = useState<string>('載入測試教材 PDF 中...');
+  const [missingRealPdf, setMissingRealPdf] = useState(false);
+  const [refetchingRealPdf, setRefetchingRealPdf] = useState(false);
+  const [pdfStatus, setPdfStatus] = useState<string>('準備載入教材 PDF...');
   const [pageSize, setPageSize] = useState({ width: 595, height: 842 });
   const [pageTextIndex, setPageTextIndex] = useState<Record<number, PageTextEntry>>({});
   const [indexingStatus, setIndexingStatus] = useState<string | null>(null);
@@ -235,11 +250,80 @@ export const ReaderWorkspace: React.FC<Props> = ({
     }
   }, [jumpToBookmark]);
 
-  // Load or generate [測試資料] PDF bytes whenever material or version changes
+  const handleRefetchRealDrivePdf = async () => {
+    if (!activeMaterial?.externalItemId) return;
+    const token = googleAuthManager.getValidToken('materials_readonly');
+    if (!token) {
+      setPdfStatus('尚未取得 Google Drive 教材唯讀權限，請先至「同步與獨立啟用」恢復連線後再重新取得原檔。');
+      return;
+    }
+    setRefetchingRealPdf(true);
+    setPdfStatus('正在從 Google Drive 重新取得真實教材原檔...');
+    try {
+      const inv = await loadUnifiedDriveInventory();
+      const invItem: DriveInventoryItem = inv?.items.find((i) => i.id === activeMaterial.externalItemId) ?? {
+        id: activeMaterial.externalItemId,
+        name: activeMaterial.title,
+        originalSourceName: activeMaterial.title,
+        mimeType: 'application/pdf',
+        formatKind: 'pdf',
+        courseBucket: activeMaterial.subject,
+        category: 'teacher_slides',
+        credibilityTier: 'C',
+        classification: activeMaterial.classification ?? 'campus_restricted',
+        folderPath: 'Google Drive',
+        canDownload: true,
+        viewOnlyRestricted: false,
+        isShortcut: false,
+        shortcutResolutionStatus: 'not_shortcut',
+        contentVerified: false,
+        linkedKnowledgePointIds: [],
+        sourceOrigin: 'google_drive_api',
+      };
+      const fetched = await fetchAuthorizedDriveMaterialContent({ accessToken: token, item: invItem });
+      if (!fetched.bytes) {
+        setPdfStatus(fetched.notice);
+        return;
+      }
+      const now = new Date().toISOString();
+      const selectedVer = versions.find((v) => v.versionId === selectedVersionId);
+      const updatedVer: MaterialVersion = {
+        versionId: selectedVer?.versionId ?? activeMaterial.currentVersionId,
+        materialId: activeMaterial.id,
+        versionNum: selectedVer?.versionNum ?? 1,
+        sha256: fetched.contentSha256 ?? selectedVer?.sha256 ?? `drive_${activeMaterial.externalItemId}`,
+        fileName: fetched.fileName,
+        pageCount: selectedVer?.pageCount ?? 1,
+        pageFingerprints: selectedVer?.pageFingerprints ?? [],
+        pageTextIndex: selectedVer?.pageTextIndex,
+        discoveredAt: selectedVer?.discoveredAt ?? now,
+        downloadedAt: now,
+        localBlob: new Blob([new Uint8Array(fetched.bytes)], { type: fetched.mimeType }),
+        isTestFixture: false,
+      };
+      if (onSaveMaterialVersion) {
+        await onSaveMaterialVersion({ ...activeMaterial, syncStatus: 'downloaded', updatedAt: now }, updatedVer);
+      }
+      setMissingRealPdf(false);
+      setPdfBytes(fetched.bytes);
+      setPdfStatus(`已重新取得真實 Google Drive PDF：「${fetched.fileName}」（原檔唯讀）`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('AUTH_EXPIRED_401')) {
+        googleAuthManager.markTokenExpired('materials_readonly', msg);
+      }
+      setPdfStatus(`重新取得原檔失敗：${msg}`);
+    } finally {
+      setRefetchingRealPdf(false);
+    }
+  };
+
+  // Load real PDF bytes; NEVER fabricate a sample PDF to impersonate a missing real material!
   useEffect(() => {
     let cancelled = false;
     async function loadPdf() {
       if (!activeMaterial) return;
+      setMissingRealPdf(false);
       if (activeMaterial.accessPolicy === 'view_only') {
         setPdfBytes(null);
         setPageTextIndex({});
@@ -256,14 +340,27 @@ export const ReaderWorkspace: React.FC<Props> = ({
         const syncedBytes = new Uint8Array(await selectedVer.localBlob.arrayBuffer());
         if (!cancelled) {
           setPdfBytes(syncedBytes);
-          setPdfStatus(`已載入本機／跨裝置同步 PDF：「${selectedVer.fileName}」（SHA-256 已驗證，原檔唯讀）`);
+          setPdfStatus(`已載入真實本機／快取 PDF：「${selectedVer.fileName}」（SHA-256 已驗證，原檔唯讀）`);
         }
         return;
       }
-      setPdfStatus('正在產生 [測試資料] 離線教材 PDF（您亦可隨時匯入自己的真實本機 PDF）...');
+      // Production rule: NEVER auto-generate a sample PDF when a real material's PDF blob is missing!
+      if (!activeMaterial.isTestFixture) {
+        if (!cancelled) {
+          setPdfBytes(null);
+          setMissingRealPdf(true);
+          setPdfStatus(
+            '此真實教材目前尚未快取本機 PDF 原檔（已禁止自動生成示範 PDF 冒充教材）。請點擊下方「重新取得原檔」或「載入本機 PDF」。'
+          );
+        }
+        return;
+      }
+
+      // Only explicit test fixtures may render the clearly labeled [測試資料] sample PDF
+      setPdfStatus('正在載入 [測試資料] 範例 PDF（點右上角「載入本機 PDF」可開啟真實共筆或簡報）...');
       const bytes = await generateSampleMedicalPdfBytes(
         activeKp?.titleEn ?? activeMaterial.subject,
-        `${activeMaterial.subject} | ${activeMaterial.isTestFixture ? 'TEST FIXTURE' : 'USER PDF'}`,
+        `${activeMaterial.subject} | TEST FIXTURE`,
         [
           `Subject: ${activeMaterial.subject}  |  National Exam: ${activeKp?.moexSubject ?? ''}`,
           `Core Mechanism: ${activeKp?.keyTermsEn.join(' / ') ?? ''}`,
@@ -273,11 +370,7 @@ export const ReaderWorkspace: React.FC<Props> = ({
       );
       if (!cancelled) {
         setPdfBytes(bytes);
-        setPdfStatus(
-          activeMaterial.isTestFixture
-            ? '目前顯示 [測試資料] 離線 PDF；點右上角「載入本機 PDF」可立即開啟您自己的共筆或簡報。'
-            : '已載入本機 PDF（原檔唯讀）'
-        );
+        setPdfStatus('目前顯示 [測試資料] 離線範例 PDF（正式閱讀請自課程知識庫／Google Drive 開啟真實教材）。');
       }
     }
     loadPdf();
@@ -286,7 +379,7 @@ export const ReaderWorkspace: React.FC<Props> = ({
     };
   }, [activeMaterial?.id, selectedVersionId]);
 
-  // Extract REAL per-page PDF.js text index across all pages whenever pdfBytes loads
+  // Extract REAL per-page PDF.js text index across all pages whenever pdfBytes loads & persist to Knowledge Index
   useEffect(() => {
     let cancelled = false;
     async function extractFullIndex() {
@@ -303,19 +396,44 @@ export const ReaderWorkspace: React.FC<Props> = ({
           }
         });
         if (!cancelled) {
+          let finalIndex: Record<number, PageTextEntry> = { ...extracted };
           setPageTextIndex((prev) => {
             const merged: Record<number, PageTextEntry> = { ...extracted };
-            // Preserve any existing local OCR results for scanned pages
             for (const [k, v] of Object.entries(prev)) {
               const pn = Number(k);
               if (v.source === 'local_ocr' && (!merged[pn] || merged[pn].charCount < v.charCount)) {
                 merged[pn] = v;
               }
             }
+            finalIndex = merged;
             return merged;
           });
           const nonEmptyCount = Object.values(extracted).filter((e) => e.charCount > 0).length;
           setIndexingStatus(`PDF.js 已完成真實文字索引：共 ${pdf.numPages} 頁（${nonEmptyCount} 頁具文字層）`);
+
+          // Persist real material text index into unified IndexedDB knowledge index so Course KB reflects it immediately!
+          if (activeMaterial && !activeMaterial.isTestFixture) {
+            const ver = versions.find((v) => v.versionId === selectedVersionId);
+            const fileId = activeMaterial.externalItemId ?? activeMaterial.id;
+            await db.materialKnowledgeIndices.put({
+              fileId,
+              materialId: activeMaterial.id,
+              name: ver?.fileName ?? activeMaterial.title,
+              folderPath: activeMaterial.sourceType === 'gdrive' ? 'Google Drive 已開啟教材' : '本機匯入教材',
+              courseBucket: activeMaterial.subject,
+              category: 'teacher_slides',
+              modifiedTime: activeMaterial.updatedAt,
+              version: ver ? String(ver.versionNum) : '1',
+              contentSha256: ver?.sha256,
+              pageCount: pdf.numPages,
+              pageTextIndex: finalIndex,
+              ocrPageNums: Object.values(finalIndex)
+                .filter((e) => e.source === 'local_ocr')
+                .map((e) => e.pageNum),
+              indexedAt: new Date().toISOString(),
+              status: 'indexed',
+            });
+          }
         }
       } catch {
         if (!cancelled) setIndexingStatus('PDF 文字層解析受限；若為掃描檔可使用「本機 OCR 掃描本頁」。');
@@ -1251,6 +1369,35 @@ export const ReaderWorkspace: React.FC<Props> = ({
                 依合規規則禁止側錄或繞過下載限制。您仍可在右側建立影片時間點「記下此刻」書籤、手寫獨立白紙筆記與整理題庫。
               </span>
             </div>
+          ) : missingRealPdf ? (
+            <div id="missing-real-pdf-banner" className="notice-banner notice-warn stack-sm">
+              <strong>找不到此真實教材的本機 PDF 原檔（已禁止自動生成示範 PDF 冒充教材）</strong>
+              <span className="small">
+                既有手寫筆記與版本索引均完整保留。請點擊下方按鈕從 Google Drive 重新取得原檔，或由右上角「載入本機 PDF」匯入。
+              </span>
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                {activeMaterial?.externalItemId && (
+                  <button
+                    id="btn-refetch-real-drive-pdf"
+                    className="btn btn-sm btn-primary"
+                    disabled={refetchingRealPdf || !isOnline}
+                    onClick={() => void handleRefetchRealDrivePdf()}
+                  >
+                    {refetchingRealPdf ? '正在重新取得原檔...' : '從 Google Drive 重新取得原檔'}
+                  </button>
+                )}
+                {activeMaterial?.originalUrl && (
+                  <a
+                    href={activeMaterial.originalUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn btn-sm"
+                  >
+                    開啟 Google Drive 原頁
+                  </a>
+                )}
+              </div>
+            </div>
           ) : (
             <div className="reader-canvas-stage">
               <div
@@ -1604,9 +1751,11 @@ export const ReaderWorkspace: React.FC<Props> = ({
                 </div>
               ) : (
                 <AiTutorSidebarPanel
+                  isOnline={isOnline}
                   activeMaterial={activeMaterial}
                   selectedVersionId={selectedVersionId}
                   currentPageNum={pageNum}
+                  totalPages={totalPages}
                   pageTextIndex={pageTextIndex}
                   selectedPassage={selectedPassage}
                   strokesCount={strokes.length}
@@ -1616,12 +1765,14 @@ export const ReaderWorkspace: React.FC<Props> = ({
                   ocrBusy={ocrBusy}
                   settings={settings}
                   ankiCards={ankiCards}
+                  pendingQuestions={pendingQuestions}
                   onUpdateSettings={onUpdateSettings}
                   onUpdateMaterialMeta={handleUpdateCurrentMaterialMeta}
                   onJumpToPage={(targetPage) =>
                     setPageNum(Math.max(1, Math.min(totalPages, targetPage)))
                   }
                   onQueueTutorQuestion={onQueueTutorQuestion}
+                  onDeletePendingQuestion={onDeletePendingQuestion}
                   onSaveAnkiCards={onSaveAnkiCards}
                   externalActionSignal={tutorActionSignal}
                 />

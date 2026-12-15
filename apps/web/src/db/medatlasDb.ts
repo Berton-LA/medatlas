@@ -19,6 +19,48 @@ import type {
   VideoBookmark,
 } from '../types/models';
 
+export interface StoredDriveInventoryRecord {
+  id: 'singleton';
+  updatedAt: string;
+  migratedFrom?: string;
+  report: unknown;
+}
+
+export interface MaterialKnowledgeIndexRecord {
+  fileId: string;
+  materialId: string;
+  name: string;
+  folderPath: string;
+  courseBucket: string;
+  cohortYear?: string;
+  instructorHint?: string;
+  chapterHint?: string;
+  category: string;
+  modifiedTime?: string;
+  version?: string;
+  md5Checksum?: string;
+  contentSha256?: string;
+  pageCount: number;
+  pageTextIndex: Record<number, import('../types/models').PageTextEntry>;
+  ocrPageNums: number[];
+  indexedAt: string;
+  status: 'indexed' | 'view_only' | 'failed';
+  errorMessage?: string;
+}
+
+export interface ManualUnitOverrideRecord {
+  id: string; // `${unitId}::${stage}`
+  unitId: string;
+  stage: string;
+  driveFileId?: string;
+  materialId?: string;
+  pageNum?: number;
+  customTitle?: string;
+  customNote?: string;
+  verifiedByUser: boolean;
+  updatedAt: string;
+}
+
 export class MedAtlasDatabase extends Dexie {
   knowledgePoints!: Table<KnowledgePoint, string>;
   materials!: Table<Material, string>;
@@ -37,6 +79,9 @@ export class MedAtlasDatabase extends Dexie {
   localBackups!: Table<LocalBackupRecord, string>;
   ankiCards!: Table<AnkiCardRecord, string>;
   settings!: Table<AppSettings, string>;
+  driveInventories!: Table<StoredDriveInventoryRecord, string>;
+  materialKnowledgeIndices!: Table<MaterialKnowledgeIndexRecord, string>;
+  manualUnitOverrides!: Table<ManualUnitOverrideRecord, string>;
 
   constructor(dbName = 'MedAtlasV2DB') {
     super(dbName);
@@ -62,6 +107,11 @@ export class MedAtlasDatabase extends Dexie {
     });
     this.version(3).stores({
       ankiCards: 'id, materialId, versionId, pageNum, createdAt',
+    });
+    this.version(4).stores({
+      driveInventories: 'id, updatedAt',
+      materialKnowledgeIndices: 'fileId, materialId, courseBucket, category, indexedAt, status',
+      manualUnitOverrides: 'id, unitId, stage, updatedAt',
     });
   }
 }

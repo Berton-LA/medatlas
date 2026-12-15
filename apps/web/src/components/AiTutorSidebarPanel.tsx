@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckSquare,
   Download,
@@ -36,6 +36,7 @@ import {
   resolveMaterialClassification,
   runRealPdfLocalRetrieval,
   setLocalOnlyCloudApiKey,
+  shouldReprobeOllama,
   streamCloudFreeTierChat,
   streamOllamaChat,
   type OllamaProbeResult,
@@ -43,14 +44,15 @@ import {
   type TutorChatMessage,
   type TutorSourceScopes,
 } from '../engines/aiTutorEngine';
-import { CORE_THREE_UNIT_GRAPHS } from '../engines/driveMaterialLibrary';
 import { generateEventId } from '../engines/syncEngine';
 import type { CroppedRegionCapture } from '../engines/pdfTextEngine';
 
 interface Props {
+  isOnline?: boolean;
   activeMaterial?: Material;
   selectedVersionId: string;
   currentPageNum: number;
+  totalPages?: number;
   pageTextIndex: Record<number, PageTextEntry>;
   selectedPassage: string;
   strokesCount: number;
@@ -60,18 +62,22 @@ interface Props {
   ocrBusy: boolean;
   settings: AppSettings;
   ankiCards: AnkiCardRecord[];
+  pendingQuestions?: PendingTutorQuestion[];
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onUpdateMaterialMeta?: (patch: Partial<Material>) => Promise<void>;
   onJumpToPage: (pageNum: number) => void;
   onQueueTutorQuestion: (q: PendingTutorQuestion) => Promise<void>;
+  onDeletePendingQuestion?: (id: string) => Promise<void>;
   onSaveAnkiCards: (cards: AnkiCardRecord[]) => Promise<void>;
   externalActionSignal?: { action: TutorAction; seq: number } | null;
 }
 
 export const AiTutorSidebarPanel: React.FC<Props> = ({
+  isOnline = true,
   activeMaterial,
   selectedVersionId,
   currentPageNum,
+  totalPages = 1,
   pageTextIndex,
   selectedPassage,
   strokesCount,
@@ -81,17 +87,20 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
   ocrBusy,
   settings,
   ankiCards,
+  pendingQuestions = [],
   onUpdateSettings,
   onUpdateMaterialMeta,
   onJumpToPage,
   onQueueTutorQuestion,
+  onDeletePendingQuestion,
   onSaveAnkiCards,
   externalActionSignal,
 }) => {
   const [showConfig, setShowConfig] = useState(false);
   const [ollamaUrl, setOllamaUrl] = useState(settings.localAiBaseUrl || DEFAULT_OLLAMA_BASE_URL);
   const [ollamaModel, setOllamaModel] = useState(settings.localAiModel || '');
-  const [timeoutSec, setTimeoutSec] = useState(Math.round((settings.localAiTimeoutMs ?? 90_000) / 1000));
+  // Cold-start friendly default 180s (for qwen3:4b / 7b first-load into VRAM)
+  const [timeoutSec, setTimeoutSec] = useState(Math.round((settings.localAiTimeoutMs ?? 180_000) / 1000));
   const [ollamaProbe, setOllamaProbe] = useState<OllamaProbeResult | null>(null);
   const [probing, setProbing] = useState(false);
 
@@ -100,7 +109,7 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
   const [cloudApiKeyInput, setCloudApiKeyInput] = useState(() => getLocalOnlyCloudApiKey(cloudProvider));
   const [persistKeyLocally, setPersistKeyLocally] = useState(false);
 
-  // AI Tutor source scope toggles (6. 允許使用者切換資料來源範圍)
+  // AI Tutor source scope toggles
   const [sourceScopes, setSourceScopes] = useState<TutorSourceScopes>(DEFAULT_TUTOR_SOURCE_SCOPES);
 
   // Conversation state (multi-turn!)
@@ -110,6 +119,7 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
   const [showGradeBox, setShowGradeBox] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [streamingText, setStreamingText] = useState('');
+  const [streamingThinking, setStreamingThinking] = useState('');
   const [lastError, setLastError] = useState<string | null>(null);
   const [infoBanner, setInfoBanner] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -117,7 +127,11 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
 
   const currentPageEntry = pageTextIndex[currentPageNum];
   const currentPageText = currentPageEntry?.text ?? '';
-  const hasExtractedPdfText = Object.values(pageTextIndex).some((e) => e.charCount > 0);
+  const readPageCount = useMemo(
+    () => Object.values(pageTextIndex).filter((e) => e.charCount > 0).length,
+    [pageTextIndex]
+  );
+  const hasExtractedPdfText = readPageCount > 0;
   const matCls = resolveMaterialClassification(activeMaterial);
   const activeCloudKey = cloudApiKeyInput.trim() || getLocalOnlyCloudApiKey(cloudProvider);
 
@@ -125,12 +139,18 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
     () =>
       auditCloudAiEgress({
         material: activeMaterial,
-        includesHandwrittenNotes: strokesCount > 0 && false, // handwritten ink is never included in text payload
+        includesHandwrittenNotes: strokesCount > 0 && false,
         textPayload: [selectedPassage, freeInput, currentPageText.slice(0, 600)].join('\n'),
         cloudAiEnabled: settings.cloudAiEnabled,
       }),
     [activeMaterial, strokesCount, selectedPassage, freeInput, currentPageText, settings.cloudAiEnabled]
   );
+
+  const activeModelInfo = useMemo(() => {
+    const name = ollamaModel || ollamaProbe?.models[0]?.name;
+    if (!name || !ollamaProbe?.connected) return null;
+    return ollamaProbe.models.find((m) => m.name === name) ?? null;
+  }, [ollamaModel, ollamaProbe]);
 
   const statusDisplay = useMemo(
     () =>
@@ -146,30 +166,32 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
     [ollamaProbe, ollamaModel, settings.cloudAiEnabled, cloudProvider, activeCloudKey, cloudAudit.allowed, hasExtractedPdfText]
   );
 
-  // Gather supplementary verified unit snippets if subject matches one of our 3 core units
-  const supplementarySnippets = useMemo(() => {
-    if (!activeMaterial) return [];
-    const matchingUnits = CORE_THREE_UNIT_GRAPHS.filter((u) => u.course === activeMaterial.subject);
-    const out: Array<{
-      tier: 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
-      sourceLabel: string;
-      location: string;
-      excerpt: string;
-    }> = [];
-    for (const u of matchingUnits) {
-      for (const n of u.nodes) {
-        if (n.contentVerified) {
-          out.push({
-            tier: n.credibilityTier,
-            sourceLabel: n.title,
-            location: n.verifiedLocation,
-            excerpt: n.summary,
-          });
-        }
+  // Auto-probe Ollama on mount or when network comes back online
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      if (!shouldReprobeOllama(ollamaProbe)) return;
+      const res = await probeOllamaConnection(ollamaUrl, 4500);
+      if (cancelled) return;
+      setOllamaProbe(res);
+      if (res.connected && res.models.length > 0 && !ollamaModel) {
+        const picked = res.models[0].name;
+        setOllamaModel(picked);
+        onUpdateSettings({ localAiModel: picked, localAiBaseUrl: res.baseUrl });
       }
-    }
-    return out;
-  }, [activeMaterial]);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOnline, ollamaUrl]);
+
+  // Never inject static/hardcoded unit summaries as fake evidence!
+  const supplementarySnippets: Array<{
+    tier: 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
+    sourceLabel: string;
+    location: string;
+    excerpt: string;
+  }> = [];
 
   const handleProbeOllama = async () => {
     setProbing(true);
@@ -243,10 +265,10 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
       history: messages,
     });
 
-    // Determine real backend: 1) Local Ollama (always preferred, works for restricted slides!) -> 2) Authorized Cloud Free Tier -> 3) Honest Local PDF Retrieval
+    // Determine real backend: auto-reprobe when failed probe cache expired (10s TTL) so Windows wake-up reconnects smoothly!
     let activeProbe = ollamaProbe;
-    if (!activeProbe) {
-      activeProbe = await probeOllamaConnection(ollamaUrl, 2500);
+    if (!activeProbe || shouldReprobeOllama(activeProbe)) {
+      activeProbe = await probeOllamaConnection(ollamaUrl, 4500);
       setOllamaProbe(activeProbe);
     }
 
@@ -297,6 +319,7 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
     if (action === 'free_question') setFreeInput('');
     setStreaming(true);
     setStreamingText('');
+    setStreamingThinking('');
 
     const controller = new AbortController();
     abortRef.current = controller;
@@ -310,6 +333,7 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
             timeoutMs: timeoutSec * 1000,
             signal: controller.signal,
             onToken: (_delta, acc) => setStreamingText(acc),
+            onThinkingToken: (_delta, accThink) => setStreamingThinking(accThink),
           })
         : await streamCloudFreeTierChat({
             provider: cloudProvider as Exclude<CloudAiProviderId, 'none'>,
@@ -454,9 +478,21 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
           </div>
         </div>
         <div className="small muted">{statusDisplay.detail}</div>
+        {/* 5-Dimension Separated Status Badges */}
         <div className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
-          <span className="badge">
-            已讀本頁：{currentPageEntry ? `${currentPageEntry.charCount} 字 (${currentPageEntry.source})` : '尚無文字'}
+          <span className={`badge ${isOnline ? 'badge-ok' : 'badge-warn'}`}>
+            {isOnline ? '🌐 網路在線' : '🌐 離線模式'}
+          </span>
+          <span className={`badge ${ollamaProbe?.connected ? 'badge-ok' : 'badge-warn'}`}>
+            {ollamaProbe?.connected ? '🖥️ Ollama 在線' : '🖥️ Ollama 離線'}
+          </span>
+          <span className={`badge ${activeModelInfo ? 'badge-navy' : ''}`}>
+            🧠 模型：{activeModelInfo
+              ? `${activeModelInfo.name}${activeModelInfo.supportsThinking ? ' · 思考型' : ''}${activeModelInfo.supportsVision ? ' · 視覺' : ''}`
+              : ollamaModel || '未偵測'}
+          </span>
+          <span className={`badge ${hasExtractedPdfText ? 'badge-ok' : 'badge-warn'}`}>
+            📄 PDF 已讀：{readPageCount}/{totalPages} 頁（本頁 {currentPageEntry?.charCount ?? 0} 字）
           </span>
           <span className={`badge ${cloudAudit.allowed ? 'badge-ok' : 'badge-warn'}`}>
             {cloudAudit.allowed ? <ShieldCheck size={12} /> : <ShieldOff size={12} />}
@@ -890,11 +926,52 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
                 lineHeight: 1.55,
               }}
             >
-              {streamingText || '正在思考並依據實際 PDF 頁碼組織回答...'}
+              {streamingText ||
+                (streamingThinking
+                  ? `🧠 模型正在進行推理思考（已思考 ${streamingThinking.length} 字，完成後立即輸出正文）...`
+                  : '⏳ 冷啟動載入模型／依據實際 PDF 頁碼組織回答中（首次啟動 qwen3:4b 約需 10–30 秒）...')}
             </pre>
           </div>
         )}
       </div>
+
+      {/* Pending Tutor Questions Queue (Full List with 1-Click Send & Delete) */}
+      {pendingQuestions.length > 0 && (
+        <div className="card-subtle stack-xs">
+          <strong className="small">📋 Windows 本機 AI 待問清單（{pendingQuestions.length} 題）</strong>
+          <div className="stack-xs" style={{ maxHeight: 140, overflowY: 'auto' }}>
+            {pendingQuestions.map((pq) => (
+              <div key={pq.id} className="row-between small" style={{ gap: 6 }}>
+                <span style={{ flex: 1 }}>
+                  [p.{pq.pageNum ?? '-'}] {pq.selectedText.slice(0, 50)}
+                  {pq.selectedText.length > 50 ? '…' : ''}
+                </span>
+                <div className="row" style={{ gap: 4 }}>
+                  <button
+                    className="btn btn-sm btn-primary"
+                    disabled={streaming}
+                    onClick={() => {
+                      void runTutorRequest(pq.action, pq.selectedText);
+                      if (onDeletePendingQuestion) void onDeletePendingQuestion(pq.id);
+                    }}
+                  >
+                    送出
+                  </button>
+                  {onDeletePendingQuestion && (
+                    <button
+                      className="btn btn-sm"
+                      onClick={() => void onDeletePendingQuestion(pq.id)}
+                      title="移除待問項目"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Free-Form Question & Multi-turn Follow-up Input */}
       <div className="row" style={{ gap: 6 }}>

@@ -395,15 +395,21 @@ export default function App() {
     setVersions(await db.materialVersions.toArray());
   };
 
+  const handleDeletePendingQuestion = async (id: string) => {
+    await db.pendingTutorQuestions.delete(id);
+    setPendingQuestions(await db.pendingTutorQuestions.toArray());
+  };
+
   const handleOpenFetchedMaterial = async (
     material: Material,
     version: MaterialVersion,
-    openInReader: boolean
+    openInReader: boolean,
+    targetPageNum = 1
   ) => {
     await handleSaveMaterialVersion(material, version);
     if (openInReader) {
       setActiveMaterialId(material.id);
-      setActivePageNum(1);
+      setActivePageNum(Math.max(1, targetPageNum));
       setActiveStep(2);
       setTab('reader');
     }
@@ -554,8 +560,11 @@ export default function App() {
 
         {tab === 'courses' && (
           <CourseKnowledgeBase
+            isOnline={isOnline}
             materials={materials}
+            versions={versions}
             knowledgePoints={knowledgePoints}
+            questions={questions}
             attempts={attempts}
             srsStates={srsStates}
             ankiCards={ankiCards}
@@ -565,6 +574,7 @@ export default function App() {
               setActiveStep(2);
               setTab('reader');
             }}
+            onOpenFetchedMaterial={handleOpenFetchedMaterial}
             onOpenQbank={(mode) => {
               setQbankInitialMode(mode);
               setTab('qbank');
@@ -573,11 +583,13 @@ export default function App() {
               setLabInitialTab(sub);
               setTab('labs');
             }}
+            onGoToSync={() => setTab('sync')}
           />
         )}
 
         {tab === 'reader' && (
           <ReaderWorkspace
+            isOnline={isOnline}
             materials={materials}
             versions={versions}
             knowledgePoints={knowledgePoints}
@@ -585,6 +597,7 @@ export default function App() {
             videos={videos}
             bookmarks={bookmarks}
             ankiCards={ankiCards}
+            pendingQuestions={pendingQuestions}
             settings={settings}
             activeMaterialId={activeMaterialId}
             activePageNum={activePageNum}
@@ -608,6 +621,7 @@ export default function App() {
             onSaveBookmark={handleSaveBookmark}
             onImportSubtitles={handleImportSubtitles}
             onQueueTutorQuestion={handleQueueTutorQuestion}
+            onDeletePendingQuestion={handleDeletePendingQuestion}
             onSaveAnkiCards={handleSaveAnkiCards}
             onUpdateSettings={handleUpdateSettings}
             onMigrateVersionInk={handleMigrateVersionInk}

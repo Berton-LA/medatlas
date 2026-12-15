@@ -60,6 +60,11 @@ import {
   type AuthChannelSnapshot,
 } from '../engines/googleAuthManager';
 import { db } from '../db/medatlasDb';
+import {
+  loadUnifiedDriveInventory,
+  saveUnifiedDriveInventory,
+  subscribeUnifiedDriveInventory,
+} from '../engines/knowledgeIndexEngine';
 
 interface Props {
   isOnline: boolean;
@@ -142,6 +147,20 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
       return null;
     }
   });
+
+  useEffect(() => {
+    let active = true;
+    loadUnifiedDriveInventory().then((rep) => {
+      if (active && rep) setInventory(rep);
+    });
+    const unsub = subscribeUnifiedDriveInventory((rep) => {
+      if (active) setInventory(rep);
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
 
   // Scoped persistent whitelist store (`accountKey::rootFolderId` -> `targetFolderId` -> entry)
   const [whitelistStore, setWhitelistStore] = useState<ScopedWhitelistStore>(() => loadScopedWhitelistStore());
@@ -310,11 +329,7 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
 
   const saveInventory = (rep: DriveInventoryReport) => {
     setInventory(rep);
-    try {
-      window.localStorage.setItem(INVENTORY_INDEX_KEY, JSON.stringify(rep));
-    } catch {
-      // ignore quota
-    }
+    void saveUnifiedDriveInventory(rep);
   };
 
   const toggleCourse = (id: DriveCourseBucket) => {
