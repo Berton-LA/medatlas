@@ -592,14 +592,18 @@ export const MedicalLabCenter: React.FC<Props> = ({
               <strong className="small">A. 本機多格式批次匯入（JPEG / PNG / WebP / PDF 轉頁圖 / PPTX / DOCX 內嵌圖）</strong>
               <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                 <select
+                  id="select-local-import-unit"
                   className="select"
-                  style={{ width: 180 }}
+                  style={{ width: 200 }}
                   value={importUnitName}
                   onChange={(e) => setImportUnitName(e.target.value)}
                 >
-                  {allCourseUnitNames.map((u) => (
-                    <option key={u} value={u}>匯入單元：{u}</option>
-                  ))}
+                  <option value="未分類／待核對">匯入單元：未分類／待核對</option>
+                  {allCourseUnitNames
+                    .filter((u) => u !== '未分類／待核對')
+                    .map((u) => (
+                      <option key={u} value={u}>匯入單元：{u}</option>
+                    ))}
                 </select>
                 <label className="btn btn-sm btn-primary" style={{ cursor: 'pointer' }}>
                   <Upload size={14} /> 選擇多檔批次匯入
