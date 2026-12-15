@@ -1,3 +1,4 @@
+import { PinHelper } from './LabAssist';
 import { HISTO_TOPICS } from '../engines/ospeScope';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -584,6 +585,28 @@ export const LabExtendedSpotterEditor: React.FC<Props> = ({
         </div>
       </div>
 
+      {!studentPreview && specimen.courseId==='histology' && !specimen.isReferenceOnly && (
+        <details className="card-subtle">
+          <summary>半自動標註與本機視覺 AI</summary>
+          <PinHelper key={specimen.id+specimen.sha256} sha={specimen.sha256} blob={specimen.imageBlob}
+            onDraft={(h,[u,v])=>{
+              if(editingId||nameZh||nameEn||draftPoints.length||draftRegions.length||draftPolyPts.length||identificationClues||differentialPoints||aliasesText||functionAndExtension||sharedGroupId||topic){
+                setErrorMsg('請先儲存或清除編輯中的考點。');return
+              }
+              if(specimenPoints.some(pt=>[pt.nameEn,pt.nameZh].some(s=>s.trim().toLowerCase()===h.name.trim().toLowerCase())&&pt.points.some(p=>Math.hypot(p.u-u,p.v-v)<.008))){
+                setErrorMsg('附近已有同名針點，請在既有考點內編輯。');return
+              }
+              resetForm()
+              setOrigin('ai_suggested')
+              setTopic(specimen.unitName==='未分類／待核對'?'':specimen.unitName)
+              if(/[一-龥]/.test(h.name))setNameZh(h.name)
+              else {setNameEn(h.name);setNameZh(h.zh||'')}
+              setDraftPoints([{id:'candidate_'+Date.now(),label:'#1',u,v}])
+              setErrorMsg(null)
+              setStatusMsg((h.from||'PDF 標籤')+' · 已帶入下方表單。請核對名稱、單元、針尖與遮罩後再儲存。')
+            }}/>
+        </details>
+      )}
       {/* Form for creating / editing extended spotter point */}
       {!studentPreview && (
         <div className="card-subtle stack-sm small">

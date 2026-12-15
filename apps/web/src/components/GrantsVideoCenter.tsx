@@ -1,3 +1,5 @@
+import { ChapterShelf } from './LabAssist';
+import { regions, singleLink } from './grantCatalog';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
@@ -354,6 +356,18 @@ export const GrantsVideoCenter: React.FC<Props> = ({
 
   return (
     <section className="stack-md" id="grants-video-center">
+      <ChapterShelf links={Object.fromEntries(videos.filter(v=>singleLink(v.officialUrl)).map(v=>[v.chapterNumber,v.officialUrl]))}
+        bind={async (c,url,title)=>{
+          const id='grants_chapter_'+c.id.replace('.','_')
+          await db.transaction('rw',db.grantsVideos,async()=>{
+            const rows=await db.grantsVideos.toArray()
+            if(rows.some(v=>v.videoId===id||v.chapterNumber===c.id||v.officialUrl.toLowerCase().replace(/\/$/,'')===url.toLowerCase()))
+              throw Error('章節或連結已有紀錄，請先檢查原有影片，不會覆寫。')
+            const res=await importGrantsVideoEntries([{videoId:id,officialTitle:title,titleZh:c.zh,chapterNumber:c.id,bodyRegion:regions[c.area],duration:c.time,officialUrl:url,relatedStructures:[c.zh,c.en],contentVerified:false}])
+            if(res.added!==1)throw Error('未新增影片，請檢查連結。')
+          })
+          await reloadAll()
+        }}/>
       {/* Header & Official LWW Notice */}
       <div className="card stack-sm">
         <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
