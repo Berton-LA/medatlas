@@ -47,7 +47,9 @@ import { googleAuthManager } from '../engines/googleAuthManager';
 import { db } from '../db/medatlasDb';
 import { OspeMultiQuestionPreviewPanel } from './OspeMultiQuestionPreviewPanel';
 
+import {answerKey,type SessionKey} from '../engines/slidePractice'
 interface Props {
+  onPracticeKey?:(key?:SessionKey)=>void;
   activeCourse: LabCourseConfig;
   inventory: DriveInventoryReport | null;
   practiceImages: DriveInventoryItem[];
@@ -72,6 +74,7 @@ const ALL_ROLES: LabImageAssetRole[] = [
 
 export const LabDriveFolderImporter: React.FC<Props> = ({
   activeCourse,
+  onPracticeKey,
   inventory,
   practiceImages,
   existingSpecimens,
@@ -387,6 +390,7 @@ export const LabDriveFolderImporter: React.FC<Props> = ({
 
   const handleParseSiblingAnswerDocx = async (docItem: DriveInventoryItem) => {
     const request = ++docxRequest.current;
+    if(activeCourse.id==='histology')onPracticeKey?.(undefined);
     const alertHere = (msg: string) => { setDocxNote(msg); onErrorMessage(msg); };
     setPairings([]);
     setParsedAnswers([]);
@@ -414,10 +418,14 @@ export const LabDriveFolderImporter: React.FC<Props> = ({
       setParsedDocxId(fetched.fileId || docItem.resolvedTargetId || docItem.id);
       setParsedDocxVersion(fetched.version || docItem.version || fetched.modifiedTime || 'v1');
       setParsedAnswers(parsed.candidates);
+      if(activeCourse.id==='histology'&&selectedFolderPath){
+        onPracticeKey?.(answerKey(selectedFolderPath,docItem.name,fetched.version||docItem.version||fetched.modifiedTime||'v1',parsed.candidates,parsed.rawLines));
+      }
       const imgs = filteredCandidates.filter(c => c.defaultEligibleForSlideBank && !c.likelyContainsAnswer);
       const note = `已讀取 ${n} 筆答案、${imgs.length} 張候選圖。` +
-        (n === imgs.length ? '請逐張核對。' : '數量不符，已暫停配對。請先核對圖上題號，勿依順序推定。');
-      if (n === imgs.length) setPairings(proposeImageAnswerPairings(imgs, parsed.candidates));
+        (activeCourse.id==='histology'&&selectedFolderPath?'可至圖庫或自由練習，依同資料夾原圖題號試配（本次工作階段有效）。':
+         n === imgs.length ? '請逐張核對。' : '數量不符，已暫停配對。請先核對圖上題號，勿依順序推定。');
+      if (activeCourse.id!=='histology'&&n === imgs.length) setPairings(proposeImageAnswerPairings(imgs, parsed.candidates));
       setDocxNote(note);
       onStatusMessage(note);
     } catch (err) {

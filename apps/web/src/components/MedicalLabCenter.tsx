@@ -1,3 +1,4 @@
+import type { SessionKey } from '../engines/slidePractice'
 import { LabReview } from './LabReview'
 import { importTopicIndex, parseTopicIndex } from '../engines/topicIndex';
 import { HISTO_TOPICS } from '../engines/ospeScope';
@@ -120,6 +121,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
   const [courseConfigs, setCourseConfigs] = useState<LabCourseConfig[]>([]);
   const [selectedCourseId, setSelectedCourseId] = useState<LabCourseId>('histology');
   const [specimens, setSpecimens] = useState<LabSlideSpecimen[]>([]);
+  const [practiceKey,setPracticeKey]=useState<SessionKey>()
   const [questions, setQuestions] = useState<LabOspeQuestion[]>([]);
   const [extendedPoints, setExtendedPoints] = useState<LabExtendedSpotterPoint[]>([]);
   const [attempts, setAttempts] = useState<LabPracticeAttempt[]>([]);
@@ -869,7 +871,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
             ) : (
               <div className="stack-md">
                 {activeCourse && (
-                  <LabDriveFolderImporter
+                  <LabDriveFolderImporter onPracticeKey={setPracticeKey}
                     activeCourse={activeCourse}
                     inventory={inventory}
                     practiceImages={classifiedDrive.practiceImages}
@@ -1005,7 +1007,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
                 </div>
               </div>
 
-                {selectedCourseId==='histology'&&activeSpecimen&&<LabReview specimen={activeSpecimen}
+                {selectedCourseId==='histology'&&activeSpecimen&&<LabReview specimen={activeSpecimen} practiceKey={practiceKey} questions={courseQuestions}
                   queue={filteredCourseSpecimens.filter(s=>galleryBatchIds.includes(s.id))} extendedPoints={extendedPoints}
                   onSelect={setActiveSpecimenId} onRefresh={reloadLabDb}/>}
 
@@ -1271,7 +1273,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
 
       {/* SUBTAB 3: OSPE Timed Spotter Simulator */}
       {subTab === 'ospe' && activeCourse && (
-        <LabOspeSimulator key={selectedCourseId}
+        <LabOspeSimulator key={selectedCourseId} practiceKey={practiceKey}
           courseConfig={activeCourse}
           specimens={courseSpecimens}
           questions={courseQuestions}

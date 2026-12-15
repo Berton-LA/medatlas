@@ -1,17 +1,20 @@
+import {findArrows,slideFrame,type SlideArrow} from '../engines/slideMarks'
+import {references,groupNumbers,arrowNumbers,type SessionKey} from '../engines/slidePractice'
+import type {LabOspeQuestion} from '../types/labModels'
 import {useEffect,useRef,useState} from 'react'
 import Dexie from 'dexie'
 import type { LabSlideSpecimen as Spec, LabExtendedSpotterPoint as Point } from '../types/labModels'
 import { db } from '../db/medatlasDb'
-import { readHints,inspectVision,type Sheet } from './labVision'
+import { readHints,inspectVision,localModels,type LocalModel,type Sheet } from './labVision'
 import { HISTO_TOPICS } from '../engines/ospeScope'
 import { allowedImage,keyFor,mergeCandidates,proposeMasks,reviewPlan,type Pack,type Review,type Candidate } from '../engines/labReview'
 
 const local=new Dexie('MedAtlasHistologyDrafts9')
 local.version(1).stores({drafts:'key'})
-const drafts=local.table<Pack,string>('drafts')
+export const drafts=local.table<Pack,string>('drafts')
 const note=(e:unknown)=>e instanceof Error?e.message:String(e)
 const toggle=<T,>(a:T[],v:T)=>a.includes(v)?a.filter(x=>x!==v):[...a,v]
-type Props={specimen:Spec;extendedPoints:Point[];queue:Spec[];onRefresh:()=>Promise<void>;onSelect:(id:string)=>void}
+type Props={questions?:LabOspeQuestion[];practiceKey?:SessionKey;specimen:Spec;extendedPoints:Point[];queue:Spec[];onRefresh:()=>Promise<void>;onSelect:(id:string)=>void}
 
 export async function confirmReview(r:Review,store=db){
  await store.transaction('rw',[store.labSpecimens,store.labExtendedSpotterPoints,store.labOspeQuestions],async()=>{
@@ -31,6 +34,8 @@ export function LabReview(props:Props){
  const [sheets,load]=useState<Sheet[]>([])
  const [version,bump]=useState(0)
  const [msg,report]=useState('')
+ const [model,chooseModel]=useState<LocalModel>(localModels[0])
+ const [focusing,setFocusing]=useState(false)
  const [busy,setBusy]=useState(false)
  const [paused,pause]=useState(false)
  const [errors,fail]=useState<string[]>([])
@@ -46,11 +51,11 @@ export function LabReview(props:Props){
   return ()=>{live=false}
  },[key,version])
  const run=async(list:Spec[])=>{
-  if(ctrl.current||!list.length)return
+  if(ctrl.current||focusing||!list.length)return
   const batch=new AbortController()
   ctrl.current=batch
-  gate.current=false;pause(false);setBusy(true);fail([])
-  let ok=0,skips=0,reason=''
+  gate.current=false;pause(false);setBusy(true);fail([]);status('')
+  let ok=0,empty=0,rejected=0,skips=0,reason=''
   const failed:string[]=[]
   try{
    for(const item of list){
@@ -63,20 +68,22 @@ export function LabReview(props:Props){
     const timer=window.setTimeout(cancel,180000)
     const url=URL.createObjectURL(item.imageBlob!)
     try{
-     report('本機分析 '+(ok+skips+failed.length+1)+' / '+list.length+' · '+item.sourceMaterialTitle)
+     report('本機分析 '+(ok+empty+skips+failed.length+1)+' / '+list.length+' · '+item.sourceMaterialTitle)
      const image=new Image()
      image.src=url
      await image.decode()
      request.signal.throwIfAborted()
-     const result=await inspectVision(image,request.signal)
+     const result=await inspectVision(image,request.signal,true,model)
      request.signal.throwIfAborted()
-     await drafts.put({...result,key:keyFor(item),sha:item.sha256})
-     ok++
+     await drafts.put({...result,screened:true,key:keyFor(item),sha:item.sha256})
+     rejected+=result.rejected||0
+     if(result.pins.length)ok++
+     else empty++
     }catch(e){
      if(batch.signal.aborted)break
      failed.push(item.id)
      reason=request.signal.aborted?'單張逾時':note(e)
-     if(reason==='未確認本機看圖能力'||reason.startsWith('尚未安裝')||failed.length>=3&&ok===0)break
+     if(reason==='未確認本機看圖能力'||reason.startsWith('尚未安裝')||failed.length>=3&&ok+empty===0)break
     }finally{
      URL.revokeObjectURL(url)
      clearTimeout(timer)
@@ -85,12 +92,13 @@ export function LabReview(props:Props){
    }
   }finally{
    ctrl.current=null;setBusy(false);pause(false);fail(failed);bump(n=>n+1)
-   report((batch.signal.aborted||list.length>ok+skips+failed.length?'已停止':'完成')+' · 成功 '+ok+'，略過 '+skips+'，失敗 '+failed.length+'，未處理 '+(list.length-ok-skips-failed.length)+' '+reason)
+   report((batch.signal.aborted||list.length>ok+empty+skips+failed.length?'已停止':'完成')+' · 有待核對針點 '+ok+' 張，無可用針點 '+empty+' 張，排除 '+rejected+' 個候選，略過 '+skips+'，失敗 '+failed.length+'，未處理 '+(list.length-ok-empty-skips-failed.length)+' '+reason)
   }
  }
  const sheet=sheets.find(h=>h.sha===s.sha256)
  const points=props.extendedPoints.filter(p=>p.specimenId===s.id)
- const current=pack?.key===key?pack:undefined
+ const prior=pack?.key===key&&pack.sha===s.sha256?pack:undefined
+ const current=prior?.screened?prior:undefined
  const {pins,labels}=mergeCandidates(s,points,sheet,current)
  const pending=points.filter(p=>p.verificationStatus==='pending')
  const retry=queue.filter(a=>errors.includes(a.id))
@@ -139,7 +147,10 @@ export function LabReview(props:Props){
     try{load(readHints(await f.text()));report('已載入本機標籤')}
     catch(err){load([]);report(note(err))}
    }}/></label>
-   <button className="btn btn-primary" disabled={busy||!queue.length} onClick={()=>void run(queue)}>只送本機 AI 分析已選 {queue.length} 張</button>
+   <label>本機模型 <select disabled={busy||focusing} value={model} onChange={e=>chooseModel(e.target.value as LocalModel)}>
+     {localModels.map(m=><option key={m} value={m}>{m}</option>)}
+   </select>（需已安裝）</label>
+   <button className="btn btn-primary" disabled={busy||focusing||!queue.length} onClick={()=>void run(queue)}>只送本機 AI 分析已選 {queue.length} 張</button>
    {busy&&<><button className="btn" onClick={()=>{gate.current=!gate.current;pause(gate.current)}}>{paused?'繼續':'本張完成後暫停'}</button>
     <button className="btn" onClick={()=>ctrl.current?.abort()}>取消分析</button></>}
    {!busy&&!!retry.length&&<button className="btn" onClick={()=>void run(retry)}>重試已選失敗項目 ({retry.length})</button>}
@@ -154,14 +165,23 @@ export function LabReview(props:Props){
     </div>
   )}
   {!!queue.length&&<div style={{maxHeight:110,overflow:'auto',display:'flex',flexWrap:'wrap',gap:6}}>{queue.map(q=><button key={q.id} className="btn btn-sm" onClick={()=>props.onSelect(q.id)}>{errors.includes(q.id)?'失敗 · ':''}{q.sourceMaterialTitle} {q.sourcePageOrSlideNum}</button>)}</div>}
-  <div className="small">{s.sourceMaterialTitle} {s.sourcePageOrSlideNum} ｜ {sheet?'已配對標籤':sheets.length?'本圖無相符索引':'未載入索引'} ｜ {current?'有本機模型草稿':'尚無本機模型草稿'}</div>
+  <div className="small">{s.sourceMaterialTitle} {s.sourcePageOrSlideNum} ｜ {sheet?'已配對標籤':sheets.length?'本圖無相符索引':'未載入索引'} ｜ {current?'模型草稿 · 待核對 '+current.pins.length+' 點 · 排除 '+(current.rejected||0)+' 點':prior?'舊草稿已保留但未通過新版篩選，請重新分析':'尚無本機模型草稿'}</div>
+  {current&&!current.maskScanned&&<small>本次模型只回傳針點，未檢查文字遮罩。請對照原圖或載入標籤。</small>}
+  {current&&!pins.length&&<small>沒有可新增的候選。可直接前往 OSPE 自由練習，或依原圖箭頭自行核對。</small>}
   {allowedImage(s)?<Check key={JSON.stringify([key,s.updatedAt,points.map(p=>[p.id,p.updatedAt]),labels,pins])}
-   s={s} points={points} pins={pins} masks={proposeMasks(s,labels)} busy={busy}
+   model={model} setFocusing={setFocusing} questions={props.questions} sheet={props.practiceKey} s={s} points={points} pins={pins} masks={proposeMasks(s,labels)} busy={busy}
    save={async r=>{status('');await confirmReview(r);status('✓ 已儲存核對結果：'+s.sourceMaterialTitle+' '+(s.sourcePageOrSlideNum||'')+'（可於正式跑台出題）');await props.onRefresh()}}/>:<p>參考圖、答案表、缺檔或無版本資訊的圖不可核對。</p>}
  </details>
 }
 
-function Check({s,points,pins,masks,busy,save}:{s:Spec;points:Point[];pins:Candidate[];masks:Review['masks'];busy:boolean;save:(r:Review)=>Promise<void>}){
+function Check({s,points,pins,masks,busy,save,questions,sheet,model,setFocusing}:{model:LocalModel;setFocusing:(busy:boolean)=>void;questions?:LabOspeQuestion[];sheet?:SessionKey;s:Spec;points:Point[];pins:Candidate[];masks:Review['masks'];busy:boolean;save:(r:Review)=>Promise<void>}){
+ const image=useRef<HTMLImageElement>(null)
+ const request=useRef<AbortController|null>(null)
+ const [focusIndex,focus]=useState(-1)
+ const [focusNote,notify]=useState('')
+ useEffect(()=>()=>{request.current?.abort();setFocusing(false)},[setFocusing])
+ const [arrows,found]=useState<SlideArrow[]>([])
+ const [numbers,setNumbers]=useState<string[]>([])
  const [url,setUrl]=useState('')
  const [loaded,ready]=useState(false)
  const [topic,setTopic]=useState(s.unitName)
@@ -184,11 +204,29 @@ function Check({s,points,pins,masks,busy,save}:{s:Spec;points:Point[];pins:Candi
  const selected=masks.filter((_,i)=>!hidden.includes(i))
  const all=[...s.annotations.filter(a=>a.kind==='answer_mask'),...selected]
  const markers=[
+  ...arrows.map((a,i)=>({u:a.u,v:a.v,k:'A'+(i+1)})),
   ...points.filter(p=>p.verificationStatus!=='revoked').flatMap((p,i)=>p.points.map(v=>({...v,k:'P'+(i+1)}))),
   ...options.map((h,i)=>({u:h.pin![0],v:h.pin![1],k:'N'+(i+1)}))
  ]
  const reset=()=>{confirm(false);report('')}
- return <fieldset disabled={busy||saving} style={{minWidth:0,border:0,padding:0}} onChangeCapture={reset}>
+ const inspectTip=async(a:SlideArrow,i:number)=>{
+  if(!image.current||request.current||busy)return
+  const c=new AbortController()
+  request.current=c
+  const timer=window.setTimeout(()=>c.abort(),180000)
+  setFocusing(true);focus(i);notify('');reset()
+  try{
+   const result=await inspectVision(image.current,c.signal,true,model,a)
+   c.signal.throwIfAborted()
+   const fresh=result.pins.filter(h=>!options.some(o=>o.name===h.name&&o.pin&&h.pin&&Math.hypot(o.pin[0]-h.pin[0],o.pin[1]-h.pin[1])<.012))
+   edit([...options,...fresh])
+   notify('A'+(i+1)+(fresh.length?' 新增 '+fresh.length+' 個待核對的局部候選，尚未儲存。':' 附近沒有新的可靠候選，請查看原圖。'))
+  }catch(e){notify(c.signal.aborted?'局部分析已取消或逾時':note(e))}
+  finally{clearTimeout(timer);request.current=null;setFocusing(false);focus(-1)}
+ }
+ return <>
+ {focusIndex>=0&&<button className="btn" onClick={()=>request.current?.abort()}>取消 A{focusIndex+1} 局部分析</button>}
+ <fieldset disabled={busy||saving||focusIndex>=0} style={{minWidth:0,border:0,padding:0}} onChangeCapture={reset}>
   <div className="row" style={{flexWrap:'wrap',gap:8}}>
    <button className="btn" onClick={()=>{reset();show(!preview)}}>{preview?'對照原圖':'遮罩預覽'}</button>
    <button className="btn" onClick={()=>scale(!zoom)}>{zoom?'適合視窗':'放大兩倍'}</button>
@@ -198,7 +236,13 @@ function Check({s,points,pins,masks,busy,save}:{s:Spec;points:Point[];pins:Candi
   <p>自動遮罩 {selected.length} / {masks.length} 個，另保留原有 {all.length-selected.length} 個。點橘框可排除或復原，缺漏請在原編輯器補畫。{moving>=0?' 點圖移動 N'+(moving+1):''}</p>
   <div style={{overflow:'auto',maxHeight:'58vh'}}>
    <div style={{position:'relative',width:zoom?'200%':'100%'}}>
-    {url&&<img src={url} alt="原圖核對" style={{display:'block',width:'100%',height:'auto'}} onLoad={()=>ready(true)} onError={()=>{ready(false);report('原圖讀取失敗')}}
+    {url&&<img ref={image} src={url} alt="原圖核對" style={{display:'block',width:'100%',height:'auto'}} onLoad={e=>{
+     ready(true)
+     try{
+      const detected=findArrows(slideFrame(e.currentTarget))
+      found(detected);setNumbers(detected.map(arrowNumbers))
+     }catch{found([])}
+    }} onError={()=>{ready(false);report('原圖讀取失敗')}}
      onClick={e=>{
       if(moving<0)return
       const b=e.currentTarget.getBoundingClientRect()
@@ -210,9 +254,28 @@ function Check({s,points,pins,masks,busy,save}:{s:Spec;points:Point[];pins:Candi
      return <button type="button" aria-label={i<0?'既有遮罩':'切換候選遮罩 '+(i+1)} key={a.id} disabled={i<0} onClick={()=>{reset();hide(toggle(hidden,i))}}
       style={{position:'absolute',left:a.u*100+'%',top:a.v*100+'%',width:(a.w||0)*100+'%',height:(a.h||0)*100+'%',opacity:1,border:0,padding:0,borderRadius:0,background:hidden.includes(i)?'transparent':'#0f172a',outline:i<0?'none':'2px solid orange'}}/>
     })}
-    {markers.map((p,i)=><span key={i} style={{pointerEvents:'none',position:'absolute',left:p.u*100+'%',top:p.v*100+'%',transform:'translate(-50%,-50%)',borderRadius:'100%',border:'2px solid white',width:12,height:12,background:p.k.startsWith('P')?'teal':'crimson'}}><b style={{position:'absolute',left:12,background:'#101828',color:'white'}}>{p.k}</b></span>)}
+    {markers.map((p,i)=><span key={i} style={{pointerEvents:'none',position:'absolute',left:p.u*100+'%',top:p.v*100+'%',transform:'translate(-50%,-50%)',borderRadius:'100%',border:'2px solid white',width:12,height:12,background:p.k.startsWith('P')?'teal':p.k.startsWith('A')?'#215baf':'crimson'}}><b style={{position:'absolute',left:12,background:'#101828',color:'white'}}>{p.k}</b></span>)}
    </div>
   </div>
+  {!!arrows.length&&<section className="card-subtle stack-xs">
+   <strong>原圖箭頭 · {arrows.length} 處（藍色，位置和題號待核對）</strong>
+   <small>可更正題號，共用一支箭頭時用逗號分隔。只有手動加入、核對並儲存的構造才會進入正式題庫。</small>
+   <small role="status">{focusIndex>=0?'正在分析箭尖附近的原始解析度影像…':focusNote}</small>
+   {arrows.map((a,i)=>{
+    const nums=groupNumbers(numbers[i]||'')
+    return <div key={i} className="stack-xs">
+     <label>A{i+1} 題號 <input style={{width:'7em'}} placeholder="待辨識" value={numbers[i]||''} onChange={e=>setNumbers(numbers.map((n,j)=>j===i?e.target.value:n))}/></label>
+     {nums.map(n=>{
+      const refs=references(s,n,questions||[],sheet)
+      return <div key={n}>第 {n} 題 · {refs.length?refs.map((r,j)=><div key={j}>{r.answer} ｜ {r.source}</div>):'尚無相符解答'}</div>
+     })}
+     <button className="btn btn-sm" onClick={()=>{
+      reset();edit([...options,{name:'',pin:[a.u,a.v],from:'原圖箭頭'}])
+     }}>以 A{i+1} 位置新增待填構造</button>
+     <button className="btn btn-sm" onClick={()=>void inspectTip(a,i)}>只送本機 AI 分析 A{i+1} 局部</button>
+    </div>
+   })}
+  </section>}
   {points.filter(p=>p.verificationStatus!=='revoked').map((p,i)=><label key={p.id} style={{display:'block'}}>
    <input type="checkbox" disabled={p.verificationStatus!=='pending'||p.imageVersionHash!==s.sha256}
     checked={p.verificationStatus==='verified'||picked.includes(p.id)} onChange={()=>pick(toggle(picked,p.id))}/>
@@ -220,9 +283,9 @@ function Check({s,points,pins,masks,busy,save}:{s:Spec;points:Point[];pins:Candi
   </label>)}
   {options.map((h,i)=><div key={i} className="row" style={{flexWrap:'wrap',gap:6}}>
    <label><input type="checkbox" checked={added.includes(i)} onChange={()=>add(toggle(added,i))}/> N{i+1} · {h.extra?'可能未標示':'位置候選'}</label>
-   <input aria-label={'候選名稱 '+(i+1)} value={h.name} onChange={e=>edit(options.map((a,n)=>n===i?{...a,name:e.target.value,zh:undefined,clue:undefined}:a))}/>
+   <input aria-label={'候選名稱 '+(i+1)} placeholder="請填入構造名稱" value={h.name} onChange={e=>edit(options.map((a,n)=>n===i?{...a,name:e.target.value,zh:undefined,clue:undefined}:a))}/>
    <button className="btn btn-sm" onClick={()=>{reset();move(moving===i?-1:i)}}>{moving===i?'取消移動':'移動針點'}</button>
-   <small>{h.clue}</small>
+   <small>位置未核對 · {h.clue||'請對照原圖'}</small>
   </div>)}
   {!all.length&&!s.hasEmbeddedAnswerText&&<label><input type="checkbox" checked={noText} onChange={e=>none(e.target.checked)}/>原圖確無答案文字</label>}
   <p>遮罩與延伸構造皆為候選。只勾選自己已辨認的構造，儲存會同時核對本張原圖。</p>
@@ -234,5 +297,5 @@ function Check({s,points,pins,masks,busy,save}:{s:Spec;points:Point[];pins:Candi
    finally{setSaving(false);confirm(false)}
   }}>儲存核對（新增或通過 {picked.length+added.length} 點）</button>
   <div role="alert">{error}</div>
- </fieldset>
+ </fieldset></>
 }

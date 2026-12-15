@@ -148,7 +148,11 @@ describe('Stage 10 — MOEX 100–115 coverage, atomic import, idempotency & vis
     const fakeCanvas = {
       width: 0,
       height: 0,
-      getContext: () => ({ drawImage: vi.fn() }),
+      getContext: () => ({ drawImage: vi.fn(), getImageData: () => {
+        const data = new Uint8ClampedArray(800 * 600 * 4);
+        for (let i = 0; i < data.length; i += 4) data.set([200, 100 + i % 32, 130, 255], i);
+        return { width: 800, height: 600, data };
+      } }),
       toDataURL: () => 'data:image/jpeg;base64,ZmFrZQ==',
     };
     vi.stubGlobal('document', { createElement: () => fakeCanvas });
@@ -187,7 +191,9 @@ describe('Stage 10 — MOEX 100–115 coverage, atomic import, idempotency & vis
       expect(out.pins).toHaveLength(1);
       expect(out.pins[0].name).toBe('Cardiac muscle');
       expect(out.pins[0].extra).toBe(false);
-      expect(out.pins[0].clue).toContain('位置未核對');
+      expect(out.pins[0].clue).toBe('striated');
+      expect(out.maskScanned).toBe(false);
+      expect(out.rejected).toBe(1);
 
       // 2. Truncated reply (done_reason: 'length') must throw
       const fetchTruncated = vi.fn(async (url: string) => {

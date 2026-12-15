@@ -37,7 +37,10 @@ import {
   spreadSameSpecimenStations,
 } from '../engines/spotterExtensionEngine';
 
+import {SlidePractice} from './SlidePractice'
+import type {SessionKey} from '../engines/slidePractice'
 interface Props {
+  practiceKey?:SessionKey;
   courseConfig: LabCourseConfig;
   specimens: LabSlideSpecimen[];
   questions: LabOspeQuestion[];
@@ -219,6 +222,7 @@ function buildStationFromExtendedPoint(
 
 export const LabOspeSimulator: React.FC<Props> = ({
   courseConfig,
+  practiceKey,
   specimens,
   questions,
   extendedPoints = [],
@@ -244,6 +248,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
 
   // Live exam session state
+  const [practice,setPractice]=useState<'free'|'ai'|'formal'>('formal')
   const [phase, setPhase] = useState<'setup' | 'running' | 'summary'>('setup');
   const [stations, setStations] = useState<ActiveStationItem[]>([]);
   const [currentIdx, setCurrentIdx] = useState(0);
@@ -572,6 +577,9 @@ export const LabOspeSimulator: React.FC<Props> = ({
   useEffect(()=>{
     if(phase==='running'&&!paused&&remainingSec===0&&secondsPerStation>0)latest.current()
   },[phase,paused,remainingSec,secondsPerStation,currentIdx])
+  if(phase==='setup'&&courseConfig.id==='histology'&&practice!=='formal'){
+    return <SlidePractice mode={practice} specimens={specimens} questions={questions} answerSheet={practiceKey} exit={()=>setPractice('formal')}/>
+  }
   if (phase === 'setup') {
     return (
       <div className="card stack-md">
@@ -588,6 +596,14 @@ export const LabOspeSimulator: React.FC<Props> = ({
             合格跑台題數：{eligiblePool.length} 題
           </span>
         </div>
+        {courseConfig.id==='histology'&&<div className="card-subtle stack-sm">
+          <div className="row" style={{flexWrap:'wrap',gap:8}}>
+            <button className="btn" onClick={()=>setPractice('free')}>全圖庫自由練習</button>
+            <button className="btn" onClick={()=>setPractice('ai')}>AI 模擬（待核對）</button>
+            <span className="badge badge-navy">目前 · 正式題庫</span>
+          </div>
+          <small>未核對切片可直接自由練習。下方正式題庫仍只使用已核對題目。</small>
+        </div>}
         <label className="card-subtle"><input type="checkbox" checked={sandbox} onChange={e=>setSandbox(e.target.checked)}/>
           測試模式 · 本輪不寫入成績、錯題、已見圖片或複習排程（含空白、超時）
         </label>

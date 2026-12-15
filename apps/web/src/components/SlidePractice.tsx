@@ -1,0 +1,132 @@
+import {useEffect,useMemo,useState} from 'react'
+import type {LabSlideSpecimen as Spec,LabOspeQuestion} from '../types/labModels'
+import {keyFor,type Candidate} from '../engines/labReview'
+import {findArrows,slideFrame,type SlideArrow} from '../engines/slideMarks'
+import {arrowNumbers,canPractice,groupNumbers,references,usableDraft,type SessionKey} from '../engines/slidePractice'
+import {drafts} from './LabReview'
+
+type Props={mode:'free'|'ai';specimens:Spec[];questions:LabOspeQuestion[];answerSheet?:SessionKey;exit:()=>void}
+type Card={s:Spec;hint?:Candidate}
+export function SlidePractice({mode,specimens,questions,answerSheet,exit}:Props){
+ const pool=useMemo(()=>specimens.filter(canPractice),[specimens])
+ const [cards,setCards]=useState<Card[]>([])
+ const [loading,wait]=useState(true),[error,fail]=useState('')
+ const [deck,start]=useState<Card[]>([]),[i,go]=useState(0)
+ const [limit,setLimit]=useState(30),[unit,setUnit]=useState(''),[random,shuffle]=useState(true)
+ const ai=mode==='ai'
+ useEffect(()=>{
+  let live=true
+  wait(true);fail('')
+  async function prepare(){
+   if(!ai)return pool.map(s=>({s}))
+   const rows=await drafts.bulkGet(pool.map(keyFor))
+   return pool.flatMap((s,i)=>usableDraft(s,rows[i]).map(hint=>({s,hint})))
+  }
+  void prepare().then(list=>{if(live)setCards(list)}).catch(()=>{if(live)fail('本機草稿讀取失敗，仍可使用自由練習。')}).finally(()=>{if(live)wait(false)})
+  return ()=>{live=false}
+ },[pool,ai])
+ const filtered=unit?cards.filter(c=>c.s.unitName===unit):cards
+ const begin=()=>{
+  const list=filtered.slice()
+  if(random)for(let k=list.length-1;k>0;k--){
+   const j=Math.floor(Math.random()*(k+1))
+   ;[list[k],list[j]]=[list[j],list[k]]
+  }
+  go(0);start(list)
+ }
+ const title=ai?'AI 模擬 · 待核對':'全圖庫自由練習'
+ return <section className="card stack-md">
+  <div className="row-between" style={{flexWrap:'wrap',gap:8}}>
+   <h2 className="section-title">{title}</h2>
+   <button className="btn" onClick={exit}>返回跑台設定</button>
+  </div>
+  <small>{ai?'只練習已篩選的本機草稿。模型可能判錯，請以教材為準。':'保留原圖與未核對圖片，原圖可能含提示。每張圖可逐一練習箭頭，沒有箭頭也可辨識整張圖。'} 不計分，不寫入錯題或複習排程。</small>
+  {!deck.length?<div className="stack-sm">
+   <div className="row" style={{flexWrap:'wrap',gap:12}}>
+    <label>單元 <select value={unit} onChange={e=>setUnit(e.target.value)}><option value="">全部單元</option>
+     {[...new Set(pool.map(s=>s.unitName))].filter(Boolean).map(t=><option key={t}>{t}</option>)}
+    </select></label>
+    <label>每站 <select value={limit} onChange={e=>setLimit(+e.target.value)}>
+     {[0,15,30,45,60,90].map(t=><option key={t} value={t}>{t?t+' 秒':'不限時'}</option>)}
+    </select></label>
+    <label><input type="checkbox" checked={random} onChange={e=>shuffle(e.target.checked)}/> 隨機順序</label>
+   </div>
+   {!ai&&<small>{answerSheet?'已讀取 '+answerSheet.name+'，僅同資料夾按題號試配。':'需要對答案時，可先在「Drive 與多格式匯入」讀取同資料夾的解答 DOCX。'}</small>}
+   <button className="btn btn-primary" disabled={loading||!filtered.length||!!error} onClick={begin}>{loading?'準備中…':'開始練習 · '+filtered.length+(ai?' 個候選':' 張圖')}</button>
+   {!loading&&!filtered.length&&<p>{error||(ai?'沒有符合條件的新版草稿。可先到切片圖庫分析，或改用自由練習。':'此範圍尚無可讀的切片圖片。')}</p>}
+  </div>:i>=deck.length?<div className="stack-sm">
+   <strong>本輪結束 · 已走完 {deck.length} {ai?'個候選':'張圖片'}</strong>
+   <button className="btn" onClick={()=>start([])}>重新設定</button>
+  </div>:<>
+   <div className="row-between"><strong>{ai?'候選':'圖片'} {i+1} / {deck.length}</strong>
+    <button className="btn btn-sm" onClick={()=>start([])}>結束本輪</button>
+   </div>
+   <PracticeImage key={i} card={deck[i]} limit={limit} questions={questions} sheet={answerSheet} next={()=>go(i+1)}/>
+  </>}
+ </section>
+}
+
+function PracticeImage({card,questions,sheet,next,limit}:{card:Card;questions:LabOspeQuestion[];sheet?:SessionKey;next:()=>void;limit:number}){
+ const {s,hint}=card
+ const [url,setUrl]=useState(''),[ready,setReady]=useState(false),[bad,failed]=useState(false)
+ const [arrows,setArrows]=useState<SlideArrow[]>([]),[index,select]=useState(0)
+ const [zoom,enlarge]=useState(false),[reveal,show]=useState(false),[answer,write]=useState('')
+ const [numbers,change]=useState(''),[left,tick]=useState(limit)
+ const [paused,pause]=useState(false)
+ useEffect(()=>{
+  const u=URL.createObjectURL(s.imageBlob!)
+  setUrl(u)
+  return ()=>URL.revokeObjectURL(u)
+ },[s])
+ useEffect(()=>{
+  if(!ready||reveal||!limit||paused)return
+  if(left<=0){show(true);return}
+  const timer=window.setTimeout(()=>tick(t=>t-1),1000)
+  return ()=>clearTimeout(timer)
+ },[left,ready,reveal,paused,limit])
+ const arrow=arrows[index]
+ const pin=hint?.pin|| (arrow?[arrow.u,arrow.v]:undefined)
+ const hasNext=index+1<arrows.length
+ const advance=()=>{
+  if(!hasNext){next();return}
+  select(index+1);change(arrowNumbers(arrows[index+1]));tick(limit);pause(false);show(false);write('')
+ }
+ return <>
+  <div className="row-between" style={{flexWrap:'wrap',gap:6}}>
+   <strong>{hint?'請辨識圈選的構造':arrow?'請辨識箭頭所指的構造 · '+(index+1)+' / '+arrows.length:'請辨識切片並說出兩個形態特徵'}</strong>
+   <div className="row">
+    {!!limit&&<button className="btn btn-sm" disabled={!ready||reveal} onClick={()=>pause(!paused)}>{left} 秒 · {paused?'繼續':'暫停'}</button>}
+    <button className="btn btn-sm" onClick={()=>enlarge(!zoom)}>{zoom?'縮回':'放大兩倍'}</button>
+   </div>
+  </div>
+  {bad?<p role="alert">圖片無法讀取，請跳過本張。</p>:<div style={{overflow:'auto',maxHeight:'58vh'}}>
+   <div style={{width:zoom?'200%':'100%',position:'relative'}}>
+    {url&&<img alt="組織學練習切片" style={{display:'block',width:'100%'}} src={url} onError={()=>failed(true)} onLoad={e=>{
+     if(!hint&&!s.isReferenceOnly){
+      try{const list=findArrows(slideFrame(e.currentTarget));setArrows(list);change(arrowNumbers(list[0]))}catch{/* a raw image remains usable */}
+     }
+     setReady(true)
+    }}/>}
+    {s.annotations.filter(a=>a.kind==='answer_mask').map(a=><span key={a.id} style={{position:'absolute',background:'#152130',left:a.u*100+'%',top:a.v*100+'%',width:(a.w||0)*100+'%',height:(a.h||0)*100+'%'}}/>)}
+    {!hint&&!reveal&&arrows.map((a,j)=>j===index?null:<span key={j} style={{position:'absolute',background:'#425164',borderRadius:4,left:a.x*100+'%',top:a.y*100+'%',width:a.w*100+'%',height:a.h*100+'%'}}/>)}
+    {pin&&<span aria-label="本題針點" style={{position:'absolute',left:pin[0]*100+'%',top:pin[1]*100+'%',transform:'translate(-50%,-50%)',border:'3px solid #007d88',boxShadow:'0 0 0 2px white',width:25,height:25,borderRadius:'50%'}}/>}
+   </div>
+  </div>}
+  {!hint&&!s.isReferenceOnly&&<label>對照題號（可更正，共用箭頭以逗號分隔） <input style={{width:'8em'}} value={numbers} placeholder="例如 55,56" onChange={e=>change(e.target.value)}/></label>}
+  <input value={answer} disabled={reveal} onChange={e=>write(e.target.value)} placeholder="先回想，再輸入你的答案（選填）" aria-label="練習作答"/>
+  {reveal&&<div className="card-subtle stack-xs" role="status">
+   {limit>0&&left===0&&<strong>時間到</strong>}
+   {hint?<><strong>AI 候選（待核對） · {hint.name}</strong><div>{hint.clue}</div></>:
+    groupNumbers(numbers).length?groupNumbers(numbers).map(n=>{
+     const refs=references(s,n,questions,sheet)
+     return <div key={n}>第 {n} 題 · {refs.length?refs.map((r,j)=><div key={j}>{r.answer} ｜ {r.source}</div>):'沒有可配對的答案，請查原始教材。'}</div>
+    }):<div>{numbers?'題號格式不符，請更正。':'請以教材核對本圖。'} {s.teacherNotes||s.highYieldExamSpots}</div>}
+   <small>來源 · {s.sourceMaterialTitle} {s.sourcePageOrSlideNum}</small>
+  </div>}
+  <div className="row" style={{flexWrap:'wrap',gap:10}}>
+   {!reveal&&!bad&&<button className="btn btn-primary" disabled={!ready} onClick={()=>show(true)}>查看對照</button>}
+   <button className="btn" onClick={advance}>{hasNext?'下一個箭頭':'下一張／完成'}</button>
+   {hasNext&&<button className="btn btn-sm" onClick={next}>跳過本圖</button>}
+  </div>
+ </>
+}

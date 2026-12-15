@@ -1,9 +1,10 @@
 import type { LabSlideSpecimen as Spec, LabExtendedSpotterPoint as Point, LabImageAnnotation as Mask, LabOspeQuestion } from '../types/labModels'
+import { isStructure } from './slideMarks'
 import { validPin,validBox } from './ospeScope'
 import type { Hint, Sheet } from '../components/labVision'
 
 export type Candidate = Hint & { clue?:string; extra?:boolean }
-export type Pack = {key:string; sha:string; pins:Candidate[]; labels:Hint[]}
+export type Pack = {screened?:boolean; rejected?:number; maskScanned?:boolean; key:string; sha:string; pins:Candidate[]; labels:Hint[]}
 export const keyFor=(s:Spec)=>JSON.stringify([s.courseId,s.id,s.sha256])
 export const allowedImage=(s:Spec)=>s.courseId==='histology'&&!!s.imageBlob&&!s.isReferenceOnly&&
  !['frequency_table','answer_sheet'].includes(s.imageAssetRole||'')&&!!s.sha256
@@ -40,7 +41,7 @@ export function mergeCandidates(spec:Spec,points:Point[],sheet?:Sheet,pack?:Pack
  const terms=[...labels,...(batch?.labels||[])].map(h=>norm(h.name)).filter(Boolean)
  const pins:Candidate[]=[]
  for(const h of [...labels,...(batch?.pins||[])] as Candidate[]){
-  if(!h.pin||!h.name.trim())continue
+  if(!h.pin||!isStructure(h.name)||h.clue?.includes("位置未核對"))continue
   const [u,v]=h.pin
   if(!validPin({u,v})||hasDuplicate(points,h.name,{u,v})||pins.some(a=>norm(a.name)===norm(h.name)&&a.pin&&Math.hypot(a.pin[0]-u,a.pin[1]-v)<.012))continue
   const name=norm(h.name)
@@ -67,19 +68,19 @@ export function reviewPlan(r:Review,s:Spec,pts:Point[],questions:LabOspeQuestion
  for(const id of new Set(r.picked)){
   const p=pts.find(q=>q.id===id)
   if(!p||p.specimenId!==s.id||p.courseId!==s.courseId||p.imageVersionHash!==s.sha256||
-     p.verificationStatus!=='pending'||!(p.nameEn.trim()||p.nameZh.trim())||!p.points.length||!p.points.every(validPin))
+     p.verificationStatus!=='pending'||!(isStructure(p.nameEn)||isStructure(p.nameZh))||!p.points.length||!p.points.every(validPin))
     throw Error('無法核對此筆，請先確認名稱、針點與版本')
   changed.push({...p,topic:p.topic&&p.topic!=='未分類／待核對'?p.topic:topic,verificationStatus:'verified',updatedAt:now})
  }
  for(const h of r.added){
   const name=h.name.trim()
-  if(!h.pin||!name||name.length>90||!validPin({u:h.pin[0],v:h.pin[1]}))throw Error('請核對候選名稱與座標')
+  if(!h.pin||!isStructure(name)||!validPin({u:h.pin[0],v:h.pin[1]}))throw Error('請核對候選名稱與座標')
   const [u,v]=h.pin
   if(hasDuplicate([...pts,...changed],name,{u,v}))throw Error('同名同位置已存在，請取消重複項目')
   const id='lab9_'+crypto.randomUUID()
   protect.push({u,v})
   changed.push({id,specimenId:s.id,courseId:s.courseId,unitName:s.unitName,imageVersionHash:s.sha256,
-   origin:'ai_suggested',verificationStatus:'verified',topic,aliases:[],nameEn:/[一-龥]/.test(name)?'':name,
+   origin:h.from==='原圖箭頭'?'past_exam':'ai_suggested',verificationStatus:'verified',topic,aliases:[],nameEn:/[一-龥]/.test(name)?'':name,
    nameZh:/[一-龥]/.test(name)?name:(h.zh||''),points:[{id:id+'_tip',u,v}],acceptedRegions:[],
    identificationClues:h.clue?'模型候選線索（請以原圖為準） '+h.clue:'',differentialPoints:'',
    sourceRef:s.sourceMaterialTitle,sourcePageNum:s.sourcePageOrSlideNum,createdAt:now,updatedAt:now})
