@@ -5,7 +5,8 @@ import {createRoot} from 'react-dom/client'
 import {afterEach,expect,it,vi} from 'vitest'
 import type {LabSlideSpecimen as Spec} from '../types/labModels'
 import {SlidePractice} from '../components/SlidePractice'
-import {printedMasks} from '../engines/practiceMasks'
+import {scanPractice,summary,type Row} from '../engines/practiceAudit'
+import {analyzePractice,printedMasks} from '../engines/practiceMasks'
 import * as vision from '../engines/slideMarks'
 
 const sample={id:'sample',courseId:'histology',unitName:'unit',imageBlob:new Blob(['fixture']),
@@ -125,4 +126,97 @@ it.each([true,false])('never falls back to a raw labeled image if detection fail
   await p.click('查看對照')
   expect(p.hidden()).toBe(false)
  }finally{await p.close()}
+})
+
+it('detects navy headers, skips outlines, and keeps slides with a picture',async()=>{
+ const f=makeFrame()
+ f.paint(0,0,600,360,[255,255,255])
+ f.letters(20,15,12,[5,32,93])
+ f.letters(200,165,8,[15,15,15])
+ const result=analyzePractice(sample,f,[])
+ expect(result.issue).toBe('textPage')
+ expect(covered(result.masks,20,15)).toBe(true)
+ vi.spyOn(vision,'slideFrame').mockReturnValue(f as unknown as ImageData)
+ vi.spyOn(vision,'findArrows').mockReturnValue([])
+ const p=await mount()
+ try{
+  await p.load()
+  expect(p.host.textContent).toContain('已自動略過 1 張')
+  expect(p.hidden()).toBe(true)
+  await p.load()
+  expect(p.host.textContent).toContain('已走完 0 張圖片')
+ }finally{await p.close()}
+ f.paint(65,195,440,150,[182,129,145])
+ expect(analyzePractice(sample,f,[]).issue).toBe('ok')
+})
+it('measures union area, protects pins and holds excessive and suspect masks',()=>{
+ const f=makeFrame()
+ const m={kind:'answer_mask' as const,id:'a',u:.25,v:.25,w:.5,h:.5,color:'black'}
+ const s={...sample,annotations:[m,{...m,id:'b'}]}
+ expect(analyzePractice(s,f,[]).coverage).toBe(25)
+ expect(analyzePractice(s,f,[],[.45,.27]).issue).toBe('overlap')
+ expect(analyzePractice(s,f,[{x:.29,y:.15,w:.05,h:.2,u:.31,v:.32}]).issue).toBe('overlap')
+ expect(analyzePractice({...s,annotations:[{...m,u:0,w:1}]},f,[]).issue).toBe('excess')
+ expect(analyzePractice({...s,annotations:[{...m,v:.8}]},f,[]).issue).toBe('error')
+ expect(analyzePractice({...sample,hasEmbeddedAnswerText:true},f,[]).issue).toBe('missing')
+})
+it('visits all 528 synthetic records once, counts a failure and omits identifying fields',async()=>{
+ const pool=Array.from({length:528},(_,i)=>({...sample,id:'private-'+i}))
+ const rows:Row[]=[],seen=new Set<string>()
+ await scanPractice(pool,new AbortController().signal,r=>rows.push(r),async s=>{
+  seen.add(s.id)
+  if(s===pool[42])throw Error(s.id)
+  return {issue:'ok',coverage:0,extra:0,arrows:[],masks:[]}
+ })
+ expect(seen.size).toBe(528)
+ expect(rows.map(r=>r.n)).toEqual(pool.map((_,i)=>i+1))
+ const data=summary(pool.length,rows)
+ expect(data.complete).toBe(true)
+ expect(data.counts).toMatchObject({ok:527,error:1})
+ expect(JSON.stringify(data)).not.toMatch(/private|fixture|hidden source|imageBlob/)
+})
+it('stops without publishing a stale result after cancelling',async()=>{
+ const ctrl=new AbortController(),progress=vi.fn()
+ await scanPractice([sample,sample],ctrl.signal,progress,async()=>{
+  ctrl.abort()
+  return {issue:'ok',coverage:0,extra:0,arrows:[],masks:[]}
+ })
+ expect(progress).not.toHaveBeenCalled()
+ expect(summary(2,[]).complete).toBe(false)
+})
+it('runs the audit page against 528 synthetic browser records and releases every image',async()=>{
+ vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true)
+ const free=vi.fn()
+ vi.stubGlobal('URL',class extends URL{
+  static createObjectURL(){return 'blob:local'}
+  static revokeObjectURL=free
+ })
+ vi.stubGlobal('Image',class {
+  src=''
+  decode(){return Promise.resolve()}
+  removeAttribute(){}
+ })
+ const f={width:60,height:36,data:new Uint8ClampedArray(60*36*4)}
+ for(let i=0;i<f.data.length;i+=4)f.data.set([207,123,155,255],i)
+ vi.spyOn(vision,'slideFrame').mockReturnValue(f as ImageData)
+ const {db}=await import('../db/medatlasDb')
+ const {PracticeAudit}=await import('../components/PracticeAudit')
+ // jsdom Blobs lose their size on structured clone. Mock the blob and decoder, keep real filtering and pixel analysis.
+ const pool=Array.from({length:528},(_,i)=>({...sample,id:'local-'+i,imageBlob:{size:4} as Blob}))
+ await db.labSpecimens.bulkPut([...pool,{...pool[0],id:'key',imageAssetRole:'answer_sheet'}])
+ const host=document.createElement('div')
+ const root=createRoot(host)
+ try{
+  await act(async()=>root.render(<PracticeAudit/>))
+  for(let n=0;n<100&&!host.textContent?.includes('檢查結束');n++){
+   await act(async()=>{await new Promise(resolve=>setTimeout(resolve,20))})
+  }
+  expect(host.textContent).toContain('檢查結束 · 528 / 528 張')
+  expect(host.textContent).toContain('未發現明顯異常 · 528')
+  expect(free).toHaveBeenCalledTimes(528)
+  expect(await db.labSpecimens.count()).toBe(529)
+ }finally{
+  await act(async()=>root.unmount())
+  await db.labSpecimens.clear()
+ }
 })

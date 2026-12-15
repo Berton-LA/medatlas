@@ -2,7 +2,7 @@ import {useEffect,useMemo,useState,useRef} from 'react'
 import type {LabSlideSpecimen as Spec,LabOspeQuestion} from '../types/labModels'
 import {keyFor,type Candidate} from '../engines/labReview'
 import {findArrows,slideFrame,type SlideArrow} from '../engines/slideMarks'
-import {printedMasks,type PracticeMask} from '../engines/practiceMasks'
+import {analyzePractice,isHeld,type PracticeMask,type AuditIssue} from '../engines/practiceMasks'
 import {SlideAnalysis} from './SlideAnalysis'
 import {PracticeAnswers} from './PracticeAnswers'
 import type {DriveInventoryReport as Inventory} from '../engines/driveMaterialLibrary'
@@ -19,6 +19,7 @@ export function SlidePractice({inventory,mode,specimens,questions,answerSheet,ex
  const error=loading?'':prepared.error
  const [deck,start]=useState<Card[]>([]),[i,go]=useState(0)
  const [limit,setLimit]=useState(30),[unit,setUnit]=useState(''),[random,shuffle]=useState(true)
+ const [skipped,skip]=useState(0)
  const ai=mode==='ai'
  useEffect(()=>{
   let live=true
@@ -38,7 +39,7 @@ export function SlidePractice({inventory,mode,specimens,questions,answerSheet,ex
    const j=Math.floor(Math.random()*(k+1))
    ;[list[k],list[j]]=[list[j],list[k]]
   }
-  go(0);start(list)
+  go(0);skip(0);start(list)
  }
  const title=ai?'AI 模擬 · 待核對':'全圖庫自由練習'
  return <section className="card stack-md">
@@ -47,6 +48,7 @@ export function SlidePractice({inventory,mode,specimens,questions,answerSheet,ex
    <button className="btn" onClick={exit}>返回跑台設定</button>
   </div>
   <small>{ai?'只練習已篩選的本機草稿。模型可能判錯，請以教材為準。':'可逐一練習箭頭，沒有箭頭時辨識整張圖。'} 作答時自動遮字，可能有漏遮或誤遮。按「查看對照」後才顯示解答，多箭頭圖片到最後一題才顯示原圖文字。不計分，不寫入錯題或複習排程。</small>
+  {!!deck.length&&skipped>0&&<small role="status">已自動略過 {skipped} 張疑似大綱或空白頁。可在全圖庫遮罩檢查中對照原圖。</small>}
   {!deck.length?<div className="stack-sm">
    <div className="row" style={{flexWrap:'wrap',gap:12}}>
     <label>單元 <select value={unit} onChange={e=>setUnit(e.target.value)}><option value="">全部單元</option>
@@ -59,20 +61,21 @@ export function SlidePractice({inventory,mode,specimens,questions,answerSheet,ex
    </div>
    {!ai&&<small>{answerSheet?'已讀取 '+answerSheet.name+'，僅同資料夾按題號試配。':'按「查看對照」會先查本機。已登入唯讀教材庫時可直接讀取相符的解答，或當場選擇 DOCX。'}</small>}
    <button className="btn btn-primary" disabled={loading||!filtered.length||!!error} onClick={begin}>{loading?'準備中…':'開始練習 · '+filtered.length+(ai?' 個候選':' 張圖')}</button>
+   {!ai&&<a className="btn" href="?maskAudit=1" target="_blank" rel="noopener noreferrer">檢查全圖庫遮罩</a>}
    {!loading&&!filtered.length&&<p>{error||(ai?'沒有符合條件的新版草稿。可先到切片圖庫分析，或改用自由練習。':'此範圍尚無可讀的切片圖片。')}</p>}
   </div>:i>=deck.length?<div className="stack-sm">
-   <strong>本輪結束 · 已走完 {deck.length} {ai?'個候選':'張圖片'}</strong>
+   <strong>本輪結束 · 已走完 {deck.length-skipped} {ai?'個候選':'張圖片'}</strong>
    <button className="btn" onClick={()=>start([])}>重新設定</button>
   </div>:<>
    <div className="row-between"><strong>{ai?'候選':'圖片'} {i+1} / {deck.length}</strong>
     <button className="btn btn-sm" onClick={()=>start([])}>結束本輪</button>
    </div>
-   <PracticeImage inventory={inventory} key={i} card={deck[i]} limit={limit} questions={questions} sheet={answerSheet} next={()=>go(i+1)}/>
+   <PracticeImage inventory={inventory} key={i} card={deck[i]} limit={limit} questions={questions} sheet={answerSheet} next={()=>go(i+1)} skipPage={()=>{skip(n=>n+1);go(i+1)}}/>
   </>}
  </section>
 }
 
-function PracticeImage({inventory,card,questions,sheet,next,limit}:{inventory?:Inventory|null;card:Card;questions:LabOspeQuestion[];sheet?:SessionKey;next:()=>void;limit:number}){
+function PracticeImage({inventory,card,questions,sheet,next,skipPage,limit}:{skipPage:()=>void;inventory?:Inventory|null;card:Card;questions:LabOspeQuestion[];sheet?:SessionKey;next:()=>void;limit:number}){
  const {s,hint}=card
  const image=useRef<HTMLImageElement>(null)
  const [ready,setReady]=useState(false),[bad,failed]=useState(false)
@@ -82,7 +85,8 @@ function PracticeImage({inventory,card,questions,sheet,next,limit}:{inventory?:I
  const expired=limit>0&&left<=0
  const [autoMasks,cover]=useState<PracticeMask[]>([])
  const [blocked,block]=useState(false)
- const manualMasks=s.annotations.filter(a=>a.kind==='answer_mask')
+ const [issue,flag]=useState<AuditIssue>('ok')
+ const skippedPage=useRef(false)
  const [paused,pause]=useState(false)
  useEffect(()=>{
   const u=URL.createObjectURL(s.imageBlob!)
@@ -113,26 +117,26 @@ function PracticeImage({inventory,card,questions,sheet,next,limit}:{inventory?:I
   </div>
   {expired&&!reveal&&<strong role="status">時間到，按「查看對照」核對本題。</strong>}
   {!ready&&!bad&&<small role="status">正在檢查圖上文字…</small>}
-  {blocked&&!expose&&<p role="alert">無法可靠遮住圖上文字，已隱藏本圖。可跳過或按「查看對照」看原圖。</p>}
+  {blocked&&!expose&&<p role="alert">{issue==='overlap'?'遮罩可能蓋到箭尖或針點':issue==='excess'?'遮罩可能蓋住過多組織':'無法可靠遮住圖上文字'}，已隱藏本圖。可跳過或按「查看對照」看原圖。</p>}
   {bad?<p role="alert">圖片無法讀取，請跳過本張。</p>:<div style={{overflow:'auto',maxHeight:'58vh',display:hidden?'none':'block'}}>
    <div style={{width:zoom?'200%':'100%',position:'relative'}}>
     <img ref={image} alt="組織學練習切片" style={{display:'block',width:'100%'}} onError={()=>failed(true)} onLoad={e=>{
      try{
       const frame=slideFrame(e.currentTarget)
       const detected=findArrows(frame,!hint&&!s.isReferenceOnly)
-      const masks=printedMasks(frame,detected)
-      const risky=s.isReferenceOnly||s.hasEmbeddedAnswerText||s.imageAssetRole==='teacher_annotated'||s.imageAssetRole==='handout_figure'
-      const unsafe=!!risky&&!manualMasks.length&&!masks.length&&!s.answerMaskConfirmed
-      block(unsafe)
-      cover(masks)
-      // A straight printed stroke can resemble an arrow at low resolution.
-      const list=unsafe||hint||s.isReferenceOnly?[]:detected.filter(a=>!masks.some(m=>
-       a.u>=m.u&&a.u<=m.u+m.w&&a.v>=m.v&&a.v<=m.v+m.h))
+      const result=analyzePractice(s,frame,detected,hint?.pin)
+      if(result.issue==='textPage'){
+       if(!skippedPage.current){skippedPage.current=true;skipPage()}
+       return
+      }
+      const unsafe=isHeld(result.issue)
+      flag(result.issue);block(unsafe);cover(result.masks)
+      const list=unsafe||hint||s.isReferenceOnly?[]:result.arrows
       setArrows(list);change(arrowNumbers(list[0]))
      }catch{block(true)}
      setReady(true)
     }}/>
-    {!expose&&[...manualMasks,...autoMasks].map((a,i)=><span key={'mask-'+i} data-practice-mask="" aria-hidden="true"
+    {!expose&&autoMasks.map((a,i)=><span key={'mask-'+i} data-practice-mask="" aria-hidden="true"
       style={{position:'absolute',background:'#152130',pointerEvents:'none',left:a.u*100+'%',top:a.v*100+'%',width:(a.w||0)*100+'%',height:(a.h||0)*100+'%'}}/>)}
     {!hint&&!reveal&&arrows.map((a,j)=>j===index?null:<span key={j} style={{position:'absolute',background:'#425164',borderRadius:4,left:a.x*100+'%',top:a.y*100+'%',width:a.w*100+'%',height:a.h*100+'%'}}/>)}
     {pin&&<span aria-label="本題針點" style={{position:'absolute',left:pin[0]*100+'%',top:pin[1]*100+'%',transform:'translate(-50%,-50%)',border:'3px solid #007d88',boxShadow:'0 0 0 2px white',width:25,height:25,borderRadius:'50%'}}/>}

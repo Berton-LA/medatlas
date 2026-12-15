@@ -14,7 +14,7 @@ function color(r:number,g:number,b:number){
  if(r>195&&g>165&&b<100)return 3
  if(g>175&&r<145&&b<145)return 4
  if(r>186&&g<86&&b<92)return 5
- if(b>145&&r<90&&g<125)return 6
+ if((b>145&&r<90&&g<125)||(b>=70&&b-r>55&&b-g>32&&r<60&&g<100))return 6
  if(b>125&&r>100&&g<76&&b-g>75)return 7
  if(g>168&&b>166&&r<95)return 8
  return 0
@@ -90,3 +90,67 @@ export function printedMasks(frame:PixelFrame,arrows:SlideArrow[]=[]):PracticeMa
  }
  return out
 }
+
+export type AuditIssue='textPage'|'missing'|'overlap'|'excess'|'check'|'ok'|'error'
+export type AuditResult={issue:AuditIssue;coverage:number;masks:PracticeMask[];arrows:SlideArrow[];extra:number}
+type ImageSource=Pick<import('../types/labModels').LabSlideSpecimen,
+ 'annotations'|'answerMaskConfirmed'|'hasEmbeddedAnswerText'|'imageAssetRole'|'isReferenceOnly'>
+
+function covers(m:PracticeMask,u:number,v:number){
+ return m.u<=u&&m.v<=v&&m.u+m.w>=u&&m.v+m.h>=v
+}
+
+// Estimate the union, never double count auto masks overlapping manual masks.
+// Measure how much of the remaining image is a plain white/dark background.
+// A large continuous picture (including a grey micrograph) must not be lost
+// just because the rest of the page is a white margin.
+function surface(f:PixelFrame,masks:PracticeMask[]){
+ const {data,width:w,height:h}=f
+ const cols=160,rows=120
+ const covered=new Uint8Array(cols*rows)
+ for(const m of masks){
+  const x=Math.max(0,Math.round(m.u*cols)),end=Math.min(cols,Math.round((m.u+m.w)*cols))
+  for(let y=Math.max(0,Math.round(m.v*rows));y<Math.min(rows,Math.round((m.v+m.h)*rows));y++)
+   covered.fill(1,y*cols+x,y*cols+end)
+ }
+ let count=0,light=0,dark=0,solid=0
+ for(let by=0;by<rows;by+=10)for(let bx=0;bx<cols;bx+=10){
+  let mid=0
+  for(let y=by;y<by+10;y++)for(let x=bx;x<bx+10;x++){
+   if(covered[y*cols+x])continue
+   const p=(Math.floor((y+.5)*h/rows)*w+Math.floor((x+.5)*w/cols))*4
+   const r=data[p],g=data[p+1],b=data[p+2]
+   count++
+   if(Math.min(r,g,b)>234||data[p+3]<20)light++
+   else if(Math.max(r,g,b)<60)dark++
+   else mid++
+  }
+  if(mid>=45)solid++
+ }
+ return {coverage:Math.round(100*(1-count/covered.length)),
+  mostlyBlank:count>0&&(light+dark)/count>.91&&solid<5}
+}
+
+export function analyzePractice(s:ImageSource,frame:PixelFrame,detected:SlideArrow[],focus?:number[]):AuditResult{
+ const manual=s.annotations.filter(m=>m.kind==='answer_mask').map(m=>({u:m.u,v:m.v,w:m.w||0,h:m.h||0}))
+ const invalid=manual.some(m=>![m.u,m.v,m.w,m.h].every(Number.isFinite)||m.u<0||m.v<0||
+   m.w<=0||m.h<=0||m.u+m.w>1.0001||m.v+m.h>1.0001)
+ const masks=printedMasks(frame,detected)
+ const all=[...manual,...masks]
+ const {coverage,mostlyBlank}=surface(frame,all)
+ const risky=s.isReferenceOnly||s.hasEmbeddedAnswerText||s.imageAssetRole==='teacher_annotated'||s.imageAssetRole==='handout_figure'
+ const extra=masks.filter(m=>!manual.some(a=>covers(a,m.u+m.w/2,m.v+m.h/2))).length
+ // Some letter stems resemble pointers. Exclude contained stems, but flag
+ // a mask landing on the tip of a genuine pointer rather than hiding it silently.
+ const arrows=detected.filter(a=>!masks.some(m=>covers(m,a.x+a.w/2,a.y+a.h/2)&&covers(m,a.u,a.v)&&!a.number))
+ const collision=all.some(m=>arrows.some(a=>covers(m,a.u,a.v))||!!focus&&covers(m,focus[0],focus[1]))
+ let issue:AuditIssue='ok'
+ if(invalid)issue='error'
+ else if(mostlyBlank&&!focus&&!arrows.some(a=>a.number)&&!manual.length)issue='textPage'
+ else if(collision)issue='overlap'
+ else if(coverage>=48||all.length>100)issue='excess'
+ else if(risky&&!all.length&&(!s.answerMaskConfirmed||s.hasEmbeddedAnswerText))issue='missing'
+ else if(coverage>=32||all.length>45||detected.length!==arrows.length||manual.length&&extra>0)issue='check'
+ return {masks:all,coverage,issue,extra,arrows}
+}
+export function isHeld(issue:AuditIssue){return issue!=='ok'&&issue!=='check'}

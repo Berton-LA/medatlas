@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
+import {PracticeAudit} from './components/PracticeAudit'
 import App from './App.tsx';
 
 // Register Offline-First Service Worker on HTTPS or localhost (skipped on file:// standalone mode)
@@ -18,6 +19,6 @@ if (
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    {new URLSearchParams(window.location.search).get('maskAudit')==='1'?<PracticeAudit/>:<App />}
   </StrictMode>
 );
