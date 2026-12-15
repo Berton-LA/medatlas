@@ -511,7 +511,7 @@ th {
 /* Responsive Breakpoints: iPad Portrait / Split View & iPhone */
 @media (max-width: 1024px) {
   .reader-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .grid-4 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -524,16 +524,40 @@ th {
 @media (max-width: 680px) {
   .main-content {
     padding: 12px;
+    max-width: 100%;
+    overflow-x: clip;
   }
   .topbar {
     flex-wrap: wrap;
     padding: 8px 12px;
   }
-  .grid-2, .grid-3, .grid-4 {
-    grid-template-columns: 1fr;
+  .grid-2, .grid-3, .grid-4, .reader-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .card, .card-subtle, .reader-layout > *, .stack-sm > *, .stack-md > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .reader-canvas-stage {
+    max-width: 100%;
+    justify-content: flex-start;
+    padding: 8px;
+  }
+  code {
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
   .hero-continue {
     padding: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
