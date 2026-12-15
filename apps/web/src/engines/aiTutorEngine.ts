@@ -61,16 +61,35 @@ export interface TutorCitation {
   verifiedFromReadPage?: boolean;
 }
 
+export type StreamInterruptReason =
+  | 'user_stopped'
+  | 'first_token_timeout'
+  | 'stream_idle_timeout'
+  | 'total_timeout'
+  | 'network_error';
+
+export type ThinkingModePreference = 'fast_no_think' | 'deep_think';
+
 export interface TutorChatMessage {
   id: string;
   role: 'user' | 'assistant';
+  /** Formal teaching answer ONLY — NEVER contains raw model internal thinking or <think> tags! */
   content: string;
+  /** Strictly separated internal thinking trace (shown only when user expands disclosure) */
+  thinkingContent?: string;
+  thinkingMode?: ThinkingModePreference | 'default';
   action?: TutorAction;
   createdAt: string;
+  updatedAt?: string;
+  status?: 'streaming' | 'completed' | 'interrupted' | 'error';
+  interruptedReason?: StreamInterruptReason;
   mode?: 'local_ollama' | 'cloud_free_tier' | 'local_retrieval_only';
   modelUsed?: string;
+  ttftMs?: number;
+  outputTokens?: number;
   tokensPerSec?: number;
   durationMs?: number;
+  vramPercent?: number;
   citations?: TutorCitation[];
   unverifiedPageRefs?: number[];
   attachedCropDataUrl?: string;
@@ -107,10 +126,38 @@ export interface OllamaModelInfo {
   supportsThinking?: boolean;
 }
 
+export interface OllamaRunningModelPs {
+  name: string;
+  sizeBytes: number;
+  sizeVramBytes: number;
+  vramPercent: number;
+  contextLength?: number;
+  expiresAt?: string;
+}
+
+export interface ClientHardwareHints {
+  cpuLogicalCores?: number;
+  deviceMemoryGb?: number;
+  webglVendor?: string;
+  webglRenderer?: string;
+}
+
+export interface OllamaHardwareDiagnostics {
+  checkedAt: string;
+  ollamaVersion?: string;
+  runningModels: OllamaRunningModelPs[];
+  accelerationStatus: 'gpu_full' | 'gpu_hybrid' | 'cpu_only' | 'idle_not_loaded' | 'unreachable';
+  summaryLabel: string;
+  diagnosticNote: string;
+  possibleVramZeroReasons: string[];
+  clientHints: ClientHardwareHints;
+}
+
 export interface OllamaProbeResult {
   connected: boolean;
   baseUrl: string;
   models: OllamaModelInfo[];
+  hardware?: OllamaHardwareDiagnostics;
   error?: string;
   checkedAt: string;
 }
@@ -490,10 +537,13 @@ export async function probeOllamaConnection(
       };
     });
 
+    const hardware = await probeOllamaHardwareState(check.normalized, Math.min(timeoutMs, 3500), fetchImpl);
+
     return {
       connected: true,
       baseUrl: check.normalized,
       models,
+      hardware,
       checkedAt,
     };
   } catch (err) {
@@ -510,6 +560,223 @@ export async function probeOllamaConnection(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Inspect browser-exposed hardware hints (CPU logical cores, deviceMemory, WebGL GPU renderer).
+ * Never assumes GPU compute (CUDA/ROCm/Vulkan) support from WebGL renderer alone!
+ */
+export function detectClientHardwareHints(): ClientHardwareHints {
+  if (typeof navigator === 'undefined') return {};
+  const hints: ClientHardwareHints = {
+    cpuLogicalCores: typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : undefined,
+    deviceMemoryGb:
+      typeof (navigator as Navigator & { deviceMemory?: number }).deviceMemory === 'number'
+        ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory
+        : undefined,
+  };
+  try {
+    if (typeof document !== 'undefined') {
+      const canvas = document.createElement('canvas');
+      const gl = (canvas.getContext('webgl') || canvas.getContext('experimental-webgl')) as WebGLRenderingContext | null;
+      if (gl) {
+        const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+        if (dbg) {
+          hints.webglVendor = String(gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) ?? '');
+          hints.webglRenderer = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '');
+        }
+      }
+    }
+  } catch {
+    // ignore WebGL restrictions
+  }
+  return hints;
+}
+
+/**
+ * Probe Ollama's REAL runtime hardware acceleration via GET /api/ps and GET /api/version.
+ * Reports exact size_vram vs size so VRAM=0 (CPU-only inference) is diagnosed honestly without guessing.
+ */
+export async function probeOllamaHardwareState(
+  rawBaseUrl: string,
+  timeoutMs = 3500,
+  fetchImpl: typeof fetch = fetch
+): Promise<OllamaHardwareDiagnostics> {
+  const checkedAt = new Date().toISOString();
+  const clientHints = detectClientHardwareHints();
+  const check = isSafePrivateOllamaUrl(rawBaseUrl);
+  const possibleVramZeroReasons = [
+    '裝置僅有內顯（如 Intel UHD/Iris 或未受 Ollama ROCm/Vulkan 支援的顯示卡），不支援 CUDA/ROCm 加速',
+    '尚未安裝或版本過舊的 NVIDIA CUDA / AMD ROCm 顯示卡驅動程式',
+    '可用 GPU VRAM 不足以載入模型權重或上下文（num_ctx），Ollama 自動退回 CPU 推論',
+    '系統環境變數設定了 OLLAMA_NUM_GPU=0 或 CUDA_VISIBLE_DEVICES="" 強制停用 GPU',
+  ];
+
+  if (!check.valid) {
+    return {
+      checkedAt,
+      runningModels: [],
+      accelerationStatus: 'unreachable',
+      summaryLabel: '無法偵測（非允許的本機或私網位址）',
+      diagnosticNote: check.reason ?? '位址不合法',
+      possibleVramZeroReasons,
+      clientHints,
+    };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const [psRes, verRes] = await Promise.all([
+      fetchImpl(`${check.normalized}/api/ps`, { method: 'GET', signal: controller.signal }),
+      fetchImpl(`${check.normalized}/api/version`, { method: 'GET', signal: controller.signal }).catch(() => null),
+    ]);
+
+    let ollamaVersion: string | undefined;
+    if (verRes && verRes.ok) {
+      const vj = (await verRes.json().catch(() => ({}))) as { version?: string };
+      ollamaVersion = vj.version;
+    }
+
+    if (!psRes.ok) {
+      return {
+        checkedAt,
+        ollamaVersion,
+        runningModels: [],
+        accelerationStatus: 'unreachable',
+        summaryLabel: `無法讀取 /api/ps（HTTP ${psRes.status}）`,
+        diagnosticNote: 'Ollama 已連線但無法查詢執行中模型 VRAM 狀態。',
+        possibleVramZeroReasons,
+        clientHints,
+      };
+    }
+
+    const psJson = (await psRes.json().catch(() => ({}))) as {
+      models?: Array<{
+        name?: string;
+        model?: string;
+        size?: number;
+        size_vram?: number;
+        context_length?: number;
+        expires_at?: string;
+      }>;
+    };
+
+    const runningModels: OllamaRunningModelPs[] = (psJson.models ?? []).map((m) => {
+      const sizeBytes = m.size ?? 0;
+      const sizeVramBytes = m.size_vram ?? 0;
+      const vramPercent = sizeBytes > 0 ? Math.round((sizeVramBytes / sizeBytes) * 100) : 0;
+      return {
+        name: m.name || m.model || 'unknown',
+        sizeBytes,
+        sizeVramBytes,
+        vramPercent,
+        contextLength: m.context_length,
+        expiresAt: m.expires_at,
+      };
+    });
+
+    if (runningModels.length === 0) {
+      return {
+        checkedAt,
+        ollamaVersion,
+        runningModels: [],
+        accelerationStatus: 'idle_not_loaded',
+        summaryLabel: '模型尚未載入記憶體（閒置中，開始生成後將即時偵測 VRAM）',
+        diagnosticNote: '目前 /api/ps 無載入中模型；請發送一次快速測試或在 Windows 執行診斷腳本確認 GPU 狀態。',
+        possibleVramZeroReasons,
+        clientHints,
+      };
+    }
+
+    const primary = runningModels[0];
+    if (primary.sizeVramBytes === 0) {
+      return {
+        checkedAt,
+        ollamaVersion,
+        runningModels,
+        accelerationStatus: 'cpu_only',
+        summaryLabel: `⚠️ GPU VRAM 使用量為 0（${primary.name} 目前為 100% CPU 推論）`,
+        diagnosticNote:
+          'CPU 推論速度遠慢於 GPU；若為支援思考之模型（如 qwen3:4b），強烈建議使用「⚡ 快速回答 (think: false)」避免等待超過 180 秒。請勿預設硬體支援 GPU，請執行 Windows 診斷腳本確認實際顯卡與驅動。',
+        possibleVramZeroReasons,
+        clientHints,
+      };
+    }
+
+    if (primary.vramPercent >= 95) {
+      return {
+        checkedAt,
+        ollamaVersion,
+        runningModels,
+        accelerationStatus: 'gpu_full',
+        summaryLabel: `⚡ GPU 加速啟用中（${primary.name} · VRAM ${primary.vramPercent}%）`,
+        diagnosticNote: `模型已載入 GPU VRAM（${(primary.sizeVramBytes / (1024 ** 3)).toFixed(2)} GB / ${(primary.sizeBytes / (1024 ** 3)).toFixed(2)} GB）。`,
+        possibleVramZeroReasons: [],
+        clientHints,
+      };
+    }
+
+    return {
+      checkedAt,
+      ollamaVersion,
+      runningModels,
+      accelerationStatus: 'gpu_hybrid',
+      summaryLabel: `⚡ GPU + CPU 混合推論（${primary.name} · VRAM ${primary.vramPercent}%）`,
+      diagnosticNote: `部分層數位於 GPU VRAM（${(primary.sizeVramBytes / (1024 ** 3)).toFixed(2)} GB），其餘層數使用系統 RAM/CPU。`,
+      possibleVramZeroReasons,
+      clientHints,
+    };
+  } catch {
+    return {
+      checkedAt,
+      runningModels: [],
+      accelerationStatus: 'unreachable',
+      summaryLabel: '無法連線偵測 Ollama 硬體加速狀態',
+      diagnosticNote: '請確認 Windows 本機 Ollama 是否已啟動且允許 CORS。',
+      possibleVramZeroReasons,
+      clientHints,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Strictly separates model internal thinking text from formal teaching answer.
+ * Handles BOTH Ollama's `message.thinking` field AND inline `<think>...</think>` blocks
+ * (including unclosed `<think>...` if interrupted mid-thinking).
+ */
+export function splitThinkingFromContent(
+  rawContent: string,
+  rawThinking = ''
+): { visibleAnswer: string; thinkingText: string } {
+  const thinkParts: string[] = [];
+  if (rawThinking.trim()) {
+    thinkParts.push(rawThinking.trim());
+  }
+
+  // 1. Extract completed <think>...</think> blocks
+  let cleaned = rawContent.replace(/<think>([\s\S]*?)<\/think>/gi, (_m, inner: string) => {
+    if (inner.trim()) thinkParts.push(inner.trim());
+    return '';
+  });
+
+  // 2. Handle an unclosed <think>... block (e.g. still streaming thinking or interrupted mid-thought)
+  const openIdx = cleaned.search(/<think>/i);
+  if (openIdx !== -1) {
+    const trailingThought = cleaned.slice(openIdx + '<think>'.length).trim();
+    if (trailingThought) thinkParts.push(trailingThought);
+    cleaned = cleaned.slice(0, openIdx);
+  }
+
+  // 3. Strip any stray closing </think> tag
+  cleaned = cleaned.replace(/<\/think>/gi, '');
+
+  return {
+    visibleAnswer: cleaned.trim(),
+    thinkingText: thinkParts.join('\n\n').trim(),
+  };
 }
 
 /**
@@ -825,26 +1092,55 @@ export function parseGeneratedAnkiCards(
 }
 
 export interface StreamGenerationResult {
+  /** Formal teaching answer ONLY (never contains <think> or internal reasoning) */
   text: string;
+  /** Strictly separated internal thinking trace (if any) */
+  thinkingText?: string;
   modelUsed: string;
   mode: 'local_ollama' | 'cloud_free_tier';
+  thinkingMode?: ThinkingModePreference | 'default';
   durationMs: number;
+  ttftMs?: number;
   evalCount?: number;
+  tokensPerSec?: number;
+  interrupted?: boolean;
+  interruptedReason?: StreamInterruptReason;
+}
+
+export interface StreamLiveMetrics {
+  elapsedMs: number;
+  ttftMs?: number;
+  outputTokens: number;
   tokensPerSec?: number;
 }
 
 /**
  * REAL Ollama POST /api/chat streaming call (NDJSON).
- * Supports real-time token streaming, AbortController cancellation, and configurable timeout.
+ * - Supports `think: false` (fast answer mode) and `think: true` (deep thinking mode)
+ * - Strictly separates 3 timeout tiers:
+ *   1. `firstTokenTimeoutMs` (首字逾時, default 90s)
+ *   2. `streamIdleTimeoutMs` (串流閒置逾時, default 45s)
+ *   3. `totalTimeoutMs` (總生成時間上限, default 300s)
+ * - Strictly isolates model internal thinking (`message.thinking` & `<think>...</think>`) from formal answer
+ * - Preserves already-generated partial content on interruption (stop / timeout / network error)
  */
 export async function streamOllamaChat(params: {
   baseUrl: string;
   model: string;
   messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string; images?: string[] }>;
+  /** Explicitly pass `false` for fast mode or `true` for deep thinking on thinking-capable models */
+  think?: boolean;
+  /** Legacy fallback timeout (maps to firstTokenTimeoutMs if specific tier not provided) */
   timeoutMs?: number;
+  firstTokenTimeoutMs?: number;
+  streamIdleTimeoutMs?: number;
+  totalTimeoutMs?: number;
+  /** When true (default), preserves partial generated text on stop/timeout instead of discarding it */
+  preservePartialOnInterrupt?: boolean;
   signal?: AbortSignal;
-  onToken?: (delta: string, accumulated: string) => void;
+  onToken?: (delta: string, cleanAccumulatedAnswer: string) => void;
   onThinkingToken?: (delta: string, accumulatedThinking: string) => void;
+  onMetrics?: (metrics: StreamLiveMetrics) => void;
   fetchImpl?: typeof fetch;
 }): Promise<StreamGenerationResult> {
   const check = isSafePrivateOllamaUrl(params.baseUrl);
@@ -852,41 +1148,127 @@ export async function streamOllamaChat(params: {
     throw new Error(check.reason ?? '不允許的 Ollama 連線位址');
   }
   const fetchFn = params.fetchImpl ?? fetch;
-  // Cold-start friendly timeout (default 180s for qwen3:4b / 7b model load into VRAM)
-  const timeoutMs = params.timeoutMs ?? 180_000;
-  const controller = new AbortController();
-  let timedOut = false;
+  const firstTokenTimeoutMs = params.firstTokenTimeoutMs ?? params.timeoutMs ?? 90_000;
+  const streamIdleTimeoutMs = params.streamIdleTimeoutMs ?? 45_000;
+  const totalTimeoutMs = params.totalTimeoutMs ?? Math.max(300_000, firstTokenTimeoutMs * 2);
+  const preservePartial = params.preservePartialOnInterrupt ?? true;
 
-  const onExternalAbort = () => controller.abort();
+  const controller = new AbortController();
+  let abortReason: StreamInterruptReason | null = null;
+  let receivedAnyToken = false;
+
+  const onExternalAbort = () => {
+    if (!abortReason) abortReason = 'user_stopped';
+    controller.abort();
+  };
   params.signal?.addEventListener('abort', onExternalAbort, { once: true });
 
-  // Sliding idle timer: resets whenever a streaming token or thinking chunk arrives!
-  let timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, timeoutMs);
-  const resetIdleTimer = () => {
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      timedOut = true;
+  // 1. First-token timeout (cold-start / prompt eval wait)
+  let firstTokenTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+    if (!receivedAnyToken) {
+      abortReason = 'first_token_timeout';
       controller.abort();
-    }, timeoutMs);
+    }
+  }, firstTokenTimeoutMs);
+
+  // 2. Stream-idle timeout (only armed AFTER first token arrives; resets on every chunk)
+  let streamIdleTimer: ReturnType<typeof setTimeout> | null = null;
+  const armOrResetStreamIdleTimer = () => {
+    if (firstTokenTimer) {
+      clearTimeout(firstTokenTimer);
+      firstTokenTimer = null;
+    }
+    if (streamIdleTimer) clearTimeout(streamIdleTimer);
+    streamIdleTimer = setTimeout(() => {
+      abortReason = 'stream_idle_timeout';
+      controller.abort();
+    }, streamIdleTimeoutMs);
   };
 
+  // 3. Total generation wall-clock cap
+  const totalTimer = setTimeout(() => {
+    if (!abortReason) {
+      abortReason = 'total_timeout';
+      controller.abort();
+    }
+  }, totalTimeoutMs);
+
   const startedAt = Date.now();
+  let rawContentAccum = '';
+  let rawThinkingAccum = '';
+  let lastCleanVisible = '';
+  let lastCleanThinking = '';
+  let ttftMs: number | undefined;
+  let firstVisibleAt: number | undefined;
+  let streamedChunkTokens = 0;
+  let evalCount: number | undefined;
+  let evalDurationNs: number | undefined;
+
+  const thinkingMode: ThinkingModePreference | 'default' =
+    params.think === false ? 'fast_no_think' : params.think === true ? 'deep_think' : 'default';
+
+  const emitChunk = (contentDelta?: string, thinkingDelta?: string) => {
+    const now = Date.now();
+    if (!receivedAnyToken && (contentDelta || thinkingDelta)) {
+      receivedAnyToken = true;
+      ttftMs = Math.max(1, now - startedAt);
+    }
+    armOrResetStreamIdleTimer();
+
+    if (thinkingDelta) {
+      rawThinkingAccum += thinkingDelta;
+      streamedChunkTokens += 1;
+    }
+    if (contentDelta) {
+      rawContentAccum += contentDelta;
+      streamedChunkTokens += 1;
+    }
+
+    const { visibleAnswer, thinkingText } = splitThinkingFromContent(rawContentAccum, rawThinkingAccum);
+    if (visibleAnswer.length > lastCleanVisible.length) {
+      if (!firstVisibleAt) {
+        firstVisibleAt = now;
+        // Prefer time-to-first-visible-answer-token for TTFT when answer begins
+        ttftMs = Math.max(1, now - startedAt);
+      }
+      const delta = visibleAnswer.slice(lastCleanVisible.length);
+      lastCleanVisible = visibleAnswer;
+      params.onToken?.(delta, visibleAnswer);
+    }
+    if (thinkingText.length > lastCleanThinking.length) {
+      const tDelta = thinkingText.slice(lastCleanThinking.length);
+      lastCleanThinking = thinkingText;
+      params.onThinkingToken?.(tDelta, thinkingText);
+    }
+
+    const elapsedMs = Math.max(1, now - startedAt);
+    const genSec = firstVisibleAt ? Math.max(0.1, (now - firstVisibleAt) / 1000) : elapsedMs / 1000;
+    params.onMetrics?.({
+      elapsedMs,
+      ttftMs,
+      outputTokens: streamedChunkTokens,
+      tokensPerSec: streamedChunkTokens > 0 ? Number((streamedChunkTokens / genSec).toFixed(1)) : undefined,
+    });
+  };
+
   try {
+    const requestPayload: Record<string, unknown> = {
+      model: params.model,
+      messages: params.messages,
+      stream: true,
+      options: {
+        temperature: 0.25,
+        num_ctx: 4096,
+      },
+    };
+    if (typeof params.think === 'boolean') {
+      requestPayload.think = params.think;
+    }
+
     const res = await fetchFn(`${check.normalized}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: params.model,
-        messages: params.messages,
-        stream: true,
-        options: {
-          temperature: 0.25,
-          num_ctx: 4096,
-        },
-      }),
+      body: JSON.stringify(requestPayload),
       signal: controller.signal,
     });
 
@@ -894,11 +1276,6 @@ export async function streamOllamaChat(params: {
       const errText = await res.text().catch(() => '');
       throw new Error(`Ollama /api/chat 失敗 (HTTP ${res.status}): ${errText || res.statusText}`);
     }
-
-    let accumulated = '';
-    let accumulatedThinking = '';
-    let evalCount: number | undefined;
-    let evalDurationNs: number | undefined;
 
     if (res.body && typeof res.body.getReader === 'function') {
       const reader = res.body.getReader();
@@ -908,7 +1285,6 @@ export async function streamOllamaChat(params: {
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
-        resetIdleTimer();
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
         buffer = lines.pop() ?? '';
@@ -924,13 +1300,8 @@ export async function streamOllamaChat(params: {
             error?: string;
           };
           if (chunk.error) throw new Error(`Ollama 模型錯誤：${chunk.error}`);
-          if (chunk.message?.thinking) {
-            accumulatedThinking += chunk.message.thinking;
-            params.onThinkingToken?.(chunk.message.thinking, accumulatedThinking);
-          }
-          if (chunk.message?.content) {
-            accumulated += chunk.message.content;
-            params.onToken?.(chunk.message.content, accumulated);
+          if (chunk.message?.content || chunk.message?.thinking) {
+            emitChunk(chunk.message?.content, chunk.message?.thinking);
           }
           if (chunk.done) {
             evalCount = chunk.eval_count;
@@ -944,13 +1315,8 @@ export async function streamOllamaChat(params: {
           eval_count?: number;
           eval_duration?: number;
         };
-        if (tail.message?.thinking) {
-          accumulatedThinking += tail.message.thinking;
-          params.onThinkingToken?.(tail.message.thinking, accumulatedThinking);
-        }
-        if (tail.message?.content) {
-          accumulated += tail.message.content;
-          params.onToken?.(tail.message.content, accumulated);
+        if (tail.message?.content || tail.message?.thinking) {
+          emitChunk(tail.message?.content, tail.message?.thinking);
         }
         if (tail.eval_count) evalCount = tail.eval_count;
         if (tail.eval_duration) evalDurationNs = tail.eval_duration;
@@ -965,13 +1331,8 @@ export async function streamOllamaChat(params: {
           eval_count?: number;
           eval_duration?: number;
         };
-        if (chunk.message?.thinking) {
-          accumulatedThinking += chunk.message.thinking;
-          params.onThinkingToken?.(chunk.message.thinking, accumulatedThinking);
-        }
-        if (chunk.message?.content) {
-          accumulated += chunk.message.content;
-          params.onToken?.(chunk.message.content, accumulated);
+        if (chunk.message?.content || chunk.message?.thinking) {
+          emitChunk(chunk.message?.content, chunk.message?.thinking);
         }
         if (chunk.eval_count) evalCount = chunk.eval_count;
         if (chunk.eval_duration) evalDurationNs = chunk.eval_duration;
@@ -979,29 +1340,72 @@ export async function streamOllamaChat(params: {
     }
 
     const durationMs = Math.max(1, Date.now() - startedAt);
+    const effectiveTokens = evalCount ?? streamedChunkTokens;
     const tokensPerSec =
       evalCount && evalDurationNs && evalDurationNs > 0
         ? Number((evalCount / (evalDurationNs / 1e9)).toFixed(1))
-        : undefined;
+        : effectiveTokens > 0
+          ? Number((effectiveTokens / Math.max(0.1, (durationMs - (ttftMs ?? 0)) / 1000)).toFixed(1))
+          : undefined;
+    const { visibleAnswer, thinkingText } = splitThinkingFromContent(rawContentAccum, rawThinkingAccum);
 
     return {
-      text: accumulated.trim(),
+      text: visibleAnswer,
+      thinkingText: thinkingText || undefined,
       modelUsed: params.model,
       mode: 'local_ollama',
+      thinkingMode,
       durationMs,
-      evalCount,
+      ttftMs,
+      evalCount: effectiveTokens,
       tokensPerSec,
+      interrupted: false,
     };
   } catch (err) {
-    if (timedOut) {
-      throw new Error(`本機 Ollama 回應逾時（超過 ${Math.round(timeoutMs / 1000)} 秒），建議改用較小量化模型或重試。`);
+    const durationMs = Math.max(1, Date.now() - startedAt);
+    const { visibleAnswer, thinkingText } = splitThinkingFromContent(rawContentAccum, rawThinkingAccum);
+    const timerOrAbortReason = abortReason as StreamInterruptReason | null;
+    const reason: StreamInterruptReason =
+      timerOrAbortReason ??
+      (err instanceof Error && err.name === 'AbortError' ? 'user_stopped' : 'network_error');
+
+    // NEVER discard already-generated partial content when preservePartial is true!
+    if (preservePartial && (visibleAnswer.length > 0 || thinkingText.length > 0)) {
+      const genSec = Math.max(0.1, (durationMs - (ttftMs ?? 0)) / 1000);
+      return {
+        text: visibleAnswer,
+        thinkingText: thinkingText || undefined,
+        modelUsed: params.model,
+        mode: 'local_ollama',
+        thinkingMode,
+        durationMs,
+        ttftMs,
+        evalCount: streamedChunkTokens,
+        tokensPerSec: streamedChunkTokens > 0 ? Number((streamedChunkTokens / genSec).toFixed(1)) : undefined,
+        interrupted: true,
+        interruptedReason: reason,
+      };
     }
-    if (err instanceof Error && err.name === 'AbortError') {
+
+    if (reason === 'first_token_timeout') {
+      throw new Error(
+        `首字等待逾時（>${Math.round(firstTokenTimeoutMs / 1000)} 秒尚未輸出首字）。若使用 CPU 推論（VRAM=0），請切換為「⚡ 快速回答 (think: false)」或縮短提示範圍。`
+      );
+    }
+    if (reason === 'stream_idle_timeout') {
+      throw new Error(`串流閒置逾時（>${Math.round(streamIdleTimeoutMs / 1000)} 秒無新字元輸出）。`);
+    }
+    if (reason === 'total_timeout') {
+      throw new Error(`總生成時間達到上限（${Math.round(totalTimeoutMs / 1000)} 秒）。`);
+    }
+    if (reason === 'user_stopped') {
       throw new Error('已取消生成。');
     }
     throw err;
   } finally {
-    clearTimeout(timer);
+    if (firstTokenTimer) clearTimeout(firstTokenTimer);
+    if (streamIdleTimer) clearTimeout(streamIdleTimer);
+    clearTimeout(totalTimer);
     params.signal?.removeEventListener('abort', onExternalAbort);
   }
 }

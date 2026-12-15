@@ -27,23 +27,28 @@ import {
   CLOUD_FREE_TIER_PROVIDERS,
   DEFAULT_OLLAMA_BASE_URL,
   DEFAULT_TUTOR_SOURCE_SCOPES,
-  extractVerifiedPageCitations,
   getClassificationLabel,
   getLocalOnlyCloudApiKey,
-  parseGeneratedAnkiCards,
   probeOllamaConnection,
+  probeOllamaHardwareState,
   resolveAiStatusDisplay,
   resolveMaterialClassification,
   runRealPdfLocalRetrieval,
   setLocalOnlyCloudApiKey,
   shouldReprobeOllama,
-  streamCloudFreeTierChat,
-  streamOllamaChat,
+  type OllamaHardwareDiagnostics,
   type OllamaProbeResult,
+  type ThinkingModePreference,
   type TutorAction,
   type TutorChatMessage,
   type TutorSourceScopes,
 } from '../engines/aiTutorEngine';
+import {
+  buildTutorThreadKey,
+  formatInterruptReasonZh,
+  tutorSessionManager,
+  type ActiveTutorJob,
+} from '../engines/tutorSessionManager';
 import { generateEventId } from '../engines/syncEngine';
 import type { CroppedRegionCapture } from '../engines/pdfTextEngine';
 
@@ -99,9 +104,16 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
   const [showConfig, setShowConfig] = useState(false);
   const [ollamaUrl, setOllamaUrl] = useState(settings.localAiBaseUrl || DEFAULT_OLLAMA_BASE_URL);
   const [ollamaModel, setOllamaModel] = useState(settings.localAiModel || '');
-  // Cold-start friendly default 180s (for qwen3:4b / 7b first-load into VRAM)
-  const [timeoutSec, setTimeoutSec] = useState(Math.round((settings.localAiTimeoutMs ?? 180_000) / 1000));
+  // 3-Tier Distinct Timeouts (First-Token / Stream-Idle / Total Wall-Clock)
+  const [firstTokenTimeoutSec, setFirstTokenTimeoutSec] = useState(
+    Math.min(180, Math.max(30, Math.round((settings.localAiTimeoutMs ?? 90_000) / 1000)))
+  );
+  const [streamIdleTimeoutSec, setStreamIdleTimeoutSec] = useState(45);
+  const [totalTimeoutSec, setTotalTimeoutSec] = useState(300);
+  // Default to fast_no_think (think: false) for thinking-capable models like qwen3:4b on CPU!
+  const [thinkMode, setThinkMode] = useState<ThinkingModePreference>('fast_no_think');
   const [ollamaProbe, setOllamaProbe] = useState<OllamaProbeResult | null>(null);
+  const [hardwareDiag, setHardwareDiag] = useState<OllamaHardwareDiagnostics | null>(null);
   const [probing, setProbing] = useState(false);
 
   // Cloud free-tier config (API key strictly browser-only, NEVER persisted in settings/Git/Drive)
@@ -112,18 +124,52 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
   // AI Tutor source scope toggles
   const [sourceScopes, setSourceScopes] = useState<TutorSourceScopes>(DEFAULT_TUTOR_SOURCE_SCOPES);
 
-  // Conversation state (multi-turn!)
+  // Per-Material / Version / Page IndexedDB Persistent Thread
+  const materialIdKey = activeMaterial?.id ?? 'unassigned_material';
+  const versionIdKey = selectedVersionId || 'v1';
+  const threadKey = useMemo(
+    () => buildTutorThreadKey(materialIdKey, versionIdKey, currentPageNum),
+    [materialIdKey, versionIdKey, currentPageNum]
+  );
+
   const [messages, setMessages] = useState<TutorChatMessage[]>([]);
+  const [activeJob, setActiveJob] = useState<ActiveTutorJob | undefined>(() =>
+    tutorSessionManager.getActiveJob(threadKey)
+  );
+  const [allActiveJobs, setAllActiveJobs] = useState<ActiveTutorJob[]>(() =>
+    tutorSessionManager.getAllActiveJobs()
+  );
   const [freeInput, setFreeInput] = useState('');
   const [studentAnswerInput, setStudentAnswerInput] = useState('');
   const [showGradeBox, setShowGradeBox] = useState(false);
-  const [streaming, setStreaming] = useState(false);
-  const [streamingText, setStreamingText] = useState('');
-  const [streamingThinking, setStreamingThinking] = useState('');
   const [lastError, setLastError] = useState<string | null>(null);
   const [infoBanner, setInfoBanner] = useState<string | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
   const lastSeqRef = useRef<number>(0);
+
+  const streaming = Boolean(activeJob);
+  const streamingText = activeJob?.streamingText ?? '';
+  const streamingThinking = activeJob?.streamingThinking ?? '';
+
+  // Load persisted IndexedDB conversation whenever (materialId, versionId, pageNum) changes,
+  // and subscribe to background tutorSessionManager updates (survives collapse/tab switch!)
+  useEffect(() => {
+    let alive = true;
+    const syncFromManager = async () => {
+      const rec = await tutorSessionManager.loadThread(threadKey);
+      if (!alive) return;
+      setMessages(rec?.messages ?? []);
+      setActiveJob(tutorSessionManager.getActiveJob(threadKey));
+      setAllActiveJobs(tutorSessionManager.getAllActiveJobs());
+    };
+    void syncFromManager();
+    const unsub = tutorSessionManager.subscribe(() => {
+      void syncFromManager();
+    });
+    return () => {
+      alive = false;
+      unsub();
+    };
+  }, [threadKey]);
 
   const currentPageEntry = pageTextIndex[currentPageNum];
   const currentPageText = currentPageEntry?.text ?? '';
@@ -166,7 +212,7 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
     [ollamaProbe, ollamaModel, settings.cloudAiEnabled, cloudProvider, activeCloudKey, cloudAudit.allowed, hasExtractedPdfText]
   );
 
-  // Auto-probe Ollama on mount or when network comes back online
+  // Auto-probe Ollama (including /api/ps hardware VRAM check) on mount or when network comes back online
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -174,6 +220,7 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
       const res = await probeOllamaConnection(ollamaUrl, 4500);
       if (cancelled) return;
       setOllamaProbe(res);
+      if (res.hardware) setHardwareDiag(res.hardware);
       if (res.connected && res.models.length > 0 && !ollamaModel) {
         const picked = res.models[0].name;
         setOllamaModel(picked);
@@ -198,9 +245,15 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
     setLastError(null);
     const res = await probeOllamaConnection(ollamaUrl, 4500);
     setOllamaProbe(res);
+    if (res.hardware) {
+      setHardwareDiag(res.hardware);
+    } else if (res.connected) {
+      const hw = await probeOllamaHardwareState(res.baseUrl, 3000);
+      setHardwareDiag(hw);
+    }
     onUpdateSettings({
       localAiBaseUrl: res.baseUrl || ollamaUrl,
-      localAiTimeoutMs: timeoutSec * 1000,
+      localAiTimeoutMs: firstTokenTimeoutSec * 1000,
     });
     if (res.connected && res.models.length > 0) {
       const picked =
@@ -209,13 +262,34 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
           : res.models[0].name;
       setOllamaModel(picked);
       onUpdateSettings({ localAiModel: picked, localAiBaseUrl: res.baseUrl });
-      setInfoBanner(`已連線本機 Ollama（${res.models.length} 個可用模型，目前選用 ${picked}）`);
+      setInfoBanner(
+        `已連線本機 Ollama（${res.models.length} 個可用模型，目前選用 ${picked}）${res.hardware ? ` · ${res.hardware.summaryLabel}` : ''}`
+      );
     } else if (res.connected && res.models.length === 0) {
       setLastError('已連上 Ollama 服務，但尚未下載任何模型。請在 Windows 執行：ollama pull qwen2.5:7b-instruct（或 qwen2.5:3b）');
     } else {
       setLastError(res.error ?? '本機 Ollama 無法連線');
     }
     setProbing(false);
+  };
+
+  const resolveActiveBackend = async () => {
+    let activeProbe = ollamaProbe;
+    if (!activeProbe || shouldReprobeOllama(activeProbe)) {
+      activeProbe = await probeOllamaConnection(ollamaUrl, 4500);
+      setOllamaProbe(activeProbe);
+      if (activeProbe.hardware) setHardwareDiag(activeProbe.hardware);
+    }
+    const chosenLocalModel = ollamaModel || activeProbe.models[0]?.name || '';
+    const canUseLocal = activeProbe.connected && Boolean(chosenLocalModel);
+    const modelObj = activeProbe.models.find((m) => m.name === chosenLocalModel);
+    const canUseCloud =
+      !canUseLocal &&
+      settings.cloudAiEnabled &&
+      cloudProvider !== 'none' &&
+      activeCloudKey.length > 0 &&
+      cloudAudit.allowed;
+    return { activeProbe, chosenLocalModel, modelObj, canUseLocal, canUseCloud };
   };
 
   const runTutorRequest = async (action: TutorAction, customQuestion?: string, studentAnswer?: string) => {
@@ -265,24 +339,16 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
       history: messages,
     });
 
-    // Determine real backend: auto-reprobe when failed probe cache expired (10s TTL) so Windows wake-up reconnects smoothly!
-    let activeProbe = ollamaProbe;
-    if (!activeProbe || shouldReprobeOllama(activeProbe)) {
-      activeProbe = await probeOllamaConnection(ollamaUrl, 4500);
-      setOllamaProbe(activeProbe);
-    }
+    const { activeProbe, chosenLocalModel, modelObj, canUseLocal, canUseCloud } =
+      await resolveActiveBackend();
 
-    const canUseLocal =
-      activeProbe.connected &&
-      Boolean(ollamaModel || activeProbe.models[0]?.name);
-    const chosenLocalModel = ollamaModel || activeProbe.models[0]?.name || '';
-
-    const canUseCloud =
-      !canUseLocal &&
-      settings.cloudAiEnabled &&
-      cloudProvider !== 'none' &&
-      activeCloudKey.length > 0 &&
-      cloudAudit.allowed;
+    const threadMeta = {
+      threadKey,
+      materialId: materialIdKey,
+      versionId: versionIdKey,
+      pageNum: currentPageNum,
+      materialTitle: activeMaterial?.title ?? '目前教材',
+    };
 
     if (!canUseLocal && !canUseCloud) {
       // Honest degraded mode: NEVER pretend fixed text is live generative AI!
@@ -307,106 +373,183 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
         action,
         content: retrieval.answerMarkdown,
         createdAt: new Date().toISOString(),
+        status: 'completed',
         mode: 'local_retrieval_only',
         citations: retrieval.citations,
       };
-      setMessages((prev) => [...prev, userMsg, assistantMsg]);
+      await tutorSessionManager.saveMessages(threadMeta, [...messages, userMsg, assistantMsg]);
       if (action === 'free_question') setFreeInput('');
       return;
     }
 
-    setMessages((prev) => [...prev, userMsg]);
     if (action === 'free_question') setFreeInput('');
-    setStreaming(true);
-    setStreamingText('');
-    setStreamingThinking('');
 
-    const controller = new AbortController();
-    abortRef.current = controller;
+    const passThinkParam =
+      canUseLocal && modelObj?.supportsThinking
+        ? thinkMode === 'deep_think'
+        : undefined;
 
-    try {
-      const result = canUseLocal
-        ? await streamOllamaChat({
-            baseUrl: activeProbe.baseUrl,
-            model: chosenLocalModel,
-            messages: prompt.messages,
-            timeoutMs: timeoutSec * 1000,
-            signal: controller.signal,
-            onToken: (_delta, acc) => setStreamingText(acc),
-            onThinkingToken: (_delta, accThink) => setStreamingThinking(accThink),
-          })
-        : await streamCloudFreeTierChat({
-            provider: cloudProvider as Exclude<CloudAiProviderId, 'none'>,
-            apiKey: activeCloudKey,
-            model:
-              settings.cloudAiModel ||
-              CLOUD_FREE_TIER_PROVIDERS.find((p) => p.id === cloudProvider)?.defaultModel ||
-              'gemini-2.5-flash',
-            messages: prompt.messages,
-            egressAudit: cloudAudit,
-            timeoutMs: timeoutSec * 1000,
-            signal: controller.signal,
-            onToken: (_delta, acc) => setStreamingText(acc),
-          });
+    const finalMsg = await tutorSessionManager.startGeneration({
+      thread: threadMeta,
+      userMessage: userMsg,
+      action,
+      providerMode: canUseLocal ? 'local_ollama' : 'cloud_free_tier',
+      ollamaBaseUrl: activeProbe.baseUrl,
+      model: canUseLocal
+        ? chosenLocalModel
+        : settings.cloudAiModel ||
+          CLOUD_FREE_TIER_PROVIDERS.find((p) => p.id === cloudProvider)?.defaultModel ||
+          'gemini-2.5-flash',
+      think: passThinkParam,
+      cloudProvider: !canUseLocal ? (cloudProvider as Exclude<CloudAiProviderId, 'none'>) : undefined,
+      cloudApiKey: !canUseLocal ? activeCloudKey : undefined,
+      cloudAudit: !canUseLocal ? cloudAudit : undefined,
+      messagesForModel: prompt.messages,
+      allowedPageNums: prompt.allowedPageNums,
+      firstTokenTimeoutMs: firstTokenTimeoutSec * 1000,
+      streamIdleTimeoutMs: streamIdleTimeoutSec * 1000,
+      totalTimeoutMs: totalTimeoutSec * 1000,
+      onAnkiCardsGenerated: async (cards) => {
+        await onSaveAnkiCards(cards);
+        setInfoBanner(`已自動解析並儲存 ${cards.length} 張 Anki 知識卡至本機資料庫！`);
+      },
+    });
 
-      const { verified, unverifiedPageRefs } = extractVerifiedPageCitations(
-        result.text,
-        prompt.allowedPageNums,
-        activeMaterial?.title ?? '目前教材',
-        activeMaterial?.id
-      );
-
-      let generatedCards: AnkiCardRecord[] | undefined;
-      if (action === 'generate_anki_cards') {
-        generatedCards = parseGeneratedAnkiCards(result.text, {
-          materialId: activeMaterial?.id,
-          versionId: selectedVersionId,
-          defaultPageNum: currentPageNum,
-          sourceModel: result.modelUsed,
-        });
-        if (generatedCards.length > 0) {
-          await onSaveAnkiCards(generatedCards);
-          setInfoBanner(`已自動解析並儲存 ${generatedCards.length} 張 Anki 知識卡至本機資料庫！`);
-        }
-      }
-
-      const assistantMsg: TutorChatMessage = {
-        id: generateEventId('tmsg_a'),
-        role: 'assistant',
-        action,
-        content: result.text || '（模型未回傳文字內容，請重試）',
-        createdAt: new Date().toISOString(),
-        mode: result.mode,
-        modelUsed: result.modelUsed,
-        tokensPerSec: result.tokensPerSec,
-        durationMs: result.durationMs,
-        citations: verified,
-        unverifiedPageRefs,
-        generatedAnkiCards: generatedCards,
-      };
-      setMessages((prev) => [...prev, assistantMsg]);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setLastError(msg);
-      if (streamingText.trim()) {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: generateEventId('tmsg_partial'),
-            role: 'assistant',
-            action,
-            content: `${streamingText.trim()}\n\n[生成中斷：${msg}]`,
-            createdAt: new Date().toISOString(),
-            mode: canUseLocal ? 'local_ollama' : 'cloud_free_tier',
-            modelUsed: canUseLocal ? chosenLocalModel : settings.cloudAiModel,
-          },
-        ]);
-      }
-    } finally {
-      setStreaming(false);
-      setStreamingText('');
-      abortRef.current = null;
+    if (finalMsg.status === 'interrupted') {
+      setInfoBanner(`⚠ ${formatInterruptReasonZh(finalMsg.interruptedReason)} — 可直接點「繼續回答」接續生成。`);
+    } else if (finalMsg.status === 'error') {
+      setLastError(finalMsg.content);
     }
+    if (canUseLocal) {
+      probeOllamaHardwareState(activeProbe.baseUrl, 2000).then(setHardwareDiag).catch(() => {});
+    }
+  };
+
+  const handleContinueMessage = async (msg: TutorChatMessage) => {
+    if (streaming) return;
+    setLastError(null);
+    setInfoBanner(null);
+    const { activeProbe, chosenLocalModel, modelObj, canUseLocal, canUseCloud } =
+      await resolveActiveBackend();
+    if (!canUseLocal && !canUseCloud) {
+      setLastError('目前無法連線至本機 Ollama 或可用雲端備援，無法繼續回答。');
+      return;
+    }
+
+    const prompt = buildGroundedTutorPrompt({
+      action: msg.action ?? 'free_question',
+      materialTitle: activeMaterial?.title ?? '目前教材',
+      materialId: activeMaterial?.id,
+      currentPageNum,
+      currentPageText,
+      pageTextIndex,
+      selectedText: selectedPassage,
+      userQuestion:
+        '請直接從上方尚未寫完的回答最後一句無縫「繼續回答」剩餘內容，不要重複前面已經講過的段落，並持續標註 [p.頁碼]。',
+      sourceScopes,
+      supplementaryCourseSnippets: supplementarySnippets,
+      history: messages,
+    });
+
+    const threadMeta = {
+      threadKey,
+      materialId: materialIdKey,
+      versionId: versionIdKey,
+      pageNum: currentPageNum,
+      materialTitle: activeMaterial?.title ?? '目前教材',
+    };
+
+    const passThinkParam =
+      canUseLocal && modelObj?.supportsThinking
+        ? thinkMode === 'deep_think'
+        : undefined;
+
+    await tutorSessionManager.startGeneration({
+      thread: threadMeta,
+      continueAssistantMessageId: msg.id,
+      action: msg.action ?? 'free_question',
+      providerMode: canUseLocal ? 'local_ollama' : 'cloud_free_tier',
+      ollamaBaseUrl: activeProbe.baseUrl,
+      model: canUseLocal
+        ? chosenLocalModel
+        : settings.cloudAiModel ||
+          CLOUD_FREE_TIER_PROVIDERS.find((p) => p.id === cloudProvider)?.defaultModel ||
+          'gemini-2.5-flash',
+      think: passThinkParam,
+      cloudProvider: !canUseLocal ? (cloudProvider as Exclude<CloudAiProviderId, 'none'>) : undefined,
+      cloudApiKey: !canUseLocal ? activeCloudKey : undefined,
+      cloudAudit: !canUseLocal ? cloudAudit : undefined,
+      messagesForModel: prompt.messages,
+      allowedPageNums: prompt.allowedPageNums,
+      firstTokenTimeoutMs: firstTokenTimeoutSec * 1000,
+      streamIdleTimeoutMs: streamIdleTimeoutSec * 1000,
+      totalTimeoutMs: totalTimeoutSec * 1000,
+    });
+  };
+
+  const handleRegenerateMessage = async (msg: TutorChatMessage) => {
+    if (streaming) return;
+    setLastError(null);
+    setInfoBanner(null);
+    const { activeProbe, chosenLocalModel, modelObj, canUseLocal, canUseCloud } =
+      await resolveActiveBackend();
+    if (!canUseLocal && !canUseCloud) {
+      setLastError('目前無法連線至本機 Ollama 或可用雲端備援，無法重新生成。');
+      return;
+    }
+
+    const idx = messages.findIndex((m) => m.id === msg.id);
+    const priorHistory = idx > 0 ? messages.slice(0, idx) : [];
+    const lastUser = [...priorHistory].reverse().find((m) => m.role === 'user');
+
+    const prompt = buildGroundedTutorPrompt({
+      action: msg.action ?? lastUser?.action ?? 'free_question',
+      materialTitle: activeMaterial?.title ?? '目前教材',
+      materialId: activeMaterial?.id,
+      currentPageNum,
+      currentPageText,
+      pageTextIndex,
+      selectedText: selectedPassage,
+      userQuestion: lastUser?.content,
+      sourceScopes,
+      supplementaryCourseSnippets: supplementarySnippets,
+      history: priorHistory.slice(0, -1),
+    });
+
+    const threadMeta = {
+      threadKey,
+      materialId: materialIdKey,
+      versionId: versionIdKey,
+      pageNum: currentPageNum,
+      materialTitle: activeMaterial?.title ?? '目前教材',
+    };
+
+    const passThinkParam =
+      canUseLocal && modelObj?.supportsThinking
+        ? thinkMode === 'deep_think'
+        : undefined;
+
+    await tutorSessionManager.startGeneration({
+      thread: threadMeta,
+      replaceAssistantMessageId: msg.id,
+      action: msg.action ?? 'free_question',
+      providerMode: canUseLocal ? 'local_ollama' : 'cloud_free_tier',
+      ollamaBaseUrl: activeProbe.baseUrl,
+      model: canUseLocal
+        ? chosenLocalModel
+        : settings.cloudAiModel ||
+          CLOUD_FREE_TIER_PROVIDERS.find((p) => p.id === cloudProvider)?.defaultModel ||
+          'gemini-2.5-flash',
+      think: passThinkParam,
+      cloudProvider: !canUseLocal ? (cloudProvider as Exclude<CloudAiProviderId, 'none'>) : undefined,
+      cloudApiKey: !canUseLocal ? activeCloudKey : undefined,
+      cloudAudit: !canUseLocal ? cloudAudit : undefined,
+      messagesForModel: prompt.messages,
+      allowedPageNums: prompt.allowedPageNums,
+      firstTokenTimeoutMs: firstTokenTimeoutSec * 1000,
+      streamIdleTimeoutMs: streamIdleTimeoutSec * 1000,
+      totalTimeoutMs: totalTimeoutSec * 1000,
+    });
   };
 
   // Trigger from ReaderWorkspace's 5 quick buttons below the PDF canvas
@@ -531,6 +674,93 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
             </div>
           )}
         </div>
+
+        {/* Live Hardware & Ollama GPU VRAM Acceleration Diagnostics (/api/ps) */}
+        {hardwareDiag && (
+          <div
+            id="ai-tutor-hardware-diag"
+            className="stack-xs small"
+            style={{
+              padding: '6px 8px',
+              borderRadius: 6,
+              background:
+                hardwareDiag.accelerationStatus === 'cpu_only'
+                  ? 'rgba(217, 119, 6, 0.12)'
+                  : 'var(--bg-elevated)',
+              border: `1px solid ${
+                hardwareDiag.accelerationStatus === 'cpu_only'
+                  ? 'var(--med-warn)'
+                  : 'var(--border-subtle)'
+              }`,
+            }}
+          >
+            <div className="row-between" style={{ gap: 6, flexWrap: 'wrap' }}>
+              <strong>{hardwareDiag.summaryLabel}</strong>
+              {hardwareDiag.ollamaVersion && (
+                <span className="muted">Ollama v{hardwareDiag.ollamaVersion}</span>
+              )}
+            </div>
+            <div className="muted">{hardwareDiag.diagnosticNote}</div>
+            {hardwareDiag.clientHints.cpuLogicalCores && (
+              <div className="muted">
+                瀏覽器端硬體資訊：CPU {hardwareDiag.clientHints.cpuLogicalCores} 執行緒
+                {hardwareDiag.clientHints.deviceMemoryGb
+                  ? ` · 裝置記憶體約 ${hardwareDiag.clientHints.deviceMemoryGb} GB`
+                  : ''}
+                {hardwareDiag.clientHints.webglRenderer
+                  ? ` · 顯示介面：${hardwareDiag.clientHints.webglRenderer}`
+                  : ''}
+              </div>
+            )}
+            {hardwareDiag.accelerationStatus === 'cpu_only' && (
+              <details>
+                <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
+                  為什麼 GPU VRAM = 0？（點此檢視診斷原因與 Windows 唯讀檢測腳本）
+                </summary>
+                <ul style={{ margin: '4px 0 4px 18px', padding: 0 }}>
+                  {hardwareDiag.possibleVramZeroReasons.map((r, i) => (
+                    <li key={i}>{r}</li>
+                  ))}
+                </ul>
+                <div className="muted">
+                  於 Windows PowerShell 執行唯讀檢測：
+                  <code>.\scripts\windows-ollama-diagnostics.ps1</code>
+                </div>
+              </details>
+            )}
+          </div>
+        )}
+
+        {/* Thinking Mode Toggle (Fast think:false vs Deep think:true) */}
+        <div
+          id="ai-tutor-think-mode-bar"
+          className="row-between small"
+          style={{ gap: 6, flexWrap: 'wrap', paddingTop: 4 }}
+        >
+          <span className="muted">
+            推理模式{activeModelInfo?.supportsThinking ? `（${activeModelInfo.name} 支援切換）` : '（支援思考模型自動套用）'}：
+          </span>
+          <div className="row" style={{ gap: 4 }}>
+            <button
+              id="btn-think-fast"
+              className={`btn btn-sm ${thinkMode === 'fast_no_think' ? 'btn-primary' : ''}`}
+              disabled={streaming}
+              onClick={() => setThinkMode('fast_no_think')}
+              title="傳送 think: false，跳過冗長內部思考直接輸出繁中教學答案（CPU 推論強烈建議）"
+            >
+              ⚡ 快速回答 (think: false)
+            </button>
+            <button
+              id="btn-think-deep"
+              className={`btn btn-sm ${thinkMode === 'deep_think' ? 'btn-primary' : ''}`}
+              disabled={streaming}
+              onClick={() => setThinkMode('deep_think')}
+              title="傳送 think: true，保留深度思考並獨立折疊顯示（絕不混入正式答案）"
+            >
+              🧠 深度思考 (think: true)
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* Collapsible Ollama + Zero-Cost Cloud Free-Tier Settings */}
@@ -544,11 +774,12 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
             onChange={(e) => setOllamaUrl(e.target.value)}
             placeholder="http://127.0.0.1:11434 或 https://<pc>.tailnet.ts.net"
           />
-          <div className="row" style={{ gap: 6 }}>
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
             {ollamaProbe?.models && ollamaProbe.models.length > 0 ? (
               <select
                 id="select-ollama-model"
                 className="select"
+                style={{ flex: 1, minWidth: 150 }}
                 value={ollamaModel}
                 onChange={(e) => {
                   setOllamaModel(e.target.value);
@@ -557,39 +788,79 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
               >
                 {ollamaProbe.models.map((m) => (
                   <option key={m.name} value={m.name}>
-                    {m.name} {m.supportsVision ? '(支援圖片)' : ''}
+                    {m.name} {m.supportsVision ? '(支援圖片)' : ''}{m.supportsThinking ? ' (可切換 think)' : ''}
                   </option>
                 ))}
               </select>
             ) : (
               <input
                 className="input"
+                style={{ flex: 1, minWidth: 150 }}
                 value={ollamaModel}
                 onChange={(e) => {
                   setOllamaModel(e.target.value);
                   onUpdateSettings({ localAiModel: e.target.value });
                 }}
-                placeholder="模型名稱（例：qwen2.5:7b-instruct / qwen2.5:1.5b）"
+                placeholder="模型名稱（例：qwen3:4b / qwen2.5:1.5b）"
               />
             )}
-            <select
-              className="select"
-              style={{ width: 95 }}
-              value={timeoutSec}
-              onChange={(e) => {
-                const sec = Number(e.target.value);
-                setTimeoutSec(sec);
-                onUpdateSettings({ localAiTimeoutMs: sec * 1000 });
-              }}
-            >
-              <option value={30}>逾時 30s</option>
-              <option value={60}>逾時 60s</option>
-              <option value={90}>逾時 90s</option>
-              <option value={180}>逾時 180s</option>
-            </select>
           </div>
+
+          {/* 3-Tier Separate Timeouts: First-Token / Stream-Idle / Total Wall-Clock */}
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+            <label className="small row" style={{ gap: 4 }}>
+              首字逾時：
+              <select
+                id="select-first-token-timeout"
+                className="select"
+                style={{ width: 82 }}
+                value={firstTokenTimeoutSec}
+                onChange={(e) => {
+                  const sec = Number(e.target.value);
+                  setFirstTokenTimeoutSec(sec);
+                  onUpdateSettings({ localAiTimeoutMs: sec * 1000 });
+                }}
+              >
+                <option value={45}>45s</option>
+                <option value={90}>90s</option>
+                <option value={120}>120s</option>
+                <option value={180}>180s</option>
+              </select>
+            </label>
+            <label className="small row" style={{ gap: 4 }}>
+              串流閒置：
+              <select
+                id="select-stream-idle-timeout"
+                className="select"
+                style={{ width: 82 }}
+                value={streamIdleTimeoutSec}
+                onChange={(e) => setStreamIdleTimeoutSec(Number(e.target.value))}
+              >
+                <option value={20}>20s</option>
+                <option value={45}>45s</option>
+                <option value={90}>90s</option>
+              </select>
+            </label>
+            <label className="small row" style={{ gap: 4 }}>
+              總生成上限：
+              <select
+                id="select-total-timeout"
+                className="select"
+                style={{ width: 88 }}
+                value={totalTimeoutSec}
+                onChange={(e) => setTotalTimeoutSec(Number(e.target.value))}
+              >
+                <option value={180}>180s</option>
+                <option value={300}>300s</option>
+                <option value={600}>600s</option>
+              </select>
+            </label>
+          </div>
+
           <div className="small muted">
-            安全規則：禁止對公網暴露 Ollama；iPad 連線 Windows 請用 Tailscale 私人通道或同 Wi-Fi 內網反向代理。Windows 關機時自動顯示不可用並降級本機檢索。
+            安全自動啟動（免系統管理員、僅限 <code>127.0.0.1:11434</code>、不開防火牆）：
+            於專案根目錄執行 <code>powershell -ExecutionPolicy Bypass -File .\scripts\windows-ollama-autostart.ps1</code>。
+            重啟 Windows 後即可自動以本機安全 CORS 啟動。
           </div>
 
           <hr style={{ border: 0, borderTop: '1px solid var(--border-subtle)', margin: '4px 0' }} />
@@ -826,145 +1097,244 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
       {infoBanner && <div className="notice-banner small">{infoBanner}</div>}
       {lastError && <div className="notice-banner notice-warn small">⚠ {lastError}</div>}
 
+      {/* Thread Persistence & Background Generation Status Bar */}
+      <div
+        id="ai-tutor-thread-bar"
+        className="row-between small muted"
+        style={{ gap: 6, flexWrap: 'wrap', padding: '2px 4px' }}
+      >
+        <span>
+          💾 對話自動保存於 IndexedDB：{activeMaterial?.title?.slice(0, 18) ?? '未命名教材'} · {versionIdKey} · 第 {currentPageNum} 頁（{messages.length} 則）
+        </span>
+        <div className="row" style={{ gap: 6 }}>
+          {allActiveJobs.filter((j) => j.threadKey !== threadKey).length > 0 && (
+            <span className="badge badge-ok">
+              ⏳ 背景生成中（其他頁面 {allActiveJobs.filter((j) => j.threadKey !== threadKey).length} 筆）
+            </span>
+          )}
+          {messages.length > 0 && !streaming && (
+            <button
+              className="btn btn-sm"
+              style={{ padding: '2px 6px', fontSize: '0.75rem' }}
+              onClick={() => void tutorSessionManager.clearThread(threadKey)}
+              title="清除本頁對話紀錄"
+            >
+              <Trash2 size={11} /> 清空本頁對話
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Multi-turn Conversation Transcript */}
       <div
         className="stack-sm"
-        style={{ maxHeight: 420, overflowY: 'auto', paddingRight: 2 }}
+        style={{ maxHeight: 440, overflowY: 'auto', paddingRight: 2 }}
         id="ai-tutor-transcript"
       >
         {messages.length === 0 && !streaming && (
           <div className="card-subtle small muted">
-            請先確認上方連線狀態（點「連線測試」連接本機 Ollama），即可針對實際已讀取的 PDF 第 {currentPageNum} 頁即時生成講解、連續追問、框選圖表解析、出未見題批改或產生 Anki 知識卡。
+            請先確認上方連線狀態（點「連線測試」連接本機 Ollama），即可針對實際已讀取的 PDF 第 {currentPageNum} 頁即時生成講解、連續追問、框選圖表解析、出未見題批改或產生 Anki 知識卡。切換教材、分頁或收合面板皆會於背景繼續生成並持久保存。
           </div>
         )}
 
-        {messages.map((msg) => (
-          <div
-            key={msg.id}
-            className="card-subtle stack-sm"
-            style={{
-              background: msg.role === 'user' ? 'var(--bg-elevated)' : undefined,
-              borderLeft:
-                msg.role === 'assistant'
-                  ? `3px solid ${msg.mode === 'local_retrieval_only' ? 'var(--med-warn)' : 'var(--brand-navy)'}`
-                  : undefined,
-            }}
-          >
-            <div className="row-between">
-              <strong className="small">
-                {msg.role === 'user'
-                  ? '👤 我的提問'
-                  : msg.mode === 'local_ollama'
-                    ? `🟢 本機 AI (${msg.modelUsed})`
-                    : msg.mode === 'cloud_free_tier'
-                      ? `🟢 雲端 AI (${msg.modelUsed})`
-                      : '🟡 本機教材檢索（非生成式 AI）'}
-              </strong>
-              {msg.durationMs && (
-                <span className="small muted">
-                  {(msg.durationMs / 1000).toFixed(1)}s
-                  {msg.tokensPerSec ? ` · ${msg.tokensPerSec} tok/s` : ''}
-                </span>
-              )}
-            </div>
+        {messages.map((msg) => {
+          const isStreamingThis = streaming && activeJob?.assistantMessageId === msg.id;
+          const displayContent = isStreamingThis ? streamingText : msg.content;
+          const displayThinking = isStreamingThis ? streamingThinking : msg.thinkingContent;
 
-            {msg.attachedCropDataUrl && (
-              <img
-                src={msg.attachedCropDataUrl}
-                alt="提問附圖"
-                style={{ maxWidth: 160, borderRadius: 4, border: '1px solid var(--border-subtle)' }}
-              />
-            )}
-
-            <pre
+          return (
+            <div
+              key={msg.id}
+              className="card-subtle stack-sm"
               style={{
-                whiteSpace: 'pre-wrap',
-                fontFamily: 'inherit',
-                margin: 0,
-                fontSize: '0.88rem',
-                lineHeight: 1.55,
+                background: msg.role === 'user' ? 'var(--bg-elevated)' : undefined,
+                borderLeft:
+                  msg.role === 'assistant'
+                    ? `3px solid ${
+                        isStreamingThis
+                          ? 'var(--med-ok)'
+                          : msg.status === 'interrupted'
+                            ? 'var(--med-warn)'
+                            : msg.mode === 'local_retrieval_only'
+                              ? 'var(--med-warn)'
+                              : 'var(--brand-navy)'
+                      }`
+                    : undefined,
               }}
             >
-              {msg.content}
-            </pre>
+              <div className="row-between" style={{ gap: 6, flexWrap: 'wrap' }}>
+                <strong className="small">
+                  {msg.role === 'user'
+                    ? '👤 我的提問'
+                    : isStreamingThis
+                      ? `🟢 背景串流生成中 (${msg.modelUsed})`
+                      : msg.mode === 'local_ollama'
+                        ? `🟢 本機 AI (${msg.modelUsed})`
+                        : msg.mode === 'cloud_free_tier'
+                          ? `🟢 雲端 AI (${msg.modelUsed})`
+                          : '🟡 本機教材檢索（非生成式 AI）'}
+                  {msg.role === 'assistant' && msg.thinkingMode === 'fast_no_think' && ' · ⚡快速'}
+                  {msg.role === 'assistant' && msg.thinkingMode === 'deep_think' && ' · 🧠深度'}
+                </strong>
 
-            {/* Clickable Verified Page Citations */}
-            {msg.citations && msg.citations.length > 0 && (
-              <div className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
-                <span className="small muted">可點擊驗證頁碼：</span>
-                {msg.citations.map((cit, i) => (
-                  <button
-                    key={i}
-                    className="btn btn-sm"
-                    style={{ padding: '2px 8px', fontSize: '0.78rem' }}
-                    onClick={() => cit.pageNum && onJumpToPage(cit.pageNum)}
-                    title={`點擊跳至 ${cit.sourceLabel} ${cit.location}`}
-                  >
-                    [{cit.epistemicTag}] {cit.location}
-                  </button>
-                ))}
+                <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                  {isStreamingThis && activeJob ? (
+                    <>
+                      <span className="small muted">
+                        {(activeJob.metrics.elapsedMs / 1000).toFixed(1)}s
+                        {activeJob.metrics.ttftMs ? ` · 首字 ${(activeJob.metrics.ttftMs / 1000).toFixed(1)}s` : ''}
+                        {activeJob.metrics.tokensPerSec ? ` · ${activeJob.metrics.tokensPerSec} tok/s` : ''}
+                      </span>
+                      <button
+                        id="btn-cancel-generation"
+                        className="btn btn-sm"
+                        onClick={() => tutorSessionManager.stopGeneration(threadKey)}
+                      >
+                        <Square size={12} /> 停止生成（保留已生成）
+                      </button>
+                    </>
+                  ) : (
+                    msg.role === 'assistant' &&
+                    msg.durationMs && (
+                      <span className="small muted" data-testid="tutor-msg-metrics">
+                        耗時 {(msg.durationMs / 1000).toFixed(1)}s
+                        {msg.ttftMs ? ` · 首字 ${(msg.ttftMs / 1000).toFixed(1)}s` : ''}
+                        {msg.tokensPerSec ? ` · ${msg.tokensPerSec} tok/s` : ''}
+                        {typeof msg.vramPercent === 'number' ? ` · VRAM ${msg.vramPercent}%` : ''}
+                      </span>
+                    )
+                  )}
+                </div>
               </div>
-            )}
 
-            {msg.unverifiedPageRefs && msg.unverifiedPageRefs.length > 0 && (
-              <div className="small" style={{ color: 'var(--med-warn)' }}>
-                ⚠ 已攔截未實際讀取之頁碼參考（p.{msg.unverifiedPageRefs.join(', p.')}），不列入驗證來源。
-              </div>
-            )}
+              {msg.attachedCropDataUrl && (
+                <img
+                  src={msg.attachedCropDataUrl}
+                  alt="提問附圖"
+                  style={{ maxWidth: 160, borderRadius: 4, border: '1px solid var(--border-subtle)' }}
+                />
+              )}
 
-            {msg.mode === 'local_retrieval_only' && (
-              <div>
-                <button
-                  className="btn btn-sm"
-                  onClick={async () => {
-                    await onQueueTutorQuestion({
-                      id: generateEventId('ptq'),
-                      materialId: activeMaterial?.id,
-                      pageNum: currentPageNum,
-                      selectedText: selectedPassage || msg.content.slice(0, 120),
-                      action: msg.action ?? 'free_question',
-                      createdAt: new Date().toISOString(),
-                      status: 'pending_local_ai',
-                    });
-                    setInfoBanner('已加入「Windows 本機 AI 待問清單」，待開機連線後批次解答。');
+              {/* Strictly Separated Collapsible Internal Thinking (NEVER mixed into formal answer!) */}
+              {displayThinking && (
+                <details
+                  className="small muted"
+                  style={{
+                    padding: '4px 8px',
+                    borderRadius: 4,
+                    background: 'var(--bg-elevated)',
+                    border: '1px dashed var(--border-subtle)',
                   }}
                 >
-                  加入 Windows 待問清單
-                </button>
-              </div>
-            )}
-          </div>
-        ))}
+                  <summary style={{ cursor: 'pointer' }}>
+                    🧠 模型內部思考過程（已隔離，不混入正式教學答案 · {displayThinking.length} 字）
+                  </summary>
+                  <pre
+                    style={{
+                      whiteSpace: 'pre-wrap',
+                      fontFamily: 'inherit',
+                      margin: '6px 0 0 0',
+                      fontSize: '0.8rem',
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    {displayThinking}
+                  </pre>
+                </details>
+              )}
 
-        {/* Real-time Streaming Bubble */}
-        {streaming && (
-          <div className="card-subtle stack-sm" style={{ borderLeft: '3px solid var(--med-ok)' }}>
-            <div className="row-between">
-              <strong className="small">🟢 即時串流生成中...</strong>
-              <button
-                id="btn-cancel-generation"
-                className="btn btn-sm"
-                onClick={() => abortRef.current?.abort()}
+              <pre
+                style={{
+                  whiteSpace: 'pre-wrap',
+                  fontFamily: 'inherit',
+                  margin: 0,
+                  fontSize: '0.88rem',
+                  lineHeight: 1.55,
+                }}
               >
-                <Square size={12} /> 取消生成
-              </button>
+                {displayContent ||
+                  (isStreamingThis
+                    ? displayThinking
+                      ? `🧠 模型正在進行深度思考（已思考 ${displayThinking.length} 字，完成後立即輸出正式答案）...`
+                      : '⏳ 載入模型／依據實際 PDF 頁碼組織回答中（切換頁籤或收合面板皆會在背景繼續生成）...'
+                    : '（尚未輸出正文）')}
+              </pre>
+
+              {/* Interruption notice (preserving partial content) */}
+              {!isStreamingThis && msg.status === 'interrupted' && (
+                <div className="small" style={{ color: 'var(--med-warn)' }}>
+                  ⚠ {formatInterruptReasonZh(msg.interruptedReason)}
+                </div>
+              )}
+
+              {/* Continue & Regenerate Controls */}
+              {!isStreamingThis && msg.role === 'assistant' && msg.mode !== 'local_retrieval_only' && (
+                <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    className={`btn btn-sm ${msg.status === 'interrupted' ? 'btn-primary' : ''}`}
+                    disabled={streaming}
+                    onClick={() => void handleContinueMessage(msg)}
+                  >
+                    ▶ 繼續回答
+                  </button>
+                  <button
+                    className="btn btn-sm"
+                    disabled={streaming}
+                    onClick={() => void handleRegenerateMessage(msg)}
+                  >
+                    <RefreshCw size={12} /> 重新生成
+                  </button>
+                </div>
+              )}
+
+              {/* Clickable Verified Page Citations */}
+              {msg.citations && msg.citations.length > 0 && (
+                <div className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
+                  <span className="small muted">可點擊驗證頁碼：</span>
+                  {msg.citations.map((cit, i) => (
+                    <button
+                      key={i}
+                      className="btn btn-sm"
+                      style={{ padding: '2px 8px', fontSize: '0.78rem' }}
+                      onClick={() => cit.pageNum && onJumpToPage(cit.pageNum)}
+                      title={`點擊跳至 ${cit.sourceLabel} ${cit.location}`}
+                    >
+                      [{cit.epistemicTag}] {cit.location}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {msg.unverifiedPageRefs && msg.unverifiedPageRefs.length > 0 && (
+                <div className="small" style={{ color: 'var(--med-warn)' }}>
+                  ⚠ 已攔截未實際讀取之頁碼參考（p.{msg.unverifiedPageRefs.join(', p.')}），不列入驗證來源。
+                </div>
+              )}
+
+              {msg.mode === 'local_retrieval_only' && (
+                <div>
+                  <button
+                    className="btn btn-sm"
+                    onClick={async () => {
+                      await onQueueTutorQuestion({
+                        id: generateEventId('ptq'),
+                        materialId: activeMaterial?.id,
+                        pageNum: currentPageNum,
+                        selectedText: selectedPassage || msg.content.slice(0, 120),
+                        action: msg.action ?? 'free_question',
+                        createdAt: new Date().toISOString(),
+                        status: 'pending_local_ai',
+                      });
+                      setInfoBanner('已加入「Windows 本機 AI 待問清單」，待開機連線後批次解答。');
+                    }}
+                  >
+                    加入 Windows 待問清單
+                  </button>
+                </div>
+              )}
             </div>
-            <pre
-              style={{
-                whiteSpace: 'pre-wrap',
-                fontFamily: 'inherit',
-                margin: 0,
-                fontSize: '0.88rem',
-                lineHeight: 1.55,
-              }}
-            >
-              {streamingText ||
-                (streamingThinking
-                  ? `🧠 模型正在進行推理思考（已思考 ${streamingThinking.length} 字，完成後立即輸出正文）...`
-                  : '⏳ 冷啟動載入模型／依據實際 PDF 頁碼組織回答中（首次啟動 qwen3:4b 約需 10–30 秒）...')}
-            </pre>
-          </div>
-        )}
+          );
+        })}
       </div>
 
       {/* Pending Tutor Questions Queue (Full List with 1-Click Send & Delete) */}

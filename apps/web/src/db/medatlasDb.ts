@@ -70,6 +70,17 @@ import type {
   LabVisualSrsState,
 } from '../types/labModels';
 
+export interface TutorConversationRecord {
+  /** Composite key: `${materialId}::${versionId}::p${pageNum}` */
+  threadKey: string;
+  materialId: string;
+  versionId: string;
+  pageNum: number;
+  materialTitle: string;
+  messages: import('../engines/aiTutorEngine').TutorChatMessage[];
+  updatedAt: string;
+}
+
 export class MedAtlasDatabase extends Dexie {
   knowledgePoints!: Table<KnowledgePoint, string>;
   materials!: Table<Material, string>;
@@ -98,6 +109,8 @@ export class MedAtlasDatabase extends Dexie {
   labPracticeAttempts!: Table<LabPracticeAttempt, string>;
   labVisualSrs!: Table<LabVisualSrsState, string>;
   labOfflinePacks!: Table<LabOfflinePack, string>;
+  // Stage 5.1 P0 Fix: Persistent AI Tutor Conversations (per material / version / page + partial stream recovery)
+  tutorConversations!: Table<TutorConversationRecord, string>;
 
   constructor(dbName = 'MedAtlasV2DB') {
     super(dbName);
@@ -136,6 +149,9 @@ export class MedAtlasDatabase extends Dexie {
       labPracticeAttempts: 'id, specimenId, originImageGroupId, structureKey, courseId, mode, outcome, createdAt',
       labVisualSrs: 'id, courseId, specimenId, structureKey, dueAt',
       labOfflinePacks: 'id, courseId, status, updatedAt',
+    });
+    this.version(6).stores({
+      tutorConversations: 'threadKey, materialId, versionId, pageNum, [materialId+versionId+pageNum], updatedAt',
     });
   }
 }
