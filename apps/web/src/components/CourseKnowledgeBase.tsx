@@ -1,3 +1,4 @@
+import { materialAction } from '../engines/driveAction';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -46,7 +47,6 @@ import {
   googleAuthManager,
   type AuthChannelSnapshot,
 } from '../engines/googleAuthManager';
-import { ensureGisLoaded, getConfiguredGoogleClientId } from '../engines/googleDriveSync';
 import {
   MATERIAL_LINK_STATUS_META,
   createBatchIndexingController,
@@ -163,7 +163,6 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
   }
   const [nodeOpStates, setNodeOpStates] = useState<Record<string, NodeOpFeedback>>({});
   const singleOpCancelledRef = useRef<Record<string, boolean>>({});
-  const clientId = getConfiguredGoogleClientId();
 
   const setCardOp = (cardKey: string, fb: NodeOpFeedback | null) => {
     setNodeOpStates((prev) => {
@@ -180,13 +179,8 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
   const handleReconnectAndRetry = async (cardKey: string, retryAction?: () => Promise<void>) => {
     setCardOp(cardKey, { stage: 'downloading', message: '正在恢復 Google Drive 教材庫連線（不重掃整個教材庫）...' });
     try {
-      await ensureGisLoaded();
-      await googleAuthManager.acquireAccessToken({
-        channel: 'materials_readonly',
-        clientId,
-        forceConsent: false,
-        forceRefresh: true,
-      });
+      const session = await materialAction(message => { throw Error(message); });
+      if (!session) return;
       if (retryAction) {
         await retryAction();
       } else {
@@ -331,15 +325,10 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
       return;
     }
 
-    const token = googleAuthManager.getValidToken('materials_readonly');
-    if (!token) {
-      setCardOp(cardKey, {
-        stage: 'auth_expired',
-        message: 'Google Drive 教材 Token 已失效或尚未連線，請原地恢復連線後自動接續開啟此檔。',
-        retryAction: () => handleOpenDriveItemAtPage(item, pageNum, cardKey),
-      });
-      return;
-    }
+    const token = await materialAction(message => setCardOp(cardKey, {
+      stage: 'auth_expired', message, retryAction: () => handleOpenDriveItemAtPage(item, pageNum, cardKey),
+    }));
+    if (!token) return;
 
     setCardOp(cardKey, { stage: 'downloading', message: `下載中：「${item.name}」...` });
     try {
@@ -491,15 +480,10 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
       setCardOp(cardKey, { stage: 'done', message: `此版本已完成索引（共 ${existingIdx!.pageCount} 頁），已自動略過不重複建立。` });
       return;
     }
-    const token = googleAuthManager.getValidToken('materials_readonly');
-    if (!token) {
-      setCardOp(cardKey, {
-        stage: 'auth_expired',
-        message: 'Google Drive 教材 Token 已失效或尚未連線，請點擊「恢復連線並重試」直接建立本檔索引。',
-        retryAction: () => handleIndexSingleDriveItem(item, cardKey),
-      });
-      return;
-    }
+    const token = await materialAction(message => setCardOp(cardKey, {
+      stage: 'auth_expired', message, retryAction: () => handleIndexSingleDriveItem(item, cardKey),
+    }));
+    if (!token) return;
     setCardOp(cardKey, { stage: 'downloading', message: `下載中：「${item.name}」...` });
     try {
       const ctrl = createBatchIndexingController();
@@ -565,11 +549,8 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
       setErrorMsg('目前沒有可建立文字索引的 PDF／Google Docs／Slides 教材。');
       return;
     }
-    const token = googleAuthManager.getValidToken('materials_readonly');
-    if (!token) {
-      setErrorMsg('請先至「同步與獨立啟用」連結／恢復 Google Drive 教材庫授權後再建立逐頁文字索引。');
-      return;
-    }
+    const token = await materialAction(setErrorMsg);
+    if (!token) return;
 
     const ctrl = createBatchIndexingController();
     batchControllerRef.current = ctrl;

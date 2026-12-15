@@ -1,3 +1,4 @@
+import { materialAction } from '../engines/driveAction';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
@@ -11,7 +12,6 @@ import {
   LogOut,
   Pause,
   Play,
-  RefreshCw,
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
@@ -383,7 +383,7 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
 
   const handleSignOutLocal = () => {
     googleAuthManager.signOutLocalSession('materials_readonly');
-    setStatusNote('已登出教材工作階段（保留 Google 授權、本機索引與白名單，下次點擊恢復連線免重複同意）。');
+    setStatusNote('已登出教材工作階段（保留 Google 授權、本機索引與白名單，下次使用雲端功能時再連線）。');
   };
 
   const handleDisconnectAuth = async () => {
@@ -405,11 +405,8 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
       // ignore
     }
 
-    const token = googleAuthManager.getValidToken('materials_readonly');
-    if (!token) {
-      setErrorMsg('尚未取得有效存取權杖，請先點擊「連結／恢復 Google Drive 教材庫」。');
-      return;
-    }
+    const token = await materialAction(setErrorMsg);
+    if (!token) return;
 
     setBusyMsg('正在驗證教材根資料夾存取權限...');
     try {
@@ -442,11 +439,8 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
       setErrorMsg('請先貼上私人教材根資料夾網址（僅保存於您的本機設定，絕不寫入公開 GitHub）。');
       return;
     }
-    const token = googleAuthManager.getValidToken('materials_readonly');
-    if (!token) {
-      setErrorMsg('Google Drive 教材授權尚未連結或已過期，請先點「連結／恢復教材庫授權」。');
-      return;
-    }
+    const token = await materialAction(setErrorMsg);
+    if (!token) return;
 
     const controller = createDriveScanController();
     scanControllerRef.current = controller;
@@ -523,11 +517,8 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
       setErrorMsg('請先勾選至少一個要核准的外部資料夾捷徑。');
       return;
     }
-    const token = googleAuthManager.getValidToken('materials_readonly');
-    if (!token) {
-      setErrorMsg('Google Drive 教材授權尚未連結或已過期，請先點「連結／恢復教材庫授權」。');
-      return;
-    }
+    const token = await materialAction(setErrorMsg);
+    if (!token) return;
 
     const selectedSet = new Set(selectedPendingIds);
     const chosenShortcuts = inventory.pendingExternalFolderShortcuts.filter((p) =>
@@ -595,11 +586,8 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
   const handleResumeInterruptedScan = async () => {
     setErrorMsg(null);
     if (!inventory || !inventory.resumeQueue || inventory.resumeQueue.length === 0) return;
-    const token = googleAuthManager.getValidToken('materials_readonly');
-    if (!token) {
-      setErrorMsg('請先連結／恢復 Google Drive 教材庫授權後再續掃。');
-      return;
-    }
+    const token = await materialAction(setErrorMsg);
+    if (!token) return;
     const controller = createDriveScanController();
     scanControllerRef.current = controller;
     setIsScanning(true);
@@ -644,11 +632,8 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
   const handleRetryFailedFolders = async () => {
     setErrorMsg(null);
     if (!inventory || !inventory.failedFolders || inventory.failedFolders.length === 0) return;
-    const token = googleAuthManager.getValidToken('materials_readonly');
-    if (!token) {
-      setErrorMsg('請先連結／恢復 Google Drive 教材庫授權後再重試失敗資料夾。');
-      return;
-    }
+    const token = await materialAction(setErrorMsg);
+    if (!token) return;
     const controller = createDriveScanController();
     scanControllerRef.current = controller;
     setIsScanning(true);
@@ -702,11 +687,8 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
       });
       return;
     }
-    const token = googleAuthManager.getValidToken('materials_readonly');
-    if (!token) {
-      setErrorMsg('請先連結／恢復 Google Drive 教材庫授權才能展開預覽目標資料夾。');
-      return;
-    }
+    const token = await materialAction(setErrorMsg);
+    if (!token) return;
     setExpandedPreviews((prev) => ({ ...prev, [ext.targetFolderId]: 'loading' }));
     const res = await previewDriveFolderChildren({
       accessToken: token,
@@ -781,14 +763,14 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
 
   const handleOpenDriveItemInReader = async (item: DriveInventoryItem) => {
     setErrorMsg(null);
-    const token = googleAuthManager.getValidToken('materials_readonly');
+
 
     // Check if we already have an offline cached copy in IndexedDB (works even when Windows is off / offline!)
     const existingMatId = `mat_gdrive_${item.id}`;
     const existingVer = versions.find(
       (v) => v.materialId === existingMatId && v.localBlob && (!item.modifiedTime || v.discoveredAt >= item.modifiedTime)
     );
-    if (existingVer && (!token || !isOnline)) {
+    if (existingVer) {
       const existingMat = materials.find((m) => m.id === existingMatId);
       if (existingMat) {
         await onOpenFetchedMaterial(existingMat, existingVer, true);
@@ -796,10 +778,8 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
       }
     }
 
-    if (!token) {
-      setErrorMsg('開啟遠端 Google Drive 檔案前需先完成「連結／恢復 Google Drive 教材庫」（或開啟已離線快取的教材）。');
-      return;
-    }
+    const token = await materialAction(setErrorMsg);
+    if (!token) return;
 
     setBusyMsg(`正在驗證權限並按需讀取「${item.name}」...`);
     try {
@@ -963,18 +943,12 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
           >
             <Link2 size={14} />{' '}
             {authSnap.everAuthorized && authSnap.state !== 'revoked_by_user'
-              ? '恢復教材庫連線（免重覆同意）'
+              ? '手動連線（選用，亦可直接操作教材）'
               : '連結 Google Drive 教材庫（唯讀）'}
           </button>
         ) : (
           <>
-            <button
-              className="btn btn-sm"
-              disabled={Boolean(busyMsg) || !isOnline}
-              onClick={() => handleAuthorizeReadonly(false)}
-            >
-              <RefreshCw size={14} /> 更新 Token（免重同意）
-            </button>
+            <span className="small">教材庫已連線，可直接更新索引或開啟教材。</span>
             <button
               className="btn btn-sm"
               disabled={Boolean(busyMsg)}

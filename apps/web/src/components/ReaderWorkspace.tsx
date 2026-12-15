@@ -1,3 +1,4 @@
+import { materialAction } from '../engines/driveAction';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   PenTool,
@@ -252,11 +253,8 @@ export const ReaderWorkspace: React.FC<Props> = ({
 
   const handleRefetchRealDrivePdf = async () => {
     if (!activeMaterial?.externalItemId) return;
-    const token = googleAuthManager.getValidToken('materials_readonly');
-    if (!token) {
-      setPdfStatus('尚未取得 Google Drive 教材唯讀權限，請先至「同步與獨立啟用」恢復連線後再重新取得原檔。');
-      return;
-    }
+    const token = await materialAction(setPdfStatus);
+    if (!token) return;
     setRefetchingRealPdf(true);
     setPdfStatus('正在從 Google Drive 重新取得真實教材原檔...');
     try {

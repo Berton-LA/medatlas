@@ -1,3 +1,4 @@
+import { materialAction } from '../engines/driveAction';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -277,11 +278,8 @@ export const LabDriveFolderImporter: React.FC<Props> = ({
 
   const handleLoadThumb = async (item: DriveInventoryItem) => {
     if (thumbUrls[item.id] || thumbLoading[item.id]) return;
-    const token = googleAuthManager.getValidToken('materials_readonly');
-    if (!token) {
-      onRequireReconnect();
-      return;
-    }
+    const token = await materialAction(onErrorMessage);
+    if (!token) return;
     setThumbLoading((prev) => ({ ...prev, [item.id]: true }));
     try {
       const fetched = await fetchAuthorizedDriveMaterialContent({
@@ -302,12 +300,8 @@ export const LabDriveFolderImporter: React.FC<Props> = ({
 
   const runBatchImport = async (targets: ClassifiedLabImageCandidate[]) => {
     if (targets.length === 0) return;
-    const token = googleAuthManager.getValidToken('materials_readonly');
-    if (!token) {
-      onRequireReconnect();
-      onErrorMessage('Google Drive Token 尚未連線或已過期，請先恢復連線後再匯入勾選圖片（不需重掃教材庫）。');
-      return;
-    }
+    const token = await materialAction(onErrorMessage);
+    if (!token) return;
 
     setImporting(true);
     setPaused(false);
@@ -392,17 +386,13 @@ export const LabDriveFolderImporter: React.FC<Props> = ({
   };
 
   const handleParseSiblingAnswerDocx = async (docItem: DriveInventoryItem) => {
-    const token = googleAuthManager.getValidToken('materials_readonly');
     const request = ++docxRequest.current;
     const alertHere = (msg: string) => { setDocxNote(msg); onErrorMessage(msg); };
     setPairings([]);
     setParsedAnswers([]);
     setParsedDocxName('');
-    if (!token) {
-      onRequireReconnect();
-      alertHere('請先恢復 Google Drive 連線以讀取答案文件。');
-      return;
-    }
+    const token = await materialAction(msg => { if (request === docxRequest.current) alertHere(msg); });
+    if (!token || request !== docxRequest.current) return;
     setDocxBusy(true);
     onErrorMessage('');
     setDocxNote('讀取中…');

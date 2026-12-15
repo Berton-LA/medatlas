@@ -177,7 +177,7 @@ export const GoogleDriveSyncPanel: React.FC<Props> = ({
       if (blobRes.authExpired) {
         googleAuthManager.markTokenExpired('appdata', '教材檔案同步時 Access Token 過期（HTTP 401）');
         setSyncState('reauth_required');
-        setFeedback('教材檔案同步時授權過期（HTTP 401），已保留所有本機資料，請重新取得 Token。');
+        setFeedback('教材檔案同步時授權過期（HTTP 401），已保留所有本機資料，請再點一次「立即同步」。');
         return;
       }
 
@@ -216,7 +216,7 @@ export const GoogleDriveSyncPanel: React.FC<Props> = ({
   const handleSignOutLocal = () => {
     googleAuthManager.signOutLocalSession('appdata');
     setSyncState('disconnected');
-    setFeedback('已登出本裝置同步工作階段（未撤銷 Google 授權；下次點「恢復連線」採 prompt: "" 免重複同意）。');
+    setFeedback('已登出本裝置同步工作階段（未撤銷 Google 授權；下次可直接點「立即同步」）。');
   };
 
   /** Explicit Revoke Grant: permanently revokes Google OAuth grant for drive.appdata */
@@ -349,23 +349,15 @@ export const GoogleDriveSyncPanel: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Primary Action Controls */}
+      {/* User actions only */}
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-        <button
-          className="btn btn-primary btn-sm"
-          disabled={authSnap.inFlight || !isOnline}
-          onClick={() => handleConnectGoogle(false)}
-        >
-          <Cloud size={14} />{' '}
-          {authSnap.hasValidToken
-            ? '更新 Access Token（免重同意）'
-            : authSnap.everAuthorized
-              ? '恢復連線（免重覆同意）'
-              : '首次連結 Google 帳號'}
-        </button>
+        {!authSnap.everAuthorized && <button className="btn btn-primary btn-sm"
+          disabled={authSnap.inFlight || !isOnline} onClick={() => handleConnectGoogle(false)}>
+          <Cloud size={14} /> 首次連結 Google 帳號
+        </button>}
         <button
           className="btn btn-sm"
-          disabled={syncState === 'syncing' || !isOnline}
+          disabled={authSnap.inFlight || syncState === 'syncing' || !isOnline}
           onClick={handleSyncNow}
         >
           <RefreshCw size={14} /> 立即同步
@@ -452,7 +444,7 @@ export const GoogleDriveSyncPanel: React.FC<Props> = ({
 
       <div className="small muted">
         <CheckCircle2 size={13} style={{ verticalAlign: 'middle' }} />{' '}
-        純前端零費用方案（方案 A）：In Production 後不再每 7 天失效；Access Token 僅存全域記憶體（約 60 分鐘有效，換頁不遺失；重整頁面後點「恢復連線」以 <code>prompt: &apos;&apos;</code> 快速取新 Token，不假裝永久免登入）。
+        直接點「立即同步」即可。短期憑證只保留在記憶體，必要時 Google 會要求選擇帳號或登入。只讀本機教材不需要連線。
       </div>
     </section>
   );

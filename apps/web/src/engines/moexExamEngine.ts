@@ -425,7 +425,12 @@ export async function importOfficialMoexPaper(
     durationMinutes: 120,
     isTestFixture: false,
   };
-  await database.examPapers.put(paper);
+  const numbers = payload.questions.map(item => item.originalQuestionNumber);
+  if (!numbers.length || new Set(numbers).size !== numbers.length)
+    return {accepted:false, reason:'空卷或題號重複，未寫入', createdCount:0, updatedVersionCount:0, skippedUnverifiedCount:0};
+  return database.transaction('rw', database.examPapers, database.questions, database.moexCatalogEntries, async (): Promise<MoexImportOutcome> => {
+  const previousPaper = await database.examPapers.get(paperId);
+  await database.examPapers.put(previousPaper && !previousPaper.isTestFixture ? previousPaper : paper);
 
   let createdCount = 0;
   let updatedVersionCount = 0;
@@ -458,6 +463,11 @@ export async function importOfficialMoexPaper(
       item.explanation?.trim() ||
       `來源：考選部 ${rocYear} 年第 ${sitting} 次醫師(一) ${subject} 第 ${item.originalQuestionNumber} 題（${examCode}）${parsedRule.isCorrected ? ' · 已套用官方更正答案' : ''}`;
 
+    if (existing && !existing.isTestFixture && existing.reviewStatus === 'approved' &&
+        (missingAssetOrAnswer || !payload.isCorrectedAnswerUpdate)) {
+      if (!missingAssetOrAnswer) skippedUnverifiedCount++;
+      continue;
+    }
     const nextQuestion: Question = {
       id: qKey,
       examPaperId: paperId,
@@ -482,7 +492,7 @@ export async function importOfficialMoexPaper(
         sourceRef: payload.officialSourceUrl || MOEX_OFFICIAL_SEARCH_URL,
       },
       difficulty: 2,
-      knowledgePointIds: item.knowledgePointIds ?? existing?.knowledgePointIds ?? [],
+      knowledgePointIds: [...new Set([...(existing?.knowledgePointIds ?? []), ...(item.knowledgePointIds ?? [])])],
       reviewStatus: missingAssetOrAnswer ? 'draft' : 'approved',
       isTestFixture: false,
     };
@@ -525,6 +535,7 @@ export async function importOfficialMoexPaper(
     updatedVersionCount,
     skippedUnverifiedCount,
   };
+  });
 }
 
 export interface MoexYearSubjectCoverage {

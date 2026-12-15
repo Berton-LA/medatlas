@@ -142,6 +142,7 @@ export const QuestionBankCenter: React.FC<Props> = ({
   const filteredQuestions = useMemo(() => {
     const base = mode === 'mock_exam' ? questions : routineQuestions;
     return base.filter((q) => {
+      if (q.sourceCategory === 'moex_official' && (q.reviewStatus !== 'approved' || q.isTestFixture)) return false;
       if (subjectFilter !== 'ALL' && q.subject !== subjectFilter) return false;
       if (sourceFilter !== 'ALL' && q.sourceCategory !== sourceFilter) return false;
       if (kpFilter !== 'ALL' && !q.knowledgePointIds.includes(kpFilter)) return false;
@@ -150,14 +151,14 @@ export const QuestionBankCenter: React.FC<Props> = ({
         const targetYear = Number(yearFilter);
         const matchPaperYear = paper?.year === targetYear;
         const matchLabel = q.stem.includes(String(targetYear));
-        if (!matchPaperYear && !matchLabel) return false;
+        if (paper ? !matchPaperYear : !matchLabel) return false;
       }
       if (sittingFilter !== 'ALL') {
         const paper = q.examPaperId ? paperMap.get(q.examPaperId) : undefined;
         const targetSitting = String(sittingFilter);
         const matchPaperSitting = Boolean(paper?.termOrSession?.includes(targetSitting));
         const matchLabel = q.stem.includes(`第${targetSitting}次`) || q.stem.includes(`-${targetSitting}`);
-        if (!matchPaperSitting && !matchLabel) return false;
+        if (paper ? !matchPaperSitting : !matchLabel) return false;
       }
       if (mode === 'wrong_review' && !wrongQuestionIds.has(q.id)) return false;
       if (unseenOnly && seenQuestionIds.has(q.id)) return false;
@@ -877,9 +878,9 @@ export const QuestionBankCenter: React.FC<Props> = ({
                 <thead>
                   <tr>
                     <th>知識點</th>
-                    <th>歷屆出現率（分子／分母）</th>
-                    <th>已收錄年份</th>
-                    <th>缺漏年份</th>
+                    <th>已配對卷數／可練卷數</th>
+                    <th>至少有一卷可練</th>
+                    <th>無可練試卷年份</th>
                     <th>SRS 下次複習排程（可手調）</th>
                   </tr>
                 </thead>
@@ -905,12 +906,12 @@ export const QuestionBankCenter: React.FC<Props> = ({
                         <td>
                           <strong>[{kp.subject}]</strong> {kp.titleZh}
                         </td>
-                        <td>{freq.rateDisplay}</td>
+                        <td>{freqSourceScope === 'moex_official'
+                          ? (freq.numeratorSittings ? `${freq.numeratorSittings} / ${freq.denominatorSittings}（配對未必完整）` : '尚無配對，不能推定未考')
+                          : freq.rateDisplay}</td>
                         <td>{freq.coveredYears.join(', ') || '無'}</td>
                         <td>
-                          {freq.missingYears.length > 6
-                            ? `${freq.missingYears.slice(0, 4).join(', ')} ...（共缺 ${freq.missingYears.length} 年）`
-                            : freq.missingYears.join(', ') || '無缺漏'}
+                          {freq.missingYears.length ? freq.missingYears.join('、') + '（共 ' + freq.missingYears.length + ' 年）' : '各年皆有可練卷，完整性請看補缺頁'}
                         </td>
                         <td>
                           {srs ? (

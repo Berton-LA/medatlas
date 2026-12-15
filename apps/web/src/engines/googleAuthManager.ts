@@ -40,7 +40,7 @@ export type GoogleAuthLifecycleState =
 export const AUTH_STATE_LABELS: Record<GoogleAuthLifecycleState, string> = {
   not_authorized: '尚未授權',
   token_valid: '已取得有效 Access Token',
-  needs_token_refresh: '曾經授權但需要重新取得 Token',
+  needs_token_refresh: '本機可用，點選雲端功能時再連線',
   revoked_by_user: '使用者已撤銷授權',
   insufficient_scope: '授權權限不足',
   network_offline: '網路離線',

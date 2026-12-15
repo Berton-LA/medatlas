@@ -148,8 +148,14 @@ export function computeHighFrequencyStats(
   options?: HighFrequencyOptions
 ): HighFrequencyStat {
   // 1. Filter examPapers by source, subject, and year range BEFORE constructing denominator!
+  const eligible = new Set(questions.filter(q =>
+    q.sourceCategory === 'moex_official' && (!options?.excludeTestFixtures || !q.isTestFixture) &&
+    (!options?.verifiedOnly || q.reviewStatus === 'approved')
+  ).map(q => q.examInstanceId));
   const uniqueSittings = new Map<string, ExamPaper>();
   for (const paper of examPapers) {
+    if (options?.excludeTestFixtures && paper.isTestFixture) continue;
+    if (options?.sourceCategory === 'moex_official' && options.verifiedOnly && !eligible.has(paper.examInstanceId)) continue;
     if (options?.sourceCategory) {
       const targetPaperCat: ExamPaper['category'] =
         options.sourceCategory === 'moex_official' ? 'moex' : 'school';
