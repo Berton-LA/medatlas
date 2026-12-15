@@ -192,6 +192,8 @@ export interface OspeSubQuestion {
   promptZh: string;
   /** Optional target hit-box (normalized 0..1) for click_target_structure */
   targetBox?: { u: number; v: number; w: number; h: number };
+  /** Confirmed multi-box / polygon hit regions for reverse-locate auto-grading */
+  acceptedRegions?: OspeAcceptedRegion[];
   /** Multiple locations on the same image for a single question (同號多處) */
   locationSpots?: OspeLocationSpot[];
   /** Shared arrow/spot group ID when multiple questions share the same arrow (多題共用一位置) */
@@ -226,7 +228,65 @@ export type LabPracticeMode =
   | 'ospe_practice'
   | 'ospe_exam';
 
+export type OspePracticeDrillMode =
+  | 'original_exam'
+  | 'same_image_alt_structure'
+  | 'reverse_locate'
+  | 'mixed_bidirectional';
+
+export type LabSpotterOrigin =
+  | 'teacher_original'
+  | 'past_exam'
+  | 'textbook_extension'
+  | 'ai_suggested';
+
+export interface OspeAcceptedRegion {
+  id: string;
+  kind: 'box' | 'polygon';
+  box?: { u: number; v: number; w: number; h: number };
+  polygon?: Array<{ u: number; v: number }>;
+  confirmedByUser: boolean;
+}
+
+export interface LabExtendedSpotterPoint {
+  id: string;
+  specimenId: string;
+  /** SHA-256 of the specimen image version this point was placed on */
+  imageVersionHash: string;
+  courseId: LabCourseId;
+  unitName: string;
+  /** Strictly separates teacher original vs past exam vs textbook extension vs AI suggestion */
+  origin: LabSpotterOrigin;
+  /** Unverified / AI suggestions are ALWAYS 'pending' — never formal answers until user confirms */
+  verificationStatus: 'pending' | 'verified' | 'revoked';
+  nameZh: string;
+  nameEn: string;
+  aliases: string[];
+  identificationClues: string;
+  differentialPoints: string;
+  functionAndExtension?: string;
+  sourceRef: string;
+  sourcePageNum?: number;
+  needsHigherMagOriginal?: boolean;
+  /** Normalized 0..1 display points (a single structure can have multiple valid spots on one image) */
+  points: OspeLocationSpot[];
+  /** Confirmed acceptable hit regions for reverse-locate auto-grading (box or polygon) */
+  acceptedRegions: OspeAcceptedRegion[];
+  sharedLocationGroupId?: string;
+  linkedQuestionId?: string;
+  linkedMoexQuestionIds?: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type LabAttemptOutcome = 'correct' | 'partial' | 'incorrect' | 'blank' | 'timeout';
+
+export type LabAssessmentKind =
+  | 'naming'
+  | 'reverse_locate'
+  | 'reasoning'
+  | 'formal_ospe'
+  | 'self_eval';
 
 export interface LabPracticeAttempt {
   id: string;
@@ -234,15 +294,20 @@ export interface LabPracticeAttempt {
   originImageGroupId: string;
   structureKey: string; // e.g. `${courseId}::${nameEn || nameZh}`
   questionId?: string;
+  extendedSpotterPointId?: string;
   courseId: LabCourseId;
   unitName: string;
   mode: LabPracticeMode;
+  drillMode?: OspePracticeDrillMode;
+  assessmentKind?: LabAssessmentKind;
+  origin?: LabSpotterOrigin;
   /** True when the user had NEVER previously practiced this originImageGroupId */
   isUnseenImage: boolean;
   userAnswer: string;
   expectedAnswer: string;
   /** Recorded when user confuses structure A with structure B */
   confusedWithLabel?: string;
+  errorReason?: string;
   outcome: LabAttemptOutcome;
   needsManualReview?: boolean;
   confidence: 1 | 2 | 3;

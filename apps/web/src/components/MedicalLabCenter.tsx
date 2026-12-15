@@ -19,6 +19,7 @@ import {
 import type {
   LabCourseConfig,
   LabCourseId,
+  LabExtendedSpotterPoint,
   LabOfflinePack,
   LabOspeQuestion,
   LabPracticeAttempt,
@@ -26,6 +27,7 @@ import type {
   LabVisualSrsState,
   OspeQuestionType,
 } from '../types/labModels';
+import type { ExamPaper, Question } from '../types/models';
 import {
   OSPE_QUESTION_TYPE_LABELS,
   classifyDriveLabResources,
@@ -49,10 +51,13 @@ import { db } from '../db/medatlasDb';
 import { LabMicroscopeViewer } from './LabMicroscopeViewer';
 import { LabOspeSimulator } from './LabOspeSimulator';
 import { LabDriveFolderImporter } from './LabDriveFolderImporter';
+import { LabExtendedSpotterEditor } from './LabExtendedSpotterEditor';
 
 interface Props {
   isOnline: boolean;
   initialSubTab?: 'import_drive' | 'gallery' | 'ospe' | 'compare' | 'offline_pack';
+  moexQuestions?: Question[];
+  examPapers?: ExamPaper[];
   onJumpToReaderPage: (materialId: string, pageNum: number) => void;
   onGoToSync: () => void;
 }
@@ -91,6 +96,8 @@ const CompareSpecimenTile: React.FC<{ specimen: LabSlideSpecimen; onRemove: () =
 export const MedicalLabCenter: React.FC<Props> = ({
   isOnline: _isOnline,
   initialSubTab = 'gallery',
+  moexQuestions = [],
+  examPapers = [],
   onJumpToReaderPage,
   onGoToSync,
 }) => {
@@ -99,6 +106,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
   const [selectedCourseId, setSelectedCourseId] = useState<LabCourseId>('histology');
   const [specimens, setSpecimens] = useState<LabSlideSpecimen[]>([]);
   const [questions, setQuestions] = useState<LabOspeQuestion[]>([]);
+  const [extendedPoints, setExtendedPoints] = useState<LabExtendedSpotterPoint[]>([]);
   const [attempts, setAttempts] = useState<LabPracticeAttempt[]>([]);
   const [srsStates, setSrsStates] = useState<LabVisualSrsState[]>([]);
   const [offlinePacks, setOfflinePacks] = useState<LabOfflinePack[]>([]);
@@ -137,10 +145,11 @@ export const MedicalLabCenter: React.FC<Props> = ({
   const clientId = getConfiguredGoogleClientId();
 
   const reloadLabDb = async () => {
-    const [configs, specs, qs, atts, srs, packs, inv] = await Promise.all([
+    const [configs, specs, qs, extPts, atts, srs, packs, inv] = await Promise.all([
       loadOrSeedLabCourseConfigs(),
       db.labSpecimens.toArray(),
       db.labOspeQuestions.toArray(),
+      db.labExtendedSpotterPoints.toArray(),
       db.labPracticeAttempts.toArray(),
       db.labVisualSrs.toArray(),
       db.labOfflinePacks.toArray(),
@@ -149,6 +158,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
     setCourseConfigs(configs);
     setSpecimens(specs);
     setQuestions(qs);
+    setExtendedPoints(extPts);
     setAttempts(atts);
     setSrsStates(srs);
     setOfflinePacks(packs);
@@ -164,6 +174,24 @@ export const MedicalLabCenter: React.FC<Props> = ({
     } catch {
       // ignore
     }
+  };
+
+  const handleSaveExtendedPoint = async (pt: LabExtendedSpotterPoint) => {
+    await db.labExtendedSpotterPoints.put(pt);
+    setExtendedPoints((prev) => {
+      const idx = prev.findIndex((p) => p.id === pt.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = pt;
+        return next;
+      }
+      return [...prev, pt];
+    });
+  };
+
+  const handleDeleteExtendedPoint = async (id: string) => {
+    await db.labExtendedSpotterPoints.delete(id);
+    setExtendedPoints((prev) => prev.filter((p) => p.id !== id));
   };
 
   useEffect(() => {
@@ -928,6 +956,18 @@ export const MedicalLabCenter: React.FC<Props> = ({
                     onSelectSpecimen={(id) => setActiveSpecimenId(id)}
                   />
 
+                  {/* Stage 6: Extended Spotter Point Editor (同圖換構造 / 反向定位區 / Spotter JSON 匯入) */}
+                  <LabExtendedSpotterEditor
+                    specimen={activeSpecimen}
+                    extendedPoints={extendedPoints}
+                    moexQuestions={moexQuestions}
+                    examPapers={examPapers}
+                    onSaveExtendedPoint={handleSaveExtendedPoint}
+                    onDeleteExtendedPoint={handleDeleteExtendedPoint}
+                    onUpdateSpecimen={handleSaveSpecimen}
+                    onReloadLabDb={reloadLabDb}
+                  />
+
                   {/* Metadata Verification & Quick OSPE Question Builder */}
                   <div className="grid-2">
                     <div className="card stack-sm small">
@@ -1059,6 +1099,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
           courseConfig={activeCourse}
           specimens={courseSpecimens}
           questions={courseQuestions}
+          extendedPoints={extendedPoints}
           priorAttempts={courseAttempts}
           onRecordAttempt={handleRecordPracticeAttempt}
         />

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
+  Crosshair,
   Pause,
   Play,
   RotateCcw,
@@ -11,23 +12,33 @@ import {
 } from 'lucide-react';
 import type {
   LabCourseConfig,
+  LabExtendedSpotterPoint,
   LabOspeQuestion,
   LabPracticeAttempt,
   LabSlideSpecimen,
+  LabSpotterOrigin,
+  OspePracticeDrillMode,
 } from '../types/labModels';
 import {
   OSPE_QUESTION_TYPE_LABELS,
   gradeOspeTextAnswer,
-  isPointInsideNormalizedBox,
   isSpecimenEligibleForFormalOspe,
   isUnseenTransferSpecimen,
   sanitizeSpecimenForFormalOspe,
 } from '../engines/labAtlasEngine';
+import {
+  SPOTTER_ORIGIN_LABELS,
+  checkSpotterVersionAlignment,
+  clientPointToNormalizedImageCoords,
+  evaluateReverseLocateClick,
+  spreadSameSpecimenStations,
+} from '../engines/spotterExtensionEngine';
 
 interface Props {
   courseConfig: LabCourseConfig;
   specimens: LabSlideSpecimen[];
   questions: LabOspeQuestion[];
+  extendedPoints?: LabExtendedSpotterPoint[];
   priorAttempts: LabPracticeAttempt[];
   onRecordAttempt: (attempt: LabPracticeAttempt, specimen: LabSlideSpecimen) => Promise<void>;
 }
@@ -35,6 +46,10 @@ interface Props {
 interface ActiveStationItem {
   question: LabOspeQuestion;
   specimen: LabSlideSpecimen;
+  extendedPoint?: LabExtendedSpotterPoint;
+  activeLocationSpot?: { id: string; u: number; v: number; label?: string };
+  stationOrigin?: LabSpotterOrigin;
+  isReverseLocate: boolean;
 }
 
 interface StationAnswerRecord {
@@ -46,16 +61,27 @@ interface StationAnswerRecord {
   expectedAnswers: string[];
   outcome: LabPracticeAttempt['outcome'];
   needsManualReview: boolean;
+  selfEvalNote?: string;
   confidence: 1 | 2 | 3;
   durationMs: number;
   timedOut: boolean;
   explanation: string;
+  originLabel?: string;
   manualOverride?: 'correct' | 'incorrect';
 }
 
+const DRILL_MODE_LABELS: Record<OspePracticeDrillMode, string> = {
+  original_exam: '原題模式',
+  same_image_alt_structure: '同圖換構造',
+  reverse_locate: '反向定位',
+  mixed_bidirectional: '混合練習',
+};
+
 function playStationBeep(): void {
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
     const osc = ctx.createOscillator();
@@ -75,16 +101,71 @@ function playStationBeep(): void {
   }
 }
 
+function buildStationFromExtendedPoint(
+  pt: LabExtendedSpotterPoint,
+  spec: LabSlideSpecimen,
+  reverseLocate: boolean
+): ActiveStationItem {
+  const chosenSpot =
+    pt.points.length > 0
+      ? pt.points[Math.floor(Math.random() * pt.points.length)]
+      : undefined;
+  const accepted = [pt.nameZh, pt.nameEn, ...pt.aliases]
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const displayName = [pt.nameZh, pt.nameEn].filter(Boolean).join(' / ');
+  const syntheticQuestion: LabOspeQuestion = {
+    id: `${reverseLocate ? 'ext_rev' : 'ext_alt'}_${pt.id}`,
+    specimenId: spec.id,
+    courseId: pt.courseId,
+    unitName: pt.unitName,
+    questionType: reverseLocate ? 'click_target_structure' : 'identify_arrow_structure',
+    subQuestions: [
+      {
+        id: `sq_${pt.id}`,
+        arrowLabel: reverseLocate ? undefined : chosenSpot?.label || '延伸考點',
+        promptZh: reverseLocate
+          ? `請在切片影像上點選「${displayName}」所在位置`
+          : `請辨認標示處所指之構造名稱（中英文皆可）`,
+        acceptedAnswers: accepted,
+        acceptedRegions: pt.acceptedRegions,
+        verifiedByUser: pt.verificationStatus === 'verified',
+        explanation: [
+          pt.identificationClues ? `辨認線索：${pt.identificationClues}` : '',
+          pt.differentialPoints ? `易混淆鑑別：${pt.differentialPoints}` : '',
+          pt.functionAndExtension ? `功能延伸：${pt.functionAndExtension}` : '',
+        ]
+          .filter(Boolean)
+          .join(' ｜ '),
+      },
+    ],
+    sourceRef: `${SPOTTER_ORIGIN_LABELS[pt.origin]}（${pt.sourceRef}${pt.sourcePageNum ? ` p.${pt.sourcePageNum}` : ''}）`,
+    createdAt: pt.createdAt,
+    updatedAt: pt.updatedAt,
+  };
+
+  return {
+    question: syntheticQuestion,
+    specimen: spec,
+    extendedPoint: pt,
+    activeLocationSpot: reverseLocate ? undefined : chosenSpot,
+    stationOrigin: pt.origin,
+    isReverseLocate: reverseLocate,
+  };
+}
+
 export const LabOspeSimulator: React.FC<Props> = ({
   courseConfig,
   specimens,
   questions,
+  extendedPoints = [],
   priorAttempts,
   onRecordAttempt,
 }) => {
   // Configurable OSPE parameters
   const [mode, setMode] = useState<'ospe_practice' | 'ospe_exam'>('ospe_practice');
-  const [secondsPerStation, setSecondsPerStation] = useState<number>(30);
+  const [drillMode, setDrillMode] = useState<OspePracticeDrillMode>('original_exam');
+  const [secondsPerStation, setSecondsPerStation] = useState<number>(30); // 0 = unlimited
   const [customSeconds, setCustomSeconds] = useState<string>('30');
   const [stationCount, setStationCount] = useState<number>(10);
   const [customStations, setCustomStations] = useState<string>('10');
@@ -101,6 +182,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
   const [stationImgUrl, setStationImgUrl] = useState<string | null>(null);
   const [subInputs, setSubInputs] = useState<Record<string, string>>({});
   const [subClickCoords, setSubClickCoords] = useState<Record<string, { u: number; v: number }>>({});
+  const [activeSubQuestionId, setActiveSubQuestionId] = useState<string | null>(null);
   const [confidence, setConfidence] = useState<1 | 2 | 3>(2);
   const [results, setResults] = useState<StationAnswerRecord[]>([]);
   const stationStartMsRef = useRef<number>(Date.now());
@@ -108,25 +190,77 @@ export const LabOspeSimulator: React.FC<Props> = ({
 
   const specMap = useMemo(() => new Map(specimens.map((s) => [s.id, s])), [specimens]);
 
-  // Build eligible question pool (strictly blocks unverified or unmasked embedded-answer specimens in formal mode!)
+  // Build eligible question pool according to drillMode
   const { eligiblePool, blockedReasons } = useMemo(() => {
     const ok: ActiveStationItem[] = [];
     const blocked: string[] = [];
-    for (const q of questions) {
-      if (selectedScopeId !== 'all' && q.examScopeId !== selectedScopeId) continue;
-      const spec = specMap.get(q.specimenId);
-      if (!spec) continue;
-      const check = isSpecimenEligibleForFormalOspe(spec);
-      if (!check.eligible) {
-        blocked.push(`${q.unitName}: ${check.reason}`);
-        continue;
+
+    const includeOriginal =
+      drillMode === 'original_exam' || drillMode === 'mixed_bidirectional';
+    const includeAltStructure =
+      drillMode === 'same_image_alt_structure' || drillMode === 'mixed_bidirectional';
+    const includeReverse =
+      drillMode === 'reverse_locate' || drillMode === 'mixed_bidirectional';
+
+    if (includeOriginal || drillMode === 'reverse_locate') {
+      for (const q of questions) {
+        if (selectedScopeId !== 'all' && q.examScopeId !== selectedScopeId) continue;
+        if (drillMode === 'reverse_locate' && q.questionType !== 'click_target_structure') continue;
+        const spec = specMap.get(q.specimenId);
+        if (!spec) continue;
+        const check = isSpecimenEligibleForFormalOspe(spec);
+        if (!check.eligible) {
+          blocked.push(`${q.unitName}: ${check.reason}`);
+          continue;
+        }
+        ok.push({
+          question: q,
+          specimen: spec,
+          stationOrigin: 'teacher_original',
+          isReverseLocate: q.questionType === 'click_target_structure',
+        });
       }
-      ok.push({ question: q, specimen: spec });
     }
+
+    if (includeAltStructure || includeReverse) {
+      for (const pt of extendedPoints) {
+        if (pt.courseId !== courseConfig.id) continue;
+        if (pt.verificationStatus !== 'verified') {
+          blocked.push(`延伸考點「${pt.nameZh || pt.nameEn}」尚未核對通過`);
+          continue;
+        }
+        const spec = specMap.get(pt.specimenId);
+        if (!spec) continue;
+        const specCheck = isSpecimenEligibleForFormalOspe(spec);
+        if (!specCheck.eligible) {
+          blocked.push(`延伸考點「${pt.nameZh || pt.nameEn}」：${specCheck.reason}`);
+          continue;
+        }
+        const verCheck = checkSpotterVersionAlignment(pt, spec);
+        if (!verCheck.aligned) {
+          blocked.push(`延伸考點「${pt.nameZh || pt.nameEn}」：底圖版本已變更需重新核對`);
+          continue;
+        }
+        if (includeAltStructure && pt.points.length > 0) {
+          ok.push(buildStationFromExtendedPoint(pt, spec, false));
+        }
+        if (includeReverse) {
+          ok.push(buildStationFromExtendedPoint(pt, spec, true));
+        }
+      }
+    }
+
     return { eligiblePool: ok, blockedReasons: blocked };
-  }, [questions, specMap, selectedScopeId]);
+  }, [questions, extendedPoints, specMap, selectedScopeId, drillMode, courseConfig.id]);
 
   const activeStation = stations[currentIdx];
+
+  // Ensure activeSubQuestionId always points to a valid sub-question on station change
+  useEffect(() => {
+    if (phase === 'running' && activeStation) {
+      setActiveSubQuestionId(activeStation.question.subQuestions[0]?.id ?? null);
+    }
+  }, [phase, currentIdx, activeStation?.question.id]);
 
   // Safely manage object URL for current station image
   useEffect(() => {
@@ -139,9 +273,9 @@ export const LabOspeSimulator: React.FC<Props> = ({
     return () => URL.revokeObjectURL(url);
   }, [phase, activeStation?.specimen.id]);
 
-  // Countdown timer & auto-advance station
+  // Countdown timer & auto-advance station (disabled when secondsPerStation === 0)
   useEffect(() => {
-    if (phase !== 'running' || paused) return;
+    if (phase !== 'running' || paused || secondsPerStation <= 0) return;
     const id = window.setInterval(() => {
       setRemainingSec((sec) => {
         if (sec <= 1) {
@@ -163,13 +297,15 @@ export const LabOspeSimulator: React.FC<Props> = ({
         [pool[i], pool[j]] = [pool[j], pool[i]];
       }
     }
-    const chosen = pool.slice(0, Math.min(stationCount, pool.length));
+    const dispersed = spreadSameSpecimenStations(pool);
+    const chosen = dispersed.slice(0, Math.min(stationCount, dispersed.length));
     setStations(chosen);
     setCurrentIdx(0);
     setRemainingSec(secondsPerStation);
     setPaused(false);
     setSubInputs({});
     setSubClickCoords({});
+    setActiveSubQuestionId(chosen[0]?.question.subQuestions[0]?.id ?? null);
     setConfidence(2);
     setResults([]);
     stationStartMsRef.current = Date.now();
@@ -188,17 +324,30 @@ export const LabOspeSimulator: React.FC<Props> = ({
     for (const sq of st.question.subQuestions) {
       let outcome: LabPracticeAttempt['outcome'];
       let needsManualReview = false;
+      let selfEvalNote: string | undefined;
       let userText = (subInputs[sq.id] ?? '').trim();
 
-      if (st.question.questionType === 'click_target_structure' && sq.targetBox) {
+      if (st.isReverseLocate || st.question.questionType === 'click_target_structure') {
         const clickPt = subClickCoords[sq.id];
         if (!clickPt) {
           outcome = timedOut ? 'timeout' : 'blank';
           userText = '（未點選座標）';
         } else {
-          const hit = isPointInsideNormalizedBox(clickPt.u, clickPt.v, sq.targetBox);
-          outcome = hit ? 'correct' : 'incorrect';
+          const evalRes = evaluateReverseLocateClick(
+            clickPt.u,
+            clickPt.v,
+            sq.acceptedRegions,
+            sq.targetBox
+          );
           userText = `座標 (${(clickPt.u * 100).toFixed(0)}%, ${(clickPt.v * 100).toFixed(0)}%)`;
+          if (!evalRes.autoGradable) {
+            // NEVER auto-mark wrong when no confirmed hit region exists!
+            outcome = 'partial';
+            needsManualReview = true;
+            selfEvalNote = evalRes.reason;
+          } else {
+            outcome = evalRes.outcome === 'correct' ? 'correct' : 'incorrect';
+          }
         }
       } else {
         const graded = gradeOspeTextAnswer(userText, sq.acceptedAnswers);
@@ -215,10 +364,12 @@ export const LabOspeSimulator: React.FC<Props> = ({
         expectedAnswers: sq.acceptedAnswers,
         outcome,
         needsManualReview,
+        selfEvalNote,
         confidence,
         durationMs: elapsedMs,
         timedOut,
         explanation: sq.explanation,
+        originLabel: st.stationOrigin ? SPOTTER_ORIGIN_LABELS[st.stationOrigin] : undefined,
       };
       stationRecords.push(rec);
 
@@ -226,11 +377,22 @@ export const LabOspeSimulator: React.FC<Props> = ({
         id: `ospe_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         specimenId: st.specimen.id,
         originImageGroupId: st.specimen.originImageGroupId,
-        structureKey: `${st.specimen.courseId}::${st.specimen.nameEn || st.specimen.nameZh || st.specimen.id}`,
+        structureKey: st.extendedPoint
+          ? `${st.specimen.courseId}::${st.extendedPoint.nameEn || st.extendedPoint.nameZh || st.extendedPoint.id}`
+          : `${st.specimen.courseId}::${st.specimen.nameEn || st.specimen.nameZh || st.specimen.id}`,
         questionId: st.question.id,
+        extendedSpotterPointId: st.extendedPoint?.id,
         courseId: st.specimen.courseId,
         unitName: st.specimen.unitName,
         mode,
+        drillMode,
+        assessmentKind:
+          mode === 'ospe_exam'
+            ? 'formal_ospe'
+            : st.isReverseLocate
+              ? 'reverse_locate'
+              : 'naming',
+        origin: st.stationOrigin,
         isUnseenImage: unseen,
         userAnswer: userText,
         expectedAnswer: sq.acceptedAnswers[0] ?? st.specimen.nameZh ?? '',
@@ -268,7 +430,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
               OSPE 模擬跑台系統 — {courseConfig.titleZh}
             </h2>
             <div className="small muted">
-              正式模擬考嚴格防答案洩漏（不顯示檔名、網址、教材標題與原圖預設說明），且僅納入手動核對完成與確認答案遮罩的真實切片。
+              正式模擬考嚴格防答案洩漏（不顯示檔名、網址、教材標題與原圖預設說明），支援原題、同圖換構造、反向定位與混合練習四種模式。
             </div>
           </div>
           <span className={`badge ${eligiblePool.length > 0 ? 'badge-ok' : 'badge-warn'}`}>
@@ -276,41 +438,81 @@ export const LabOspeSimulator: React.FC<Props> = ({
           </span>
         </div>
 
+        {/* 4 Drill Modes Selector */}
+        <div className="card-subtle stack-xs small">
+          <strong>練習／出題模式（同圖換考點 &amp; 雙向辨識）</strong>
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+            {(
+              [
+                'original_exam',
+                'same_image_alt_structure',
+                'reverse_locate',
+                'mixed_bidirectional',
+              ] as OspePracticeDrillMode[]
+            ).map((dm) => (
+              <button
+                key={dm}
+                className={`btn btn-sm ${drillMode === dm ? 'btn-primary' : ''}`}
+                onClick={() => setDrillMode(dm)}
+              >
+                {DRILL_MODE_LABELS[dm]}
+              </button>
+            ))}
+          </div>
+          <div className="muted">
+            {drillMode === 'original_exam' && '使用已核對之正式 OSPE 原題與多小題考題。'}
+            {drillMode === 'same_image_alt_structure' && '在同一張真實切片上，隨機抽選已核對的其他構造考點與位置出題。'}
+            {drillMode === 'reverse_locate' && '反向定位：給定構造名稱，由你直接在切片影像上點選正確位置（無確認命中區時自動轉人工覆核）。'}
+            {drillMode === 'mixed_bidirectional' && '混合原題、同圖換構造與反向定位，並自動分散同張切片避免連續出現。'}
+          </div>
+        </div>
+
         <div className="grid-2 small">
           <div className="card-subtle stack-sm">
             <strong>1. 考試模式與換站計時</strong>
             <div className="row" style={{ gap: 8 }}>
               <label className="row" style={{ gap: 4 }}>
-                <input type="radio" checked={mode === 'ospe_practice'} onChange={() => setMode('ospe_practice')} />
+                <input
+                  type="radio"
+                  checked={mode === 'ospe_practice'}
+                  onChange={() => setMode('ospe_practice')}
+                />
                 練習模式（可暫停）
               </label>
               <label className="row" style={{ gap: 4 }}>
-                <input type="radio" checked={mode === 'ospe_exam'} onChange={() => setMode('ospe_exam')} />
+                <input
+                  type="radio"
+                  checked={mode === 'ospe_exam'}
+                  onChange={() => setMode('ospe_exam')}
+                />
                 正式模擬考（不可返回，結束統一公布答案）
               </label>
             </div>
             <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
               <span>每站秒數：</span>
-              {[15, 20, 30, 45, 60, 90].map((s) => (
+              {[20, 30, 60, 0].map((s) => (
                 <button
                   key={s}
                   className={`btn btn-sm ${secondsPerStation === s ? 'btn-primary' : ''}`}
-                  onClick={() => { setSecondsPerStation(s); setCustomSeconds(String(s)); }}
+                  onClick={() => {
+                    setSecondsPerStation(s);
+                    setCustomSeconds(String(s));
+                  }}
                 >
-                  {s}s
+                  {s === 0 ? '不限時' : `${s}s`}
                 </button>
               ))}
               <input
                 className="input"
                 type="number"
-                min={5}
+                min={0}
                 max={300}
                 style={{ width: 72 }}
                 value={customSeconds}
                 onChange={(e) => {
                   setCustomSeconds(e.target.value);
                   const n = Number(e.target.value);
-                  if (n >= 5 && n <= 300) setSecondsPerStation(n);
+                  if (n === 0 || (n >= 5 && n <= 300)) setSecondsPerStation(n);
                 }}
               />
             </div>
@@ -324,7 +526,10 @@ export const LabOspeSimulator: React.FC<Props> = ({
                 <button
                   key={n}
                   className={`btn btn-sm ${stationCount === n ? 'btn-primary' : ''}`}
-                  onClick={() => { setStationCount(n); setCustomStations(String(n)); }}
+                  onClick={() => {
+                    setStationCount(n);
+                    setCustomStations(String(n));
+                  }}
                 >
                   {n} 站
                 </button>
@@ -352,15 +557,25 @@ export const LabOspeSimulator: React.FC<Props> = ({
               >
                 <option value="all">全部考試範圍</option>
                 {courseConfig.examScopes.map((sc) => (
-                  <option key={sc.id} value={sc.id}>{sc.name}</option>
+                  <option key={sc.id} value={sc.id}>
+                    {sc.name}
+                  </option>
                 ))}
               </select>
               <label className="row" style={{ gap: 4 }}>
-                <input type="checkbox" checked={randomizeOrder} onChange={(e) => setRandomizeOrder(e.target.checked)} />
-                隨機排序
+                <input
+                  type="checkbox"
+                  checked={randomizeOrder}
+                  onChange={(e) => setRandomizeOrder(e.target.checked)}
+                />
+                隨機排序並分散同圖
               </label>
               <label className="row" style={{ gap: 4 }}>
-                <input type="checkbox" checked={soundEnabled} onChange={(e) => setSoundEnabled(e.target.checked)} />
+                <input
+                  type="checkbox"
+                  checked={soundEnabled}
+                  onChange={(e) => setSoundEnabled(e.target.checked)}
+                />
                 換站提示音
               </label>
             </div>
@@ -369,7 +584,8 @@ export const LabOspeSimulator: React.FC<Props> = ({
 
         {blockedReasons.length > 0 && (
           <div className="notice-banner notice-warn small">
-            <ShieldAlert size={14} style={{ verticalAlign: 'middle' }} /> 有 {blockedReasons.length} 題因「尚未核對圖片與答案」或「原圖內嵌答案遮罩未確認」被安全攔截，不納入正式跑台。
+            <ShieldAlert size={14} style={{ verticalAlign: 'middle' }} /> 有 {blockedReasons.length}{' '}
+            筆題目或延伸考點因「尚未核對通過」、「原圖內嵌答案遮罩未確認」或「底圖版本變更」被安全攔截，不納入正式跑台。
           </div>
         )}
 
@@ -380,7 +596,9 @@ export const LabOspeSimulator: React.FC<Props> = ({
             disabled={eligiblePool.length === 0}
             onClick={handleStartExam}
           >
-            <Play size={15} /> 開始 OSPE {mode === 'ospe_exam' ? '正式模擬考' : '練習跑台'}（{Math.min(stationCount, eligiblePool.length)} 站 · 每站 {secondsPerStation} 秒）
+            <Play size={15} /> 開始 OSPE {DRILL_MODE_LABELS[drillMode]}（
+            {Math.min(stationCount, eligiblePool.length)} 站 ·{' '}
+            {secondsPerStation === 0 ? '不限時' : `每站 ${secondsPerStation} 秒`}）
           </button>
         </div>
       </div>
@@ -388,15 +606,19 @@ export const LabOspeSimulator: React.FC<Props> = ({
   }
 
   if (phase === 'running' && activeStation) {
-    // Strictly sanitized view — ZERO filename, URL, title, or answer leakage!
     const sanitized = sanitizeSpecimenForFormalOspe(activeStation.specimen, currentIdx + 1);
+    const isClickStation =
+      activeStation.isReverseLocate ||
+      activeStation.question.questionType === 'click_target_structure';
+
     return (
       <div className="card stack-md">
         <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
-          <div className="row" style={{ gap: 8 }}>
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
             <span className="badge badge-navy">
               第 {sanitized.stationNumber} / {stations.length} 站
             </span>
+            <span className="badge">{DRILL_MODE_LABELS[drillMode]}</span>
             <span className="badge">
               {OSPE_QUESTION_TYPE_LABELS[activeStation.question.questionType]}
             </span>
@@ -404,23 +626,37 @@ export const LabOspeSimulator: React.FC<Props> = ({
           </div>
           <div className="row" style={{ gap: 8 }}>
             <span
-              className={`badge ${remainingSec <= 5 ? 'badge-danger' : 'badge-ok'}`}
+              className={`badge ${
+                secondsPerStation === 0
+                  ? 'badge-ok'
+                  : remainingSec <= 5
+                    ? 'badge-danger'
+                    : 'badge-ok'
+              }`}
               style={{ fontSize: 15, fontFamily: 'var(--font-mono)' }}
             >
-              <Clock size={14} /> {remainingSec}s
+              <Clock size={14} /> {secondsPerStation === 0 ? '不限時' : `${remainingSec}s`}
             </span>
             <button className="btn btn-sm" onClick={() => setSoundEnabled((v) => !v)}>
               {soundEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
             </button>
-            {mode === 'ospe_practice' && (
+            {mode === 'ospe_practice' && secondsPerStation > 0 && (
               <button className="btn btn-sm" onClick={() => setPaused((p) => !p)}>
-                {paused ? <><Play size={13} /> 繼續</> : <><Pause size={13} /> 暫停</>}
+                {paused ? (
+                  <>
+                    <Play size={13} /> 繼續
+                  </>
+                ) : (
+                  <>
+                    <Pause size={13} /> 暫停
+                  </>
+                )}
               </button>
             )}
           </div>
         </div>
 
-        {/* Sanitized Image Canvas with Confirmed Answer Masks & Exam Arrows ONLY */}
+        {/* Sanitized Image Canvas with Confirmed Answer Masks, Exam Arrows & Active Extended Pin */}
         <div
           style={{
             position: 'relative',
@@ -437,15 +673,28 @@ export const LabOspeSimulator: React.FC<Props> = ({
                 ref={imgRef}
                 src={stationImgUrl}
                 alt={`OSPE 第 ${sanitized.stationNumber} 站影像`}
-                style={{ display: 'block', maxWidth: '100%', maxHeight: 420, cursor: activeStation.question.questionType === 'click_target_structure' ? 'crosshair' : 'default' }}
+                style={{
+                  display: 'block',
+                  maxWidth: '100%',
+                  maxHeight: 420,
+                  objectFit: 'contain',
+                  cursor: isClickStation ? 'crosshair' : 'default',
+                }}
                 onClick={(e) => {
-                  if (activeStation.question.questionType !== 'click_target_structure' || !imgRef.current) return;
+                  if (!isClickStation || !imgRef.current) return;
                   const rect = imgRef.current.getBoundingClientRect();
-                  const u = (e.clientX - rect.left) / rect.width;
-                  const v = (e.clientY - rect.top) / rect.height;
-                  const firstSq = activeStation.question.subQuestions[0];
-                  if (firstSq) {
-                    setSubClickCoords((prev) => ({ ...prev, [firstSq.id]: { u, v } }));
+                  const pt = clientPointToNormalizedImageCoords({
+                    clientX: e.clientX,
+                    clientY: e.clientY,
+                    imgRect: rect,
+                    naturalWidth: imgRef.current.naturalWidth,
+                    naturalHeight: imgRef.current.naturalHeight,
+                  });
+                  if (!pt) return;
+                  const targetSqId =
+                    activeSubQuestionId ?? activeStation.question.subQuestions[0]?.id;
+                  if (targetSqId) {
+                    setSubClickCoords((prev) => ({ ...prev, [targetSqId]: pt }));
                   }
                 }}
               />
@@ -453,7 +702,13 @@ export const LabOspeSimulator: React.FC<Props> = ({
             <svg
               viewBox="0 0 1000 1000"
               preserveAspectRatio="none"
-              style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }}
+              style={{
+                position: 'absolute',
+                inset: 0,
+                width: '100%',
+                height: '100%',
+                pointerEvents: 'none',
+              }}
             >
               {sanitized.examAnnotations.map((ann) =>
                 ann.kind === 'answer_mask' ? (
@@ -478,34 +733,106 @@ export const LabOspeSimulator: React.FC<Props> = ({
                   />
                 )
               )}
+
+              {/* Active Extended Spotter Pin (for same_image_alt_structure mode) */}
+              {activeStation.activeLocationSpot && (
+                <g>
+                  <circle
+                    cx={activeStation.activeLocationSpot.u * 1000}
+                    cy={activeStation.activeLocationSpot.v * 1000}
+                    r={22}
+                    fill="rgba(239, 68, 68, 0.35)"
+                    stroke="#ef4444"
+                    strokeWidth={6}
+                  />
+                  <circle
+                    cx={activeStation.activeLocationSpot.u * 1000}
+                    cy={activeStation.activeLocationSpot.v * 1000}
+                    r={6}
+                    fill="#ffffff"
+                  />
+                </g>
+              )}
+
+              {/* User click pins for EACH sub-question independently */}
+              {isClickStation &&
+                activeStation.question.subQuestions.map((sq, idx) => {
+                  const pt = subClickCoords[sq.id];
+                  if (!pt) return null;
+                  const isActive = sq.id === activeSubQuestionId;
+                  return (
+                    <g key={`click_${sq.id}`}>
+                      <circle
+                        cx={pt.u * 1000}
+                        cy={pt.v * 1000}
+                        r={16}
+                        fill={isActive ? '#38bdf8' : '#10b981'}
+                        stroke="#ffffff"
+                        strokeWidth={4}
+                      />
+                      <text
+                        x={pt.u * 1000 + 20}
+                        y={pt.v * 1000 + 7}
+                        fill="#ffffff"
+                        fontSize={24}
+                        fontWeight={700}
+                      >
+                        #{idx + 1}
+                      </text>
+                    </g>
+                  );
+                })}
             </svg>
           </div>
         </div>
 
-        {/* Sub-questions (Supports multiple arrows & multiple questions per station!) */}
+        {/* Sub-questions (Supports independent per-subquestion click targeting!) */}
         <div className="stack-sm">
-          {activeStation.question.subQuestions.map((sq, i) => (
-            <div key={sq.id} className="card-subtle stack-xs">
-              <strong className="small">
-                {sq.arrowLabel ? `[${sq.arrowLabel}] ` : `小題 ${i + 1}：`}
-                {sq.promptZh}
-              </strong>
-              {activeStation.question.questionType === 'click_target_structure' ? (
-                <div className="small muted">
-                  {subClickCoords[sq.id]
-                    ? `已點選座標：(${(subClickCoords[sq.id].u * 100).toFixed(0)}%, ${(subClickCoords[sq.id].v * 100).toFixed(0)}%)`
-                    : '請直接點擊上方切片影像中的指定構造位置。'}
+          {activeStation.question.subQuestions.map((sq, i) => {
+            const isSelected = sq.id === activeSubQuestionId;
+            return (
+              <div
+                key={sq.id}
+                className="card-subtle stack-xs"
+                onClick={() => setActiveSubQuestionId(sq.id)}
+                style={{
+                  border:
+                    isClickStation && isSelected
+                      ? '2px solid var(--accent, #2563eb)'
+                      : '1px solid var(--border)',
+                  cursor: isClickStation ? 'pointer' : 'default',
+                }}
+              >
+                <div className="row-between">
+                  <strong className="small">
+                    {sq.arrowLabel ? `[${sq.arrowLabel}] ` : `小題 ${i + 1}：`}
+                    {sq.promptZh}
+                  </strong>
+                  {isClickStation && (
+                    <span className={`badge ${isSelected ? 'badge-navy' : ''}`}>
+                      <Crosshair size={11} /> {isSelected ? '目前點選目標' : '點擊切換至此小題'}
+                    </span>
+                  )}
                 </div>
-              ) : (
-                <input
-                  className="input"
-                  value={subInputs[sq.id] ?? ''}
-                  onChange={(e) => setSubInputs((prev) => ({ ...prev, [sq.id]: e.target.value }))}
-                  placeholder="輸入中文、英文或中英混合答案..."
-                />
-              )}
-            </div>
-          ))}
+                {isClickStation ? (
+                  <div className="small muted">
+                    {subClickCoords[sq.id]
+                      ? `已點選座標：(${(subClickCoords[sq.id].u * 100).toFixed(0)}%, ${(subClickCoords[sq.id].v * 100).toFixed(0)}%)`
+                      : '請先點選此小題卡片，再點擊上方切片影像中的指定構造位置。'}
+                  </div>
+                ) : (
+                  <input
+                    className="input"
+                    value={subInputs[sq.id] ?? ''}
+                    onChange={(e) =>
+                      setSubInputs((prev) => ({ ...prev, [sq.id]: e.target.value }))
+                    }
+                    placeholder="輸入中文、英文或中英混合答案..."
+                  />
+                )}
+              </div>
+            );
+          })}
         </div>
 
         <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
@@ -519,10 +846,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
             <option value={2}>信心 2：中等</option>
             <option value={3}>信心 3：非常確定</option>
           </select>
-          <button
-            className="btn btn-primary"
-            onClick={() => void handleCommitAndAdvance(false)}
-          >
+          <button className="btn btn-primary" onClick={() => void handleCommitAndAdvance(false)}>
             {currentIdx + 1 >= stations.length ? '交卷並統一公布答案' : '送出並進入下一站 →'}
           </button>
         </div>
@@ -540,7 +864,9 @@ export const LabOspeSimulator: React.FC<Props> = ({
             <CheckCircle2 size={18} style={{ verticalAlign: 'middle' }} /> OSPE 模擬跑台成績與答案揭曉
           </h2>
           <div className="small muted">
-            得分：{correctCount} / {results.length}（{results.length > 0 ? Math.round((correctCount / results.length) * 100) : 0}%）｜ 所有錯題、超時與空白均已自動寫入個人錯題本與 FSRS 間隔排程。
+            得分：{correctCount} / {results.length}（
+            {results.length > 0 ? Math.round((correctCount / results.length) * 100) : 0}%）｜
+            所有錯題、超時與空白均已自動寫入個人錯題本與 FSRS 間隔排程（延伸考點與正式原題分開統計）。
           </div>
         </div>
         <button className="btn btn-sm btn-primary" onClick={() => setPhase('setup')}>
@@ -556,6 +882,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
               <div className="row-between" style={{ flexWrap: 'wrap', gap: 6 }}>
                 <strong>
                   #{i + 1} {r.promptZh}
+                  {r.originLabel && <span className="badge" style={{ marginLeft: 6 }}>{r.originLabel}</span>}
                 </strong>
                 <span
                   className={`badge ${
@@ -569,7 +896,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
                   {effective === 'correct'
                     ? '正確'
                     : effective === 'partial'
-                      ? '部分正確（待覆核）'
+                      ? '待自評／人工覆核'
                       : r.timedOut
                         ? '超時'
                         : effective === 'blank'
@@ -578,31 +905,38 @@ export const LabOspeSimulator: React.FC<Props> = ({
                 </span>
               </div>
               <div>
-                你的作答：<code>{r.userAnswer || '（空白）'}</code> ｜ 標準答案：<strong>{r.expectedAnswers.join(' / ')}</strong> ｜ 耗時：{(r.durationMs / 1000).toFixed(1)}s
+                你的作答：<code>{r.userAnswer || '（空白）'}</code> ｜ 標準答案：
+                <strong>{r.expectedAnswers.join(' / ')}</strong> ｜ 耗時：
+                {(r.durationMs / 1000).toFixed(1)}s
               </div>
+              {r.selfEvalNote && <div className="notice-banner notice-warn small">{r.selfEvalNote}</div>}
               {r.explanation && <div className="muted">解析：{r.explanation}</div>}
               {(r.needsManualReview || r.outcome === 'partial' || r.outcome === 'incorrect') && (
-                <div className="row" style={{ gap: 6 }}>
-                  <span className="muted">本人覆核：</span>
+                <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                  <span className="muted">本人覆核／自評：</span>
                   <button
                     className="btn btn-sm"
                     onClick={() =>
                       setResults((prev) =>
-                        prev.map((item, idx) => (idx === i ? { ...item, manualOverride: 'correct' } : item))
+                        prev.map((item, idx) =>
+                          idx === i ? { ...item, manualOverride: 'correct' } : item
+                        )
                       )
                     }
                   >
-                    判定正確
+                    答對且能解釋
                   </button>
                   <button
                     className="btn btn-sm"
                     onClick={() =>
                       setResults((prev) =>
-                        prev.map((item, idx) => (idx === i ? { ...item, manualOverride: 'incorrect' } : item))
+                        prev.map((item, idx) =>
+                          idx === i ? { ...item, manualOverride: 'incorrect' } : item
+                        )
                       )
                     }
                   >
-                    判定錯誤
+                    需要複習
                   </button>
                 </div>
               )}

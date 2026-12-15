@@ -63,12 +63,34 @@ export interface ManualUnitOverrideRecord {
 
 import type {
   LabCourseConfig,
+  LabExtendedSpotterPoint,
   LabOfflinePack,
   LabOspeQuestion,
   LabPracticeAttempt,
   LabSlideSpecimen,
   LabVisualSrsState,
 } from '../types/labModels';
+
+export interface MoexCatalogRecord {
+  /** Deterministic key: `${rocYear}::${sitting}::${subject}` */
+  id: string;
+  rocYear: number;
+  gregorianYear: number;
+  sitting: number; // e.g. 1 (第一次), 2 (第二次), 3 (若有)
+  examCode: string;
+  profession: '醫師(一)';
+  subject: '醫學(一)' | '醫學(二)';
+  officialSearchUrl: string;
+  questionPdfUrl?: string;
+  answerPdfUrl?: string;
+  correctedAnswerPdfUrl?: string;
+  status: 'missing' | 'imported' | 'pending_verification' | 'failed';
+  importedQuestionCount: number;
+  verifiedQuestionCount: number;
+  answerVersion: number;
+  lastCheckedAt: string;
+  lastError?: string;
+}
 
 export interface TutorConversationRecord {
   /** Composite key: `${materialId}::${versionId}::p${pageNum}` */
@@ -111,6 +133,9 @@ export class MedAtlasDatabase extends Dexie {
   labOfflinePacks!: Table<LabOfflinePack, string>;
   // Stage 5.1 P0 Fix: Persistent AI Tutor Conversations (per material / version / page + partial stream recovery)
   tutorConversations!: Table<TutorConversationRecord, string>;
+  // Stage 6: Extended Spotter Points (同圖換考點) & MOEX ROC 100-Present Catalog
+  labExtendedSpotterPoints!: Table<LabExtendedSpotterPoint, string>;
+  moexCatalogEntries!: Table<MoexCatalogRecord, string>;
 
   constructor(dbName = 'MedAtlasV2DB') {
     super(dbName);
@@ -153,6 +178,10 @@ export class MedAtlasDatabase extends Dexie {
     this.version(6).stores({
       tutorConversations: 'threadKey, materialId, versionId, pageNum, [materialId+versionId+pageNum], updatedAt',
     });
+    this.version(7).stores({
+      labExtendedSpotterPoints: 'id, specimenId, imageVersionHash, courseId, unitName, origin, verificationStatus, updatedAt',
+      moexCatalogEntries: 'id, rocYear, sitting, subject, status, lastCheckedAt',
+    });
   }
 }
 
@@ -178,6 +207,11 @@ export interface FullBackupPayload {
     syncConflicts: SyncConflict[];
     pendingTutorQuestions: PendingTutorQuestion[];
     ankiCards?: AnkiCardRecord[];
+    labOspeQuestions?: import('../types/labModels').LabOspeQuestion[];
+    labPracticeAttempts?: import('../types/labModels').LabPracticeAttempt[];
+    labVisualSrs?: import('../types/labModels').LabVisualSrsState[];
+    labExtendedSpotterPoints?: import('../types/labModels').LabExtendedSpotterPoint[];
+    moexCatalogEntries?: MoexCatalogRecord[];
     settings: AppSettings[];
   };
 }
@@ -202,6 +236,11 @@ export async function exportDatabaseToJson(database: MedAtlasDatabase = db): Pro
     syncConflicts,
     pendingTutorQuestions,
     ankiCards,
+    labOspeQuestions,
+    labPracticeAttempts,
+    labVisualSrs,
+    labExtendedSpotterPoints,
+    moexCatalogEntries,
     settings,
   ] = await Promise.all([
     database.knowledgePoints.toArray(),
@@ -219,6 +258,11 @@ export async function exportDatabaseToJson(database: MedAtlasDatabase = db): Pro
     database.syncConflicts.toArray(),
     database.pendingTutorQuestions.toArray(),
     database.ankiCards.toArray(),
+    database.labOspeQuestions.toArray(),
+    database.labPracticeAttempts.toArray(),
+    database.labVisualSrs.toArray(),
+    database.labExtendedSpotterPoints.toArray(),
+    database.moexCatalogEntries.toArray(),
     database.settings.toArray(),
   ]);
 
@@ -227,7 +271,7 @@ export async function exportDatabaseToJson(database: MedAtlasDatabase = db): Pro
   return {
     schemaVersion: 1,
     exportedAt: new Date().toISOString(),
-    note: 'MedAtlas v2 可讀個人學習備份檔（不含原始教材二進位檔，僅含筆記、筆跡座標、題庫、作答與同步紀錄）',
+    note: 'MedAtlas v2 可讀個人學習備份檔（不含原始教材二進位檔，僅含筆記、筆跡座標、題庫、跑台延伸考點、國考清冊、作答與同步紀錄）',
     data: {
       knowledgePoints,
       materials,
@@ -244,6 +288,11 @@ export async function exportDatabaseToJson(database: MedAtlasDatabase = db): Pro
       syncConflicts,
       pendingTutorQuestions,
       ankiCards,
+      labOspeQuestions,
+      labPracticeAttempts,
+      labVisualSrs,
+      labExtendedSpotterPoints,
+      moexCatalogEntries,
       settings,
     },
   };
@@ -277,6 +326,11 @@ export async function restoreDatabaseFromJson(
       database.syncConflicts,
       database.pendingTutorQuestions,
       database.ankiCards,
+      database.labOspeQuestions,
+      database.labPracticeAttempts,
+      database.labVisualSrs,
+      database.labExtendedSpotterPoints,
+      database.moexCatalogEntries,
       database.settings,
     ],
     async () => {
@@ -314,6 +368,26 @@ export async function restoreDatabaseFromJson(
       await database.syncConflicts.bulkPut(payload.data.syncConflicts ?? []);
       await database.pendingTutorQuestions.bulkPut(payload.data.pendingTutorQuestions ?? []);
       await database.ankiCards.bulkPut(payload.data.ankiCards ?? []);
+      if (payload.data.labOspeQuestions !== undefined) {
+        await database.labOspeQuestions.clear();
+        await database.labOspeQuestions.bulkPut(payload.data.labOspeQuestions);
+      }
+      if (payload.data.labPracticeAttempts !== undefined) {
+        await database.labPracticeAttempts.clear();
+        await database.labPracticeAttempts.bulkPut(payload.data.labPracticeAttempts);
+      }
+      if (payload.data.labVisualSrs !== undefined) {
+        await database.labVisualSrs.clear();
+        await database.labVisualSrs.bulkPut(payload.data.labVisualSrs);
+      }
+      if (payload.data.labExtendedSpotterPoints !== undefined) {
+        await database.labExtendedSpotterPoints.clear();
+        await database.labExtendedSpotterPoints.bulkPut(payload.data.labExtendedSpotterPoints);
+      }
+      if (payload.data.moexCatalogEntries !== undefined) {
+        await database.moexCatalogEntries.clear();
+        await database.moexCatalogEntries.bulkPut(payload.data.moexCatalogEntries);
+      }
       await database.settings.bulkPut(payload.data.settings ?? []);
     }
   );

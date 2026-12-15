@@ -35,6 +35,8 @@ import {
   scheduleKnowledgePointReview,
 } from '../engines/srsEngine';
 import { generateEventId } from '../engines/syncEngine';
+import { MOEX_MIN_ROC_YEAR, getCurrentTaipeiRocYear } from '../engines/moexExamEngine';
+import { MoexOfficialImportPanel } from './MoexOfficialImportPanel';
 
 interface Props {
   questions: Question[];
@@ -45,10 +47,11 @@ interface Props {
   realExamRecords: RealExamRecord[];
   bookmarks: VideoBookmark[];
   deviceId: string;
-  initialMode?: 'study' | 'mock_exam' | 'wrong_review' | 'analytics';
+  initialMode?: 'study' | 'mock_exam' | 'wrong_review' | 'analytics' | 'moex_import';
   onRecordAttempt: (attempt: AttemptRecord, nextSrs?: SrsState) => Promise<void>;
   onUpdateSrs: (state: SrsState) => Promise<void>;
   onAddRealExamRecord: (rec: RealExamRecord) => Promise<void>;
+  onRefreshFromDb?: () => Promise<void>;
   onJumpToMaterial: (materialId: string, pageNum: number) => void;
   onJumpToBookmark: (bmk: VideoBookmark) => void;
   onJumpToLab: (lab: 'mus' | 'int' | 'immuno') => void;
@@ -88,13 +91,19 @@ export const QuestionBankCenter: React.FC<Props> = ({
   onRecordAttempt,
   onUpdateSrs,
   onAddRealExamRecord,
+  onRefreshFromDb,
   onJumpToMaterial,
   onJumpToBookmark,
   onJumpToLab,
 }) => {
-  const [mode, setMode] = useState<'study' | 'mock_exam' | 'wrong_review' | 'analytics'>(initialMode);
+  const latestRocYear = useMemo(() => getCurrentTaipeiRocYear(), []);
+  const [mode, setMode] = useState<'study' | 'mock_exam' | 'wrong_review' | 'analytics' | 'moex_import'>(initialMode);
   const [subjectFilter, setSubjectFilter] = useState<'ALL' | SubjectCode>('ALL');
   const [sourceFilter, setSourceFilter] = useState<'ALL' | QuestionSourceCategory>('ALL');
+  const [yearFilter, setYearFilter] = useState<string>('ALL');
+  const [sittingFilter, setSittingFilter] = useState<string>('ALL');
+  const [kpFilter, setKpFilter] = useState<string>('ALL');
+  const [freqSourceScope, setFreqSourceScope] = useState<'moex_official' | 'school_past'>('moex_official');
   const [unseenOnly, setUnseenOnly] = useState(false);
 
   const [currentIdx, setCurrentIdx] = useState(0);
@@ -122,6 +131,8 @@ export const QuestionBankCenter: React.FC<Props> = ({
     [attempts]
   );
 
+  const paperMap = useMemo(() => new Map(examPapers.map((p) => [p.id, p])), [examPapers]);
+
   // Routine practice strictly excludes holdout mock exam papers
   const routineQuestions = useMemo(
     () => filterRoutinePracticeQuestions(questions, examPapers),
@@ -133,6 +144,21 @@ export const QuestionBankCenter: React.FC<Props> = ({
     return base.filter((q) => {
       if (subjectFilter !== 'ALL' && q.subject !== subjectFilter) return false;
       if (sourceFilter !== 'ALL' && q.sourceCategory !== sourceFilter) return false;
+      if (kpFilter !== 'ALL' && !q.knowledgePointIds.includes(kpFilter)) return false;
+      if (yearFilter !== 'ALL') {
+        const paper = q.examPaperId ? paperMap.get(q.examPaperId) : undefined;
+        const targetYear = Number(yearFilter);
+        const matchPaperYear = paper?.year === targetYear;
+        const matchLabel = q.stem.includes(String(targetYear));
+        if (!matchPaperYear && !matchLabel) return false;
+      }
+      if (sittingFilter !== 'ALL') {
+        const paper = q.examPaperId ? paperMap.get(q.examPaperId) : undefined;
+        const targetSitting = String(sittingFilter);
+        const matchPaperSitting = Boolean(paper?.termOrSession?.includes(targetSitting));
+        const matchLabel = q.stem.includes(`第${targetSitting}次`) || q.stem.includes(`-${targetSitting}`);
+        if (!matchPaperSitting && !matchLabel) return false;
+      }
       if (mode === 'wrong_review' && !wrongQuestionIds.has(q.id)) return false;
       if (unseenOnly && seenQuestionIds.has(q.id)) return false;
       return true;
@@ -143,6 +169,10 @@ export const QuestionBankCenter: React.FC<Props> = ({
     routineQuestions,
     subjectFilter,
     sourceFilter,
+    kpFilter,
+    yearFilter,
+    sittingFilter,
+    paperMap,
     unseenOnly,
     seenQuestionIds,
     wrongQuestionIds,
@@ -329,6 +359,13 @@ export const QuestionBankCenter: React.FC<Props> = ({
           >
             <BarChart3 size={15} /> 成績儀表板、高頻與 SRS
           </button>
+          <button
+            id="btn-qbank-moex-import"
+            className={`btn btn-sm ${mode === 'moex_import' ? 'btn-primary' : ''}`}
+            onClick={() => setMode('moex_import')}
+          >
+            國考歷屆匯入與補缺 (民國 {MOEX_MIN_ROC_YEAR} 年起)
+          </button>
         </div>
 
         <button className="btn btn-sm" onClick={handleExportAnki}>
@@ -336,12 +373,22 @@ export const QuestionBankCenter: React.FC<Props> = ({
         </button>
       </div>
 
+      {/* MOEX 100+ Official Catalog & Missing-Paper Importer */}
+      {mode === 'moex_import' && (
+        <MoexOfficialImportPanel
+          examPapers={examPapers}
+          questions={questions}
+          knowledgePoints={knowledgePoints}
+          onRefreshFromDb={onRefreshFromDb}
+        />
+      )}
+
       {/* Filters (Study / Wrong Review / Mock) */}
-      {mode !== 'analytics' && (
-        <div className="card row">
+      {mode !== 'analytics' && mode !== 'moex_import' && (
+        <div className="card row" style={{ flexWrap: 'wrap', gap: 8 }}>
           <select
             className="select"
-            style={{ width: 150 }}
+            style={{ width: 140 }}
             value={subjectFilter}
             onChange={(e) => {
               setSubjectFilter(e.target.value as 'ALL' | SubjectCode);
@@ -356,7 +403,7 @@ export const QuestionBankCenter: React.FC<Props> = ({
 
           <select
             className="select"
-            style={{ width: 200 }}
+            style={{ width: 185 }}
             value={sourceFilter}
             onChange={(e) => {
               setSourceFilter(e.target.value as 'ALL' | QuestionSourceCategory);
@@ -367,6 +414,57 @@ export const QuestionBankCenter: React.FC<Props> = ({
             {Object.entries(SOURCE_LABELS).map(([k, v]) => (
               <option key={k} value={k}>
                 {v}
+              </option>
+            ))}
+          </select>
+
+          <select
+            className="select"
+            style={{ width: 140 }}
+            value={yearFilter}
+            onChange={(e) => {
+              setYearFilter(e.target.value);
+              setCurrentIdx(0);
+            }}
+          >
+            <option value="ALL">全部年度</option>
+            {Array.from(
+              { length: latestRocYear - MOEX_MIN_ROC_YEAR + 1 },
+              (_, i) => latestRocYear - i
+            ).map((yr) => (
+              <option key={yr} value={String(yr)}>
+                民國 {yr} 年 ({yr + 1911})
+              </option>
+            ))}
+          </select>
+
+          <select
+            className="select"
+            style={{ width: 120 }}
+            value={sittingFilter}
+            onChange={(e) => {
+              setSittingFilter(e.target.value);
+              setCurrentIdx(0);
+            }}
+          >
+            <option value="ALL">全部考次</option>
+            <option value="1">第 1 次</option>
+            <option value="2">第 2 次</option>
+          </select>
+
+          <select
+            className="select"
+            style={{ width: 180 }}
+            value={kpFilter}
+            onChange={(e) => {
+              setKpFilter(e.target.value);
+              setCurrentIdx(0);
+            }}
+          >
+            <option value="ALL">全部知識點</option>
+            {knowledgePoints.map((kp) => (
+              <option key={kp.id} value={kp.id}>
+                [{kp.subject}] {kp.titleZh}
               </option>
             ))}
           </select>
@@ -755,9 +853,25 @@ export const QuestionBankCenter: React.FC<Props> = ({
 
           {/* Historical High-Frequency Table (Strict Numerator/Denominator + Missing Years) */}
           <section className="card stack-sm">
-            <h3 className="section-title" style={{ margin: 0 }}>
-              歷屆高頻統計（嚴格去重同一試卷副本、排除 AI 生成變化題、標示缺漏年份）
-            </h3>
+            <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <h3 className="section-title" style={{ margin: 0 }}>
+                歷屆高頻統計（民國 {MOEX_MIN_ROC_YEAR}–{latestRocYear} 年動態範圍 · 嚴格去重同一試卷副本、排除 AI 與跑台延伸題）
+              </h3>
+              <div className="row" style={{ gap: 6 }}>
+                <button
+                  className={`btn btn-sm ${freqSourceScope === 'moex_official' ? 'btn-primary' : ''}`}
+                  onClick={() => setFreqSourceScope('moex_official')}
+                >
+                  醫師國考官方原題
+                </button>
+                <button
+                  className={`btn btn-sm ${freqSourceScope === 'school_past' ? 'btn-primary' : ''}`}
+                  onClick={() => setFreqSourceScope('school_past')}
+                >
+                  校內考古題
+                </button>
+              </div>
+            </div>
             <div className="table-wrap">
               <table>
                 <thead>
@@ -771,10 +885,20 @@ export const QuestionBankCenter: React.FC<Props> = ({
                 </thead>
                 <tbody>
                   {knowledgePoints.map((kp) => {
-                    const freq = computeHighFrequencyStats(kp.id, examPapers, questions, {
-                      startYear: 112,
-                      endYear: 115,
-                    });
+                    const freq = computeHighFrequencyStats(
+                      kp.id,
+                      examPapers,
+                      questions,
+                      {
+                        startYear: MOEX_MIN_ROC_YEAR,
+                        endYear: latestRocYear,
+                      },
+                      {
+                        sourceCategory: freqSourceScope,
+                        excludeTestFixtures: freqSourceScope === 'moex_official',
+                        verifiedOnly: freqSourceScope === 'moex_official',
+                      }
+                    );
                     const srs = srsStates.find((s) => s.knowledgePointId === kp.id);
                     return (
                       <tr key={kp.id}>
@@ -783,7 +907,11 @@ export const QuestionBankCenter: React.FC<Props> = ({
                         </td>
                         <td>{freq.rateDisplay}</td>
                         <td>{freq.coveredYears.join(', ') || '無'}</td>
-                        <td>{freq.missingYears.join(', ') || '無缺漏'}</td>
+                        <td>
+                          {freq.missingYears.length > 6
+                            ? `${freq.missingYears.slice(0, 4).join(', ')} ...（共缺 ${freq.missingYears.length} 年）`
+                            : freq.missingYears.join(', ') || '無缺漏'}
+                        </td>
                         <td>
                           {srs ? (
                             <div className="row" style={{ gap: 6 }}>

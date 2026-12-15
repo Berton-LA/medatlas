@@ -122,21 +122,45 @@ export interface HighFrequencyStat {
   missingYears: number[];
 }
 
+export interface HighFrequencyOptions {
+  /** Strictly separate official MOEX papers ('moex_official') vs school past exams ('school_past') */
+  sourceCategory?: 'moex_official' | 'school_past';
+  /** Optional subject filter before denominator calculation */
+  subject?: ExamPaper['subject'];
+  /** Exclude demo/test fixture questions (defaults to false for backward compatibility when omitted; MOEX stats pass true) */
+  excludeTestFixtures?: boolean;
+  /** Only count approved/verified questions (defaults to false when omitted; MOEX stats pass true) */
+  verifiedOnly?: boolean;
+}
+
 /**
  * Compute true historical frequency for a knowledge point:
+ * - Filters by sourceCategory, subject, and expectedYearRange BEFORE building the unique-sitting denominator
  * - Deduplicates multiple copies (blank/annotated/scan) via examInstanceId
- * - Strictly excludes generated/variant questions
- * - Explicitly reports numerator, denominator, and missing years in [minYear..maxYear]
+ * - Strictly excludes generated/variant/extended-spotter questions (and test/unverified items when configured)
+ * - Explicitly reports numerator, denominator, covered years, and missing years in [startYear..endYear]
  */
 export function computeHighFrequencyStats(
   knowledgePointId: string,
   examPapers: ExamPaper[],
   questions: Question[],
-  expectedYearRange?: { startYear: number; endYear: number }
+  expectedYearRange?: { startYear: number; endYear: number },
+  options?: HighFrequencyOptions
 ): HighFrequencyStat {
-  // Unique historical exam sittings
+  // 1. Filter examPapers by source, subject, and year range BEFORE constructing denominator!
   const uniqueSittings = new Map<string, ExamPaper>();
   for (const paper of examPapers) {
+    if (options?.sourceCategory) {
+      const targetPaperCat: ExamPaper['category'] =
+        options.sourceCategory === 'moex_official' ? 'moex' : 'school';
+      if (paper.category !== targetPaperCat) continue;
+    }
+    if (options?.subject && paper.subject !== options.subject) continue;
+    if (expectedYearRange) {
+      if (paper.year < expectedYearRange.startYear || paper.year > expectedYearRange.endYear) {
+        continue;
+      }
+    }
     if (!uniqueSittings.has(paper.examInstanceId)) {
       uniqueSittings.set(paper.examInstanceId, paper);
     }
@@ -148,9 +172,14 @@ export function computeHighFrequencyStats(
     coveredYearsSet.add(p.year);
   }
 
+  // 2. Count ONLY eligible non-generated questions belonging to the filtered sittings
   const hitSittings = new Set<string>();
   for (const q of questions) {
     if (GENERATED_CATEGORIES.has(q.sourceCategory)) continue;
+    if (q.sourceCategory === 'image_spotter') continue; // Extended spotter items never pollute MOEX/teacher frequency!
+    if (options?.sourceCategory && q.sourceCategory !== options.sourceCategory) continue;
+    if (options?.excludeTestFixtures && q.isTestFixture) continue;
+    if (options?.verifiedOnly && q.reviewStatus !== 'approved') continue;
     if (!q.knowledgePointIds.includes(knowledgePointId)) continue;
     if (uniqueSittings.has(q.examInstanceId)) {
       hitSittings.add(q.examInstanceId);
@@ -169,7 +198,11 @@ export function computeHighFrequencyStats(
     }
   }
 
-  const rate = buildRateMetric(hitSittings.size, denominatorSittings, '歷屆實考');
+  const windowLabel =
+    options?.sourceCategory === 'moex_official'
+      ? `國考原卷 (${expectedYearRange ? `${expectedYearRange.startYear}–${expectedYearRange.endYear}` : '全部'})`
+      : '歷屆實考';
+  const rate = buildRateMetric(hitSittings.size, denominatorSittings, windowLabel);
   return {
     knowledgePointId,
     numeratorSittings: hitSittings.size,

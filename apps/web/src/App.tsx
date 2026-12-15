@@ -606,6 +606,8 @@ export default function App() {
           <MedicalLabCenter
             isOnline={isOnline}
             initialSubTab={labCenterSubTab}
+            moexQuestions={questions}
+            examPapers={examPapers}
             onJumpToReaderPage={(matId, p) => {
               setActiveMaterialId(matId);
               setActivePageNum(Math.max(1, p));
@@ -672,6 +674,7 @@ export default function App() {
             onRecordAttempt={handleRecordAttempt}
             onUpdateSrs={handleUpdateSrs}
             onAddRealExamRecord={handleAddRealExamRecord}
+            onRefreshFromDb={loadAllFromDb}
             onJumpToMaterial={(matId, page) => {
               setActiveMaterialId(matId);
               setActivePageNum(page);
