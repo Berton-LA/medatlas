@@ -63,6 +63,7 @@ type LabCenterSubTab = 'import_drive' | 'gallery' | 'ospe' | 'compare' | 'offlin
 export default function App() {
   const [tab, setTab] = useState<NavTab>('home');
   const [labInitialTab, setLabInitialTab] = useState<'mus' | 'int' | 'immuno'>('mus');
+  const [labReturnTab, setLabReturnTab] = useState<'home' | 'courses' | 'lab_center' | 'reader' | 'qbank' | null>(null);
   const [labCenterSubTab, setLabCenterSubTab] = useState<LabCenterSubTab>('import_drive');
   const [qbankInitialMode, setQbankInitialMode] = useState<
     'study' | 'mock_exam' | 'wrong_review' | 'analytics'
@@ -595,6 +596,7 @@ export default function App() {
               setTab('qbank');
             }}
             onOpen3dLab={(sub) => {
+              setLabReturnTab('courses');
               setLabInitialTab(sub);
               setTab('labs');
             }}
@@ -617,6 +619,7 @@ export default function App() {
               setTab('reader');
             }}
             onJumpTo3D={(lab) => {
+              setLabReturnTab('lab_center');
               setLabInitialTab(lab);
               setTab('labs');
             }}
@@ -694,13 +697,28 @@ export default function App() {
               setTab('reader');
             }}
             onJumpToLab={(lab) => {
+              setLabReturnTab('qbank');
               setLabInitialTab(lab);
               setTab('labs');
             }}
           />
         )}
 
-        {tab === 'labs' && <InteractiveLabs initialTab={labInitialTab} />}
+        {tab === 'labs' && (
+          <InteractiveLabs
+            initialTab={labInitialTab}
+            onReturnToOrigin={labReturnTab ? () => setTab(labReturnTab) : () => setTab('courses')}
+            returnLabel={
+              labReturnTab === 'courses'
+                ? '返回課程知識庫'
+                : labReturnTab === 'qbank'
+                  ? '返回題庫練習'
+                  : labReturnTab === 'lab_center'
+                    ? '返回實驗與跑台'
+                    : '返回課程知識庫／閱讀進度'
+            }
+          />
+        )}
 
         {tab === 'sync' && (
           <SyncSettingsCenter

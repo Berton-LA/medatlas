@@ -283,6 +283,11 @@ export const GoogleDriveSyncPanel: React.FC<Props> = ({
         </span>
       </div>
 
+      <div className="small muted" style={{ padding: '0.5rem 0.75rem', borderRadius: 8, background: 'var(--bg-subtle)', border: '1px solid var(--border)' }}>
+        <strong style={{ color: 'var(--text-primary)' }}>通道 A（私人同步）帳號核對邊界說明：</strong>
+        <code>drive.appdata</code> 權限嚴格與通道 B（<code>drive.readonly</code>）分離，<strong>不擴充權限讀取您的 Email 或 Google 帳號身分</strong>，因此通道 B 的帳號核對不代表通道 A 已確認同一帳號。為保護本機資料，首次同步前會自動備份本機 IndexedDB、拒絕以空白雲端覆蓋本機資料，並於版本衝突時停止自動合併。
+      </div>
+
       {/* Sync Metrics Row */}
       <div className="grid-4">
         <div className="card-subtle">

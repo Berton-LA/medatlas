@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Box,
   RotateCcw,
@@ -10,9 +10,12 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { RealAnatomy3DAtlas } from './RealAnatomy3DAtlas';
+import { MhcAnatomyUnit } from './MhcAnatomyUnit';
 
 interface Props {
   initialTab?: 'mus' | 'int' | 'immuno';
+  onReturnToOrigin?: () => void;
+  returnLabel?: string;
 }
 
 interface MhcStep {
@@ -82,8 +85,15 @@ const MHC_STEPS: MhcStep[] = [
   },
 ];
 
-export const InteractiveLabs: React.FC<Props> = ({ initialTab = 'mus' }) => {
+export const InteractiveLabs: React.FC<Props> = ({
+  initialTab = 'mus',
+  onReturnToOrigin,
+  returnLabel,
+}) => {
   const [labTab, setLabTab] = useState<'mus' | 'int' | 'immuno'>(initialTab);
+  useEffect(() => {
+    setLabTab(initialTab);
+  }, [initialTab]);
 
   // INT Planes & Histology state
   const [intPlane, setIntPlane] = useState<'axial' | 'sagittal' | 'coronal'>('axial');
@@ -272,6 +282,8 @@ export const InteractiveLabs: React.FC<Props> = ({ initialTab = 'mus' }) => {
       {/* ================= IMMUNO MHC LAB ================= */}
       {labTab === 'immuno' && currentMhcStep && (
         <div className="stack-md">
+          <MhcAnatomyUnit onReturnToOrigin={onReturnToOrigin} returnLabel={returnLabel} />
+
           <div className="card row-between">
             <div className="row" style={{ gap: 8 }}>
               <button

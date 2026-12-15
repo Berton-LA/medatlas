@@ -94,11 +94,46 @@ export function LabReview(props:Props){
  const {pins,labels}=mergeCandidates(s,points,sheet,current)
  const pending=points.filter(p=>p.verificationStatus==='pending')
  const retry=queue.filter(a=>errors.includes(a.id))
- return <details className="card-subtle stack-sm">
-  <summary style={{cursor:'pointer'}}><strong>一站式核對 · 自動遮罩與延伸針點</strong> ｜ 原有待核對 {pending.length} · 新候選 {pins.length} · 已選 {queue.length} 張</summary>
-  <p>可只載入本機標籤檔。若要找未標示構造，在下方勾選圖片後啟動分析。僅送至本機 11435，結果留在此瀏覽器。重做分析或換圖會重設未儲存的勾選。</p>
+  const verifiedPts = points.filter((p) => p.verificationStatus === 'verified' && p.imageVersionHash === s.sha256);
+  const existingMasks = s.annotations.filter((a) => a.kind === 'answer_mask');
+  const blockers: string[] = [];
+  if (!allowedImage(s)) blockers.push('此圖為參考圖／答案表或缺少版本雜湊，不可進入正式出題');
+  if (verifiedPts.length === 0) blockers.push('尚未有已核對的針點（請勾選既有待核或新增候選針點）');
+  if (s.verificationStatus !== 'mask_confirmed_exam_ready' && existingMasks.length === 0) {
+    blockers.push('尚未確認答案遮罩（若原圖無文字，請於下方手動勾選「原圖確無答案文字」）');
+  }
+  const examReady = blockers.length === 0 && s.verificationStatus === 'mask_confirmed_exam_ready';
+
+  return <details className="card-subtle stack-sm" open>
+  <summary style={{cursor:'pointer',minHeight:44,display:'flex',alignItems:'center',flexWrap:'wrap',gap:8}}>
+    <strong>一站式核對 · 自動遮罩與延伸針點</strong>
+    <span className={`badge ${examReady ? 'badge-ok' : 'badge-warn'}`}>
+      {examReady ? `可正式出題（已核 ${verifiedPts.length} 點）` : '尚不能正式出題'}
+    </span>
+    <span className="small muted">原有待核對 {pending.length} · 新候選 {pins.length} · 已選 {queue.length} 張</span>
+  </summary>
+  <div
+    className="small"
+    style={{
+      padding: '0.6rem 0.75rem',
+      borderRadius: 8,
+      background: examReady ? 'rgba(16,185,129,0.08)' : 'rgba(245,158,11,0.1)',
+      border: `1px solid ${examReady ? 'var(--med-ok)' : 'var(--med-warn)'}`,
+    }}
+  >
+    <div>
+      <strong>{examReady ? '出題狀態：已通過本人核對' : '為何尚不能出題：'}</strong>
+      {examReady ? '此切片已具核對針點與遮罩確認，已納入正式 OSPE 範圍。' : blockers.join('；')}
+    </div>
+    {!examReady && (
+      <div className="muted" style={{ marginTop: 4 }}>
+        <strong>下一步：</strong>1. 檢視或點圖調整針尖與橘框遮罩 → 2. 勾選欲通過的針點 → 3. 手動勾選「本人已核對」後點儲存（系統絕不代勾）。
+      </div>
+    )}
+  </div>
+  <p className="small muted" style={{ margin: 0 }}>可只載入本機標籤檔。若要找未標示構造，在下方勾選圖片後啟動分析。僅送至本機 11435，結果留在此瀏覽器。重做分析或換圖會重設未儲存的勾選。</p>
   <div className="row" style={{flexWrap:'wrap',gap:8}}>
-   <label>載入標籤 JSON <input type="file" accept=".json" disabled={busy} onChange={async e=>{
+   <label style={{minHeight:40,display:'inline-flex',alignItems:'center',gap:6}}>載入標籤 JSON <input type="file" accept=".json" disabled={busy} onChange={async e=>{
     const f=e.currentTarget.files?.[0]
     if(!f)return
     try{load(readHints(await f.text()));report('已載入本機標籤')}
@@ -109,12 +144,20 @@ export function LabReview(props:Props){
     <button className="btn" onClick={()=>ctrl.current?.abort()}>取消分析</button></>}
    {!busy&&!!retry.length&&<button className="btn" onClick={()=>void run(retry)}>重試已選失敗項目 ({retry.length})</button>}
   </div>
-  <div role="status">{msg} {saved}</div>
-  {!!queue.length&&<div style={{maxHeight:110,overflow:'auto'}}>{queue.map(q=><button key={q.id} className="btn btn-sm" onClick={()=>props.onSelect(q.id)}>{errors.includes(q.id)?'失敗 · ':''}{q.sourceMaterialTitle} {q.sourcePageOrSlideNum}</button>)}</div>}
-  <div>{s.sourceMaterialTitle} {s.sourcePageOrSlideNum} ｜ {sheet?'已配對標籤':sheets.length?'本圖無相符索引':'未載入索引'} ｜ {current?'有本機模型草稿':'尚無本機模型草稿'}</div>
+  {(msg || saved) && (
+    <div
+      role="status"
+      className={`notice-banner small ${saved ? 'notice-ok' : 'notice-info'}`}
+      style={{ padding: '0.45rem 0.7rem' }}
+    >
+      {saved || msg}
+    </div>
+  )}
+  {!!queue.length&&<div style={{maxHeight:110,overflow:'auto',display:'flex',flexWrap:'wrap',gap:6}}>{queue.map(q=><button key={q.id} className="btn btn-sm" onClick={()=>props.onSelect(q.id)}>{errors.includes(q.id)?'失敗 · ':''}{q.sourceMaterialTitle} {q.sourcePageOrSlideNum}</button>)}</div>}
+  <div className="small">{s.sourceMaterialTitle} {s.sourcePageOrSlideNum} ｜ {sheet?'已配對標籤':sheets.length?'本圖無相符索引':'未載入索引'} ｜ {current?'有本機模型草稿':'尚無本機模型草稿'}</div>
   {allowedImage(s)?<Check key={JSON.stringify([key,s.updatedAt,points.map(p=>[p.id,p.updatedAt]),labels,pins])}
    s={s} points={points} pins={pins} masks={proposeMasks(s,labels)} busy={busy}
-   save={async r=>{status('');await confirmReview(r);status('已儲存核對 · '+s.sourceMaterialTitle+' '+(s.sourcePageOrSlideNum||''));await props.onRefresh()}}/>:<p>參考圖、答案表、缺檔或無版本資訊的圖不可核對。</p>}
+   save={async r=>{status('');await confirmReview(r);status('✓ 已儲存核對結果：'+s.sourceMaterialTitle+' '+(s.sourcePageOrSlideNum||'')+'（可於正式跑台出題）');await props.onRefresh()}}/>:<p>參考圖、答案表、缺檔或無版本資訊的圖不可核對。</p>}
  </details>
 }
 

@@ -1,4 +1,9 @@
-import { materialAction } from '../engines/driveAction';
+import {
+  getExpectedMaterialAccountKey,
+  invalidateMaterialSessionCache,
+  isMaterialAccountStillMatching,
+  materialAction,
+} from '../engines/driveAction';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
@@ -344,8 +349,27 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
     });
   };
 
-  const refreshAccountIdentity = async (token: string): Promise<string> => {
+  const refreshAccountIdentity = async (
+    token: string,
+    options?: { allowSwitch?: boolean }
+  ): Promise<string> => {
+    const expected = getExpectedMaterialAccountKey();
     const ident = await fetchDriveAccountIdentity({ accessToken: token });
+    if (!ident.accountKey || ident.accountKey === 'default_account') {
+      throw new Error('無法核對 Drive 帳號身分，已保留既有設定，請稍後重試。');
+    }
+    if (
+      !options?.allowSwitch &&
+      expected &&
+      expected !== 'default_account' &&
+      expected !== ident.accountKey
+    ) {
+      invalidateMaterialSessionCache();
+      if (googleAuthManager.getValidToken('materials_readonly') === token) {
+        googleAuthManager.markTokenExpired('materials_readonly', '帳號與原教材庫不符');
+      }
+      throw new Error('偵測到不同 Google 帳號（或另一分頁已切換帳號），已停止覆寫原教材庫設定。若要切換請點「重新授權／切換帳號」。');
+    }
     setAccountKey(ident.accountKey);
     if (ident.displayName) setAccountLabel(ident.displayName);
     try {
@@ -358,6 +382,9 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
 
   const handleAuthorizeReadonly = async (forceConsent = false) => {
     setErrorMsg(null);
+    if (forceConsent) {
+      invalidateMaterialSessionCache();
+    }
     const promptMode = googleAuthManager.resolvePromptMode('materials_readonly', forceConsent);
     setBusyMsg(
       `正在取得獨立 Google Drive 唯讀教材存取權杖（prompt: '${promptMode}'，include_granted_scopes: false）...`
@@ -370,7 +397,7 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
         forceConsent,
         forceRefresh: true,
       });
-      await refreshAccountIdentity(token);
+      await refreshAccountIdentity(token, { allowSwitch: forceConsent });
       setStatusNote(
         `已取得教材唯讀 Access Token（存於全域記憶體，換頁不遺失，與 drive.appdata 私人同步完全分離）。`
       );
@@ -382,11 +409,13 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
   };
 
   const handleSignOutLocal = () => {
+    invalidateMaterialSessionCache();
     googleAuthManager.signOutLocalSession('materials_readonly');
     setStatusNote('已登出教材工作階段（保留 Google 授權、本機索引與白名單，下次使用雲端功能時再連線）。');
   };
 
   const handleDisconnectAuth = async () => {
+    invalidateMaterialSessionCache();
     await googleAuthManager.revokeGoogleGrant('materials_readonly');
     setVerifiedFolder(null);
     setStatusNote('已正式撤銷 Google Drive 教材唯讀授權（已快取之本機離線索引、白名單與筆記仍保留）。');
@@ -486,6 +515,11 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
         onProgress: (m) => setBusyMsg(m),
         onProgressDetail: (p) => setScanProgress(p),
       });
+      if (!isMaterialAccountStillMatching(resolvedAccountKey)) {
+        invalidateMaterialSessionCache();
+        setErrorMsg('掃描期間另一分頁已切換 Google 帳號，已停止將舊帳號結果回寫至本機教材清冊。');
+        return;
+      }
       saveInventory(report);
       setStatusNote(
         report.isPartial
@@ -563,6 +597,11 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
         onProgress: (m) => setBusyMsg(m),
         onProgressDetail: (p) => setScanProgress(p),
       });
+      if (!isMaterialAccountStillMatching(resolvedAccountKey)) {
+        invalidateMaterialSessionCache();
+        setErrorMsg('增量掃描期間另一分頁已切換 Google 帳號，已停止回寫舊帳號清冊。');
+        return;
+      }
       saveInventory(mergedReport);
       setSelectedPendingIds([]);
       setStatusNote(
@@ -588,6 +627,7 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
     if (!inventory || !inventory.resumeQueue || inventory.resumeQueue.length === 0) return;
     const token = await materialAction(setErrorMsg);
     if (!token) return;
+    const accountAtStart = getExpectedMaterialAccountKey();
     const controller = createDriveScanController();
     scanControllerRef.current = controller;
     setIsScanning(true);
@@ -608,6 +648,11 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
         onProgress: (m) => setBusyMsg(m),
         onProgressDetail: (p) => setScanProgress(p),
       });
+      if (!isMaterialAccountStillMatching(accountAtStart)) {
+        invalidateMaterialSessionCache();
+        setErrorMsg('續掃期間另一分頁已切換 Google 帳號，已停止回寫舊帳號清冊。');
+        return;
+      }
       saveInventory(report);
       setStatusNote(
         report.isPartial

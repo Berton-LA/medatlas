@@ -18,6 +18,8 @@ import {
   computeMoexCoverageReport,
   getCurrentTaipeiRocYear,
   importOfficialMoexPaper,
+  previewMoexImportPayloads,
+  type MoexImportPreviewSummary,
   type MoexOfficialPaperImportPayload,
 } from '../engines/moexExamEngine';
 
@@ -26,6 +28,7 @@ interface Props {
   questions: Question[];
   knowledgePoints: KnowledgePoint[];
   onRefreshFromDb?: () => Promise<void>;
+  onStartQuickPractice?: () => void;
 }
 
 export const MoexOfficialImportPanel: React.FC<Props> = ({
@@ -33,12 +36,18 @@ export const MoexOfficialImportPanel: React.FC<Props> = ({
   questions,
   knowledgePoints,
   onRefreshFromDb,
+  onStartQuickPractice,
 }) => {
   const latestRocYear = useMemo(() => getCurrentTaipeiRocYear(), []);
   const [catalogRecords, setCatalogRecords] = useState<MoexCatalogRecord[]>([]);
   const [subjectFilter, setSubjectFilter] = useState<'ALL' | '醫學(一)' | '醫學(二)'>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'missing' | 'imported'>('ALL');
   const [previewEntries, setPreviewEntries] = useState<MoexCatalogRecord[] | null>(null);
+  const [pendingPayloads, setPendingPayloads] = useState<MoexOfficialPaperImportPayload[] | null>(null);
+  const [pendingFileNames, setPendingFileNames] = useState<string[]>([]);
+  const [importPreview, setImportPreview] = useState<MoexImportPreviewSummary | null>(null);
+  const [showPendingReasons, setShowPendingReasons] = useState(false);
+  const [lastImportSucceeded, setLastImportSucceeded] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importProgress, setImportProgress] = useState<{ done: number; total: number } | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -46,6 +55,7 @@ export const MoexOfficialImportPanel: React.FC<Props> = ({
 
   const cancelRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingDetailsRef = useRef<HTMLDetailsElement | null>(null);
 
   const loadCatalog = async () => {
     const existing = await db.moexCatalogEntries.toArray();
@@ -67,13 +77,34 @@ export const MoexOfficialImportPanel: React.FC<Props> = ({
     [catalogRecords]
   );
 
-  const totalImportedQuestions = useMemo(
-    () =>
-      questions.filter(
-        (q) => q.sourceCategory === 'moex_official' && !q.isTestFixture && q.reviewStatus === 'approved'
-      ).length,
+  const moexOfficialQuestions = useMemo(
+    () => questions.filter((q) => q.sourceCategory === 'moex_official' && !q.isTestFixture),
     [questions]
   );
+
+  const totalImportedQuestions = useMemo(
+    () => moexOfficialQuestions.filter((q) => q.reviewStatus === 'approved').length,
+    [moexOfficialQuestions]
+  );
+
+  const totalPendingQuestions = useMemo(
+    () => moexOfficialQuestions.filter((q) => q.reviewStatus !== 'approved').length,
+    [moexOfficialQuestions]
+  );
+
+  const kpMatchedQuestions = useMemo(
+    () => moexOfficialQuestions.filter((q) => q.reviewStatus === 'approved' && q.knowledgePointIds.length > 0).length,
+    [moexOfficialQuestions]
+  );
+
+  const actualYearsWithQuestions = useMemo(() => {
+    const years = new Set<number>();
+    for (const q of moexOfficialQuestions) {
+      const m = /^moex_(\d+)_s/.exec(q.examInstanceId);
+      if (m) years.add(Number(m[1]));
+    }
+    return [...years].sort((a, b) => a - b);
+  }, [moexOfficialQuestions]);
 
   // Step 1: 檢查缺卷 (Sync catalog up to current dynamic Taipei ROC year & detect missing)
   const handleCheckMissingPapers = async () => {
@@ -121,21 +152,13 @@ export const MoexOfficialImportPanel: React.FC<Props> = ({
     );
   };
 
-  // Step 2: Import local official MOEX JSON package(s)
-  const handleImportJsonFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Step 2a: Select local JSON file(s) -> show dry-run preview BEFORE writing to IndexedDB!
+  const handleSelectJsonFilesForPreview = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     if (files.length === 0) return;
-
-    cancelRef.current = false;
-    setImporting(true);
     setErrorMsg(null);
     setStatusMsg(null);
-
-    let totalAdded = 0;
-    let totalUpdated = 0;
-    let totalSkipped = 0;
-    let failedCount = 0;
-    const errors: string[] = [];
+    setLastImportSucceeded(false);
 
     try {
       const payloads: MoexOfficialPaperImportPayload[] = [];
@@ -153,15 +176,44 @@ export const MoexOfficialImportPanel: React.FC<Props> = ({
           }
         }
       }
+      const summary = previewMoexImportPayloads(payloads, questions);
+      setPendingPayloads(payloads);
+      setPendingFileNames(files.map((f) => f.name));
+      setImportPreview(summary);
+    } catch (err) {
+      setPendingPayloads(null);
+      setImportPreview(null);
+      setErrorMsg(err instanceof Error ? err.message : 'JSON 格式解析失敗');
+    } finally {
+      e.target.value = '';
+    }
+  };
 
-      setImportProgress({ done: 0, total: payloads.length });
+  // Step 2b: Confirm & write previewed official MOEX payloads to IndexedDB
+  const handleConfirmImportPayloads = async () => {
+    if (!pendingPayloads || pendingPayloads.length === 0) return;
 
-      for (let i = 0; i < payloads.length; i++) {
+    cancelRef.current = false;
+    setImporting(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setLastImportSucceeded(false);
+
+    let totalAdded = 0;
+    let totalUpdated = 0;
+    let totalSkipped = 0;
+    let failedCount = 0;
+    const errors: string[] = [];
+
+    try {
+      setImportProgress({ done: 0, total: pendingPayloads.length });
+
+      for (let i = 0; i < pendingPayloads.length; i++) {
         if (cancelRef.current) {
-          errors.push(`使用者已於第 ${i + 1} / ${payloads.length} 份取消匯入。`);
+          errors.push(`使用者已於第 ${i + 1} / ${pendingPayloads.length} 份取消匯入。`);
           break;
         }
-        const payload = payloads[i];
+        const payload = pendingPayloads[i];
         try {
           const res = await importOfficialMoexPaper({
             ...payload,
@@ -192,12 +244,16 @@ export const MoexOfficialImportPanel: React.FC<Props> = ({
           failedCount += 1;
           errors.push(err instanceof Error ? err.message : `第 ${i + 1} 份匯入失敗`);
         }
-        setImportProgress({ done: i + 1, total: payloads.length });
+        setImportProgress({ done: i + 1, total: pendingPayloads.length });
       }
 
       await loadCatalog();
       if (onRefreshFromDb) await onRefreshFromDb();
 
+      setPendingPayloads(null);
+      setImportPreview(null);
+      setPendingFileNames([]);
+      setLastImportSucceeded(true);
       setStatusMsg(
         `匯入完成：新增 ${totalAdded} 題、更新更正答案 ${totalUpdated} 題、待核對／略過 ${totalSkipped} 題${
           failedCount > 0 ? `、失敗 ${failedCount} 份` : ''
@@ -206,11 +262,8 @@ export const MoexOfficialImportPanel: React.FC<Props> = ({
       if (errors.length > 0) {
         setErrorMsg(errors.slice(0, 5).join(' ｜ '));
       }
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'JSON 格式解析失敗');
     } finally {
       setImporting(false);
-      e.target.value = '';
     }
   };
 
@@ -270,37 +323,50 @@ export const MoexOfficialImportPanel: React.FC<Props> = ({
         <strong>靜態網站誠實說明：</strong>本網站部署於 GitHub Pages（NT$0 純前端架構），瀏覽器受限於考選部網站 CORS 政策，無法由前端背景自動抓取外部 PDF。請先點擊「檢查缺卷」掌握缺漏考次，再透過本機匯入已下載並轉換之官方試題／更正答案 JSON 檔；僅具網址清單或匯入失敗之考次絕不計為已收錄。
       </div>
 
-      {/* Summary KPI Bar */}
+      {/* Summary KPI Bar (Data-driven: Year Coverage, Full 100 Papers, Playable/Pending, KP Matched separated) */}
       <div className="kpi-grid">
         <div className="kpi-card">
-          <div className="kpi-label">動態收錄年度範圍</div>
+          <div className="kpi-label">已收錄年份覆蓋（依實檔計算）</div>
           <div className="kpi-value">
-            民國 {coverage.startRocYear}–{coverage.endRocYear}
+            {actualYearsWithQuestions.length > 0
+              ? `民國 ${actualYearsWithQuestions[0]}–${actualYearsWithQuestions[actualYearsWithQuestions.length - 1]}（${actualYearsWithQuestions.length} 年）`
+              : `0 年（目錄：${coverage.startRocYear}–${coverage.endRocYear}）`}
           </div>
-          <div className="small muted">自動依台北時間更新，不寫死年度</div>
+          <div className="small muted">自動依台北時間更新上限，不寫死年度</div>
         </div>
         <div className="kpi-card">
-          <div className="kpi-label">至少一題可練的科卷</div>
+          <div className="kpi-label">科卷收錄與滿 100 卷數</div>
           <div className="kpi-value">
-            {coverage.importedPapers} / {coverage.totalExpectedPapers}
+            {coverage.importedPapers} / {coverage.totalExpectedPapers} 卷
           </div>
           <div className="small muted">其中 {completeness.filter(e => e.ready === 100).length} 卷滿 100 題可練</div>
         </div>
         <div className="kpi-card">
-          <div className="kpi-label">尚無可練題的科卷</div>
-          <div className="kpi-value">{coverage.missingPapers + coverage.pendingPapers + coverage.failedPapers}</div>
-          <div className="small muted">可逐年或分科補齊</div>
+          <div className="kpi-label">可練題數 ／ 待核題數</div>
+          <div className="kpi-value">
+            {totalImportedQuestions} ／ {totalPendingQuestions} 題
+          </div>
+          <div className="small muted">更正答案優先，自動去重，待核不進正式計分</div>
         </div>
         <div className="kpi-card">
-          <div className="kpi-label">通過匯入檢查的可練題數</div>
-          <div className="kpi-value">{totalImportedQuestions} 題</div>
-          <div className="small muted">更正答案優先，自動去重</div>
+          <div className="kpi-label">知識點配對題數</div>
+          <div className="kpi-value">{kpMatchedQuestions} 題</div>
+          <div className="small muted">未配對知識點之可練題仍可按年份／科目練習</div>
         </div>
       </div>
 
-      <details className="small">
-        <summary>逐卷核查（題號 1–100，每卷有題不代表收齊）</summary>
-        <p>依考選部民國 100–115 年一階試卷檢查。若後續題數有變，以最新公告為準。未配對知識點的題目仍可按年份練習。</p>
+      {/* Empty-State Next Step Guidance */}
+      {totalImportedQuestions === 0 && !importPreview && (
+        <div className="card-subtle stack-xs small" style={{ borderLeft: '4px solid var(--brand-navy)' }}>
+          <strong>目前本機國考題庫為空（0 題可練）— 下一步操作：</strong>
+          <div>1. 點擊「1. 檢查缺卷與更新清冊」查看目前應收錄的考次範圍。</div>
+          <div>2. 點擊「2. 選擇官方試題／更正答案 (JSON)」預覽即將新增、保留、衝突與待核筆數，確認後再寫入本機 IndexedDB。</div>
+        </div>
+      )}
+
+      <details className="small" ref={pendingDetailsRef} open={showPendingReasons} onToggle={(e) => setShowPendingReasons(e.currentTarget.open)}>
+        <summary>逐卷核查與待核原因（題號 1–100，每卷有題不代表收齊）</summary>
+        <p>依考選部民國 {coverage.startRocYear}–{coverage.endRocYear} 年一階試卷檢查。若後續題數有變，以最新公告為準。未配對知識點的題目仍可按年份練習。</p>
         {buildMoexPhysicianStage1Catalog().map(entry => {
           const id = 'moex_' + entry.rocYear + '_s' + entry.sitting + (entry.subject === '醫學(一)' ? '_med1' : '_med2');
           const matches = questions.filter(q => q.examInstanceId === id && !q.isTestFixture && q.sourceCategory === 'moex_official');
@@ -317,11 +383,12 @@ export const MoexOfficialImportPanel: React.FC<Props> = ({
           </details>;
         })}
       </details>
-      {/* Action Bar: 檢查缺卷 → 預覽 → 匯入補缺 */}
+      {/* Action Bar: 檢查缺卷 → 選檔預覽 → 確認寫入 */}
       <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         <button
           id="btn-moex-check-missing"
           className="btn btn-primary btn-sm"
+          style={{ minHeight: 40 }}
           onClick={() => void handleCheckMissingPapers()}
         >
           <Search size={14} /> 1. 檢查缺卷與更新清冊
@@ -329,10 +396,11 @@ export const MoexOfficialImportPanel: React.FC<Props> = ({
         <button
           id="btn-moex-import-json"
           className="btn btn-sm"
+          style={{ minHeight: 40 }}
           disabled={importing}
           onClick={() => fileInputRef.current?.click()}
         >
-          <FileUp size={14} /> 2. 匯入官方試題／更正答案 (JSON)
+          <FileUp size={14} /> 2. 選擇官方試題／更正答案 (JSON) 預覽
         </button>
         <input
           ref={fileInputRef}
@@ -340,7 +408,7 @@ export const MoexOfficialImportPanel: React.FC<Props> = ({
           accept=".json,application/json"
           multiple
           style={{ display: 'none' }}
-          onChange={(e) => void handleImportJsonFiles(e)}
+          onChange={(e) => void handleSelectJsonFilesForPreview(e)}
         />
         {importing && (
           <button
@@ -352,17 +420,103 @@ export const MoexOfficialImportPanel: React.FC<Props> = ({
             <XCircle size={14} /> 取消匯入
           </button>
         )}
-        <button className="btn btn-sm" onClick={() => void loadCatalog()}>
+        <button className="btn btn-sm" style={{ minHeight: 40 }} onClick={() => void loadCatalog()}>
           <RefreshCw size={14} /> 重新整理清冊
         </button>
       </div>
+
+      {/* Stage 11: Pre-Import Dry-Run Preview Card */}
+      {importPreview && (
+        <div
+          id="moex-import-preview-card"
+          className="card-subtle stack-sm small"
+          style={{ border: '2px solid var(--brand-navy)', background: 'var(--bg-elevated)' }}
+        >
+          <div className="row-between" style={{ flexWrap: 'wrap', gap: 6 }}>
+            <strong>匯入前預覽（尚未寫入本機題庫）</strong>
+            <span className="muted">
+              檔案：{pendingFileNames.join('、')}（{importPreview.acceptedPapers} 份有效科卷
+              {importPreview.rejectedPapers > 0 ? `，${importPreview.rejectedPapers} 份拒收` : ''}）
+            </span>
+          </div>
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <span className="badge badge-ok">即將新增：{importPreview.willAddCount} 題</span>
+            <span className="badge">保留既有：{importPreview.willKeepCount} 題</span>
+            <span className="badge badge-warn">衝突／更正更新：{importPreview.willConflictCount} 題</span>
+            <span className="badge badge-navy">可練：{importPreview.willPlayableCount} 題</span>
+            <span className="badge badge-warn">待核：{importPreview.willHoldPendingCount} 題</span>
+            {importPreview.rocYears.length > 0 && (
+              <span className="badge">
+                年份範圍：民國 {importPreview.rocYears[0]}–{importPreview.rocYears[importPreview.rocYears.length - 1]} 年（{importPreview.rocYears.length} 年）
+              </span>
+            )}
+          </div>
+          {importPreview.rejectedReasons.length > 0 && (
+            <div style={{ color: 'var(--med-danger)' }}>
+              拒收項目：{importPreview.rejectedReasons.join(' ｜ ')}
+            </div>
+          )}
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <button
+              id="btn-moex-confirm-import"
+              className="btn btn-primary btn-sm"
+              style={{ minHeight: 42 }}
+              disabled={importing || importPreview.acceptedPapers === 0}
+              onClick={() => void handleConfirmImportPayloads()}
+            >
+              確認寫入題庫（{importPreview.totalQuestions} 題）
+            </button>
+            <button
+              className="btn btn-sm"
+              style={{ minHeight: 42 }}
+              disabled={importing}
+              onClick={() => {
+                setPendingPayloads(null);
+                setImportPreview(null);
+                setPendingFileNames([]);
+              }}
+            >
+              取消預覽
+            </button>
+          </div>
+        </div>
+      )}
 
       {importProgress && importing && (
         <div className="small">
           匯入進度：{importProgress.done} / {importProgress.total} 份試卷...
         </div>
       )}
-      {statusMsg && <div className="notice-banner notice-ok small">{statusMsg}</div>}
+      {statusMsg && (
+        <div className="notice-banner notice-ok stack-xs small">
+          <div>{statusMsg}</div>
+          {lastImportSucceeded && (
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+              {onStartQuickPractice && totalImportedQuestions > 0 && (
+                <button
+                  id="btn-moex-start-10"
+                  className="btn btn-primary btn-sm"
+                  style={{ minHeight: 40 }}
+                  onClick={onStartQuickPractice}
+                >
+                  開始 10 題國考練習
+                </button>
+              )}
+              <button
+                id="btn-moex-view-pending"
+                className="btn btn-sm"
+                style={{ minHeight: 40 }}
+                onClick={() => {
+                  setShowPendingReasons(true);
+                  pendingDetailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+              >
+                查看待核原因（{totalPendingQuestions} 題）
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       {errorMsg && (
         <div className="notice-banner notice-danger small">
           <AlertTriangle size={14} style={{ verticalAlign: 'middle' }} /> {errorMsg}

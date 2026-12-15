@@ -635,3 +635,111 @@ export function computeMoexCoverageReport(
     missingEntries,
   };
 }
+
+export interface MoexImportPreviewSummary {
+  totalPapers: number;
+  acceptedPapers: number;
+  rejectedPapers: number;
+  rejectedReasons: string[];
+  rocYears: number[];
+  totalQuestions: number;
+  willAddCount: number;
+  willKeepCount: number;
+  willConflictCount: number;
+  willHoldPendingCount: number;
+  willPlayableCount: number;
+}
+
+/**
+ * Dry-run preview for local official MOEX JSON payloads BEFORE writing to IndexedDB.
+ * Computes exact 新增 / 保留 / 衝突更新 / 待核 / 可練 counts purely from payload + existing DB questions.
+ */
+export function previewMoexImportPayloads(
+  payloads: MoexOfficialPaperImportPayload[],
+  existingQuestions: Question[],
+  now: Date = new Date()
+): MoexImportPreviewSummary {
+  const existingByKey = new Map<string, Question>();
+  for (const q of existingQuestions) {
+    if (q.sourceCategory !== 'moex_official' || q.isTestFixture) continue;
+    existingByKey.set(`${q.examInstanceId}::${q.originalNumber}`, q);
+  }
+
+  let acceptedPapers = 0;
+  let rejectedPapers = 0;
+  const rejectedReasons: string[] = [];
+  const yearSet = new Set<number>();
+  let totalQuestions = 0;
+  let willAddCount = 0;
+  let willKeepCount = 0;
+  let willConflictCount = 0;
+  let willHoldPendingCount = 0;
+  let willPlayableCount = 0;
+
+  for (let i = 0; i < payloads.length; i++) {
+    const p = payloads[i];
+    const yearCheck = normalizeExamRocYear(p.rocYear, now);
+    const subjCheck = isOfficialPhysicianStage1Subject(p.profession || '醫師(一)', p.subject);
+    if (!yearCheck.valid || yearCheck.rocYear === undefined) {
+      rejectedPapers += 1;
+      rejectedReasons.push(`第 ${i + 1} 份年度無效（${String(p.rocYear)}）`);
+      continue;
+    }
+    if (!subjCheck.valid || !subjCheck.normalizedSubject) {
+      rejectedPapers += 1;
+      rejectedReasons.push(`第 ${i + 1} 份非醫師一階醫學(一)/(二)（${p.subject}）`);
+      continue;
+    }
+    const rocYear = yearCheck.rocYear;
+    const normSubj = subjCheck.normalizedSubject;
+    acceptedPapers += 1;
+    yearSet.add(rocYear);
+    const examInstanceId = `moex_${rocYear}_s${p.sitting}_${normSubj === '醫學(一)' ? 'med1' : 'med2'}`;
+    const seenInPaper = new Set<number>();
+
+    for (const q of p.questions ?? []) {
+      if (!Number.isInteger(q.originalQuestionNumber) || q.originalQuestionNumber < 1) continue;
+      if (seenInPaper.has(q.originalQuestionNumber)) continue;
+      seenInPaper.add(q.originalQuestionNumber);
+      totalQuestions += 1;
+
+      const parsed = parseMoexOfficialScoringRule(q.officialAnswerRaw ?? '', q.correctedAnswerRaw);
+      const hasValidOptions = (q.options?.length ?? 0) >= 4 && q.options.every((o) => Boolean(o.text?.trim()));
+      const isPlayable = Boolean(q.stem?.trim()) && hasValidOptions && parsed.validForScoring && !q.figureMissing;
+
+      if (isPlayable) willPlayableCount += 1;
+      else willHoldPendingCount += 1;
+
+      const existing = existingByKey.get(`${examInstanceId}::${q.originalQuestionNumber}`);
+      if (!existing) {
+        willAddCount += 1;
+      } else {
+        const existingAns = [...existing.scoringRule.acceptedOptionLabels].sort().join(',');
+        const nextAns = [...parsed.rule.acceptedOptionLabels].sort().join(',');
+        const stemChanged = existing.stem.trim() !== (q.stem ?? '').trim();
+        const ansChanged = existingAns !== nextAns || Boolean(q.correctedAnswerRaw?.trim());
+        const statusChanged = (existing.reviewStatus === 'approved') !== isPlayable;
+        if (stemChanged || ansChanged || statusChanged) {
+          willConflictCount += 1;
+        } else {
+          willKeepCount += 1;
+        }
+      }
+    }
+  }
+
+  return {
+    totalPapers: payloads.length,
+    acceptedPapers,
+    rejectedPapers,
+    rejectedReasons: rejectedReasons.slice(0, 8),
+    rocYears: [...yearSet].sort((a, b) => a - b),
+    totalQuestions,
+    willAddCount,
+    willKeepCount,
+    willConflictCount,
+    willHoldPendingCount,
+    willPlayableCount,
+  };
+}
+

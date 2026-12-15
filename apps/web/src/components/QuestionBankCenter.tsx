@@ -381,6 +381,12 @@ export const QuestionBankCenter: React.FC<Props> = ({
           questions={questions}
           knowledgePoints={knowledgePoints}
           onRefreshFromDb={onRefreshFromDb}
+          onStartQuickPractice={() => {
+            setSourceFilter('moex_official');
+            setSubjectFilter('ALL');
+            setCurrentIdx(0);
+            setMode('study');
+          }}
         />
       )}
 

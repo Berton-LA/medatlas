@@ -48,8 +48,7 @@ import {
   loadUnifiedDriveInventory,
   subscribeUnifiedDriveInventory,
 } from '../engines/knowledgeIndexEngine';
-import { googleAuthManager } from '../engines/googleAuthManager';
-import { ensureGisLoaded, getConfiguredGoogleClientId } from '../engines/googleDriveSync';
+import { materialAction } from '../engines/driveAction';
 import { db } from '../db/medatlasDb';
 import { LabMicroscopeViewer } from './LabMicroscopeViewer';
 import { LabOspeSimulator, WrongReview } from './LabOspeSimulator';
@@ -132,6 +131,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
   const [activeSpecimenId, setActiveSpecimenId] = useState<string>('');
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [pinsOnly, setPinsOnly] = useState(false);
+  const [galleryStatusFilter, setGalleryStatusFilter] = useState<'all' | 'pending' | 'verified' | 'missing_mask' | 'no_pins'>('all');
   const [selectedUnitFilter, setSelectedUnitFilter] = useState<string>('all');
 
   // Custom unit / exam scope editing
@@ -158,8 +158,6 @@ export const MedicalLabCenter: React.FC<Props> = ({
   const [packNameInput, setPackNameInput] = useState('明日組織學實驗課離線包');
   const [packIntegrity, setPackIntegrity] = useState<Record<string, OfflinePackIntegrityReport>>({});
   const [storageEstimate, setStorageEstimate] = useState<{ usageMb: string; quotaMb: string } | null>(null);
-
-  const clientId = getConfiguredGoogleClientId();
 
   const reloadLabDb = async () => {
     const [configs, specs, qs, extPts, atts, srs, packs, inv] = await Promise.all([
@@ -226,11 +224,59 @@ export const MedicalLabCenter: React.FC<Props> = ({
     [specimens, selectedCourseId]
   );
 
+  const galleryStatusMeta = useMemo(() => {
+    const bySpec = new Map<string, LabExtendedSpotterPoint[]>();
+    for (const p of extendedPoints) {
+      if (p.verificationStatus === 'revoked') continue;
+      const arr = bySpec.get(p.specimenId) ?? [];
+      arr.push(p);
+      bySpec.set(p.specimenId, arr);
+    }
+    const counts = { all: courseSpecimens.length, pending: 0, verified: 0, missing_mask: 0, no_pins: 0 };
+    const reasonById = new Map<string, string>();
+    for (const s of courseSpecimens) {
+      const pts = bySpec.get(s.id) ?? [];
+      const verifiedPts = pts.filter((p) => p.verificationStatus === 'verified' && p.imageVersionHash === s.sha256);
+      const hasMask = s.annotations.some((a) => a.kind === 'answer_mask');
+      const maskReady = s.verificationStatus === 'mask_confirmed_exam_ready' || hasMask;
+      const isVerified = s.verificationStatus === 'mask_confirmed_exam_ready' && verifiedPts.length > 0;
+      if (isVerified) counts.verified += 1;
+      else counts.pending += 1;
+      if (!maskReady) counts.missing_mask += 1;
+      if (pts.length === 0) counts.no_pins += 1;
+
+      if (isVerified) {
+        reasonById.set(s.id, `已核對 ${verifiedPts.length} 針點，可進入正式跑台`);
+      } else if (pts.length === 0 && !maskReady) {
+        reasonById.set(s.id, '尚無針點且尚未確認遮罩 → 請展開一站式核對');
+      } else if (pts.length === 0) {
+        reasonById.set(s.id, '尚無針點 → 請點圖新增構造針點並核對');
+      } else if (!maskReady) {
+        reasonById.set(s.id, '尚未確認答案遮罩／原圖無字 → 請展開一站式核對');
+      } else {
+        reasonById.set(s.id, `有 ${pts.length} 個針點尚待本人勾選核對`);
+      }
+    }
+    return { bySpec, counts, reasonById };
+  }, [courseSpecimens, extendedPoints]);
+
   const filteredCourseSpecimens = useMemo(() => {
-    const pins=new Set(extendedPoints.map(p=>p.specimenId));
-    return courseSpecimens.filter(s=>(!pinsOnly || pins.has(s.id)) &&
-      (selectedUnitFilter==='all'||s.unitName===selectedUnitFilter));
-  }, [courseSpecimens, selectedUnitFilter, extendedPoints, pinsOnly]);
+    const { bySpec } = galleryStatusMeta;
+    return courseSpecimens.filter((s) => {
+      const pts = bySpec.get(s.id) ?? [];
+      const verifiedPts = pts.filter((p) => p.verificationStatus === 'verified' && p.imageVersionHash === s.sha256);
+      const hasMask = s.annotations.some((a) => a.kind === 'answer_mask');
+      const maskReady = s.verificationStatus === 'mask_confirmed_exam_ready' || hasMask;
+      const isVerified = s.verificationStatus === 'mask_confirmed_exam_ready' && verifiedPts.length > 0;
+      if (pinsOnly && pts.length === 0) return false;
+      if (selectedUnitFilter !== 'all' && s.unitName !== selectedUnitFilter) return false;
+      if (galleryStatusFilter === 'pending' && isVerified) return false;
+      if (galleryStatusFilter === 'verified' && !isVerified) return false;
+      if (galleryStatusFilter === 'missing_mask' && maskReady) return false;
+      if (galleryStatusFilter === 'no_pins' && pts.length > 0) return false;
+      return true;
+    });
+  }, [courseSpecimens, selectedUnitFilter, galleryStatusMeta, pinsOnly, galleryStatusFilter]);
 
   const activeSpecimen = useMemo(
     () => filteredCourseSpecimens.find((s) => s.id === activeSpecimenId) ?? filteredCourseSpecimens[0],
@@ -277,19 +323,12 @@ export const MedicalLabCenter: React.FC<Props> = ({
 
   const handleReconnectDriveReadonly = async () => {
     setErrorMsg(null);
-    setImportBusyMsg('正在恢復 Google Drive 教材唯讀連線（純記憶體 Token）...');
+    setImportBusyMsg('正在恢復 Google Drive 教材唯讀連線並核對原帳號（純記憶體 Token）...');
     try {
-      await ensureGisLoaded();
-      await googleAuthManager.acquireAccessToken({
-        channel: 'materials_readonly',
-        clientId,
-        forceConsent: false,
-        forceRefresh: true,
-      });
+      const token = await materialAction((msg) => setErrorMsg(msg));
+      if (!token) return;
       setNeedsDriveReconnect(false);
-      setStatusMsg('Google Drive 教材唯讀連線已恢復，可直接匯入真實切片圖片與簡報。');
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setStatusMsg('Google Drive 教材唯讀連線已恢復並通過帳號核對，可直接匯入真實切片圖片與簡報。');
     } finally {
       setImportBusyMsg(null);
     }
@@ -886,7 +925,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
                 className={`btn btn-sm ${selectedUnitFilter === 'all' ? 'btn-primary' : ''}`}
                 onClick={() => {setSelectedUnitFilter('all');setGalleryBatchIds([]);}}
               >
-                全部 ({courseSpecimens.length})
+                全部單元 ({courseSpecimens.length})
               </button>
               {allCourseUnitNames.map((u) => (
                 <button
@@ -898,6 +937,28 @@ export const MedicalLabCenter: React.FC<Props> = ({
                 </button>
               ))}
             </div>
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }} role="group" aria-label="核對狀態快速篩選">
+              <strong className="small">核對狀態：</strong>
+              {([
+                ['all', `全部 (${galleryStatusMeta.counts.all})`],
+                ['pending', `待核 (${galleryStatusMeta.counts.pending})`],
+                ['verified', `已核 (${galleryStatusMeta.counts.verified})`],
+                ['missing_mask', `缺遮罩 (${galleryStatusMeta.counts.missing_mask})`],
+                ['no_pins', `無針點 (${galleryStatusMeta.counts.no_pins})`],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  className={`btn btn-sm ${galleryStatusFilter === key ? 'btn-primary' : ''}`}
+                  style={{ minHeight: 38 }}
+                  onClick={() => {
+                    setGalleryStatusFilter(key);
+                    setGalleryBatchIds([]);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <button className="btn btn-sm btn-primary" onClick={() => setSubTab('import_drive')}>
               <Upload size={13} /> 匯入真實切片圖片
             </button>
@@ -905,7 +966,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
 
           {filteredCourseSpecimens.length === 0 ? (
             <div className="card stack-sm small">
-              <strong>本次篩選沒有符合的圖片，請試著清除單元或針點篩選。</strong>
+              <strong>本次篩選沒有符合的圖片，請試著清除單元或核對狀態篩選。</strong>
               <p className="muted" style={{ margin: 0 }}>
                 請切換至「1. Drive 與多格式匯入」匯入您 Google Drive 內的真實組織學實驗 28 個練習圖片捷徑、M123 簡報 PDF/PPTX 或本機 JPEG/PNG 圖片。
               </p>
@@ -954,12 +1015,13 @@ export const MedicalLabCenter: React.FC<Props> = ({
                   const selected = s.id === activeSpecimen?.id;
                   const inCompare = compareIds.includes(s.id);
                   const inBatch = galleryBatchIds.includes(s.id);
+                  const readinessReason = galleryStatusMeta.reasonById.get(s.id) ?? '';
                   return (
                     <div
                       key={s.id}
                       className="card-subtle stack-xs small"
                       style={{
-                        minWidth: 200,
+                        minWidth: 215,
                         borderColor: selected ? 'var(--brand-navy)' : undefined,
                         borderWidth: selected ? 2 : 1,
                         cursor: 'pointer',
@@ -985,6 +1047,11 @@ export const MedicalLabCenter: React.FC<Props> = ({
                         </span>
                       </div>
                       <div className="muted">{s.unitName} · 🔬 {s.opticalMagnification}</div>
+                      {readinessReason && (
+                        <div style={{ fontSize: '0.72rem', color: s.verificationStatus === 'mask_confirmed_exam_ready' ? 'var(--med-ok)' : 'var(--med-warn)' }}>
+                          {readinessReason}
+                        </div>
+                      )}
                       {s.suggestedUnitName && s.unitName === '未分類／待核對' && (
                         <button
                           className="btn btn-sm"

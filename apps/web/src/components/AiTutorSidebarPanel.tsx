@@ -620,6 +620,27 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
             </button>
           </div>
         </div>
+
+        {/* Stage 11: Separated Offline / Text Tutor / Vision Model Status Pills + Windows vs iPad Clarity */}
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }} aria-label="AI 通道分離狀態">
+          <span className={`badge ${isOnline ? 'badge-ok' : 'badge-warn'}`}>
+            {isOnline ? '網路：已連線' : '離線模式（本機教材／筆記可用）'}
+          </span>
+          <span className={`badge ${ollamaProbe?.connected ? 'badge-ok' : 'badge-warn'}`}>
+            文字家教（11434）：{ollamaProbe?.connected ? (ollamaModel || ollamaProbe.models[0]?.name || '已連線') : '未連線'}
+          </span>
+          <span className="badge">
+            視覺模型（11435）：獨立於切片核對頁啟用
+          </span>
+          {!cloudAudit.allowed && (
+            <span className="badge badge-danger">
+              受限教材：禁止轉送外部雲端
+            </span>
+          )}
+        </div>
+        <div className="small muted" style={{ fontSize: '0.74rem', lineHeight: 1.4 }}>
+          裝置提醒：Windows 與 iPad 各自的 <code>127.0.0.1</code> 屬於不同裝置；於 iPad 使用本機 AI 時請透過私人區網／Tailscale 連至 Windows，受限教材絕不外送雲端。
+        </div>
         <div className="small muted">{statusDisplay.detail}</div>
         {/* 5-Dimension Separated Status Badges */}
         <div className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
@@ -1375,11 +1396,23 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Free-Form Question & Multi-turn Follow-up Input */}
-      <div className="row" style={{ gap: 6 }}>
+      {/* Free-Form Question & Multi-turn Follow-up Input (Sticky for iPad / narrow virtual keyboard) */}
+      <div
+        className="row"
+        style={{
+          gap: 6,
+          position: 'sticky',
+          bottom: 0,
+          zIndex: 6,
+          background: 'var(--bg-card, #fff)',
+          padding: '8px 0 4px',
+          borderTop: '1px solid var(--border)',
+        }}
+      >
         <input
           id="input-tutor-free-question"
           className="input"
+          style={{ minHeight: 44, flex: 1, minWidth: 0 }}
           placeholder="自由輸入問題或針對上方回答連續追問..."
           value={freeInput}
           onChange={(e) => setFreeInput(e.target.value)}
@@ -1393,20 +1426,24 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
         <button
           id="btn-send-tutor-question"
           className="btn btn-sm btn-primary"
+          style={{ minHeight: 44, minWidth: 44, flexShrink: 0 }}
           disabled={streaming || !freeInput.trim()}
           onClick={() => runTutorRequest('free_question')}
           title="送出提問"
+          aria-label="送出提問"
         >
-          <Send size={14} />
+          <Send size={15} />
         </button>
         {messages.length > 0 && (
           <button
             className="btn btn-sm"
+            style={{ minHeight: 44, minWidth: 44, flexShrink: 0 }}
             disabled={streaming}
             onClick={() => setMessages([])}
             title="清除本輪對話"
+            aria-label="清除本輪對話"
           >
-            <Trash2 size={14} />
+            <Trash2 size={15} />
           </button>
         )}
       </div>
