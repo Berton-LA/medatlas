@@ -1,6 +1,8 @@
+import {SlideAnalysis} from './SlideAnalysis'
+import {PracticeAnswers} from './PracticeAnswers'
 import {findArrows,slideFrame,type SlideArrow} from '../engines/slideMarks'
 import {cachedKey,sheetApplies} from '../engines/practiceAnswers'
-import {drafts,references,groupNumbers,arrowNumbers,type SessionKey} from '../engines/slidePractice'
+import {drafts,groupNumbers,arrowNumbers,type SessionKey} from '../engines/slidePractice'
 import type {LabOspeQuestion} from '../types/labModels'
 import {useEffect,useRef,useState} from 'react'
 import type { LabSlideSpecimen as Spec, LabExtendedSpotterPoint as Point } from '../types/labModels'
@@ -172,12 +174,12 @@ export function LabReview(props:Props){
   {current&&!current.maskScanned&&<small>本次模型只回傳針點，未檢查文字遮罩。請對照原圖或載入標籤。</small>}
   {current&&!pins.length&&<small>沒有可新增的候選。可直接前往 OSPE 自由練習，或依原圖箭頭自行核對。</small>}
   {allowedImage(s)?<Check key={JSON.stringify([key,s.updatedAt,points.map(p=>[p.id,p.updatedAt]),labels,pins])}
-   model={model} setFocusing={setFocusing} questions={props.questions} sheet={effectiveSheet} s={s} points={points} pins={pins} masks={proposeMasks(s,labels)} busy={busy}
+   inventory={props.inventory} model={model} setFocusing={setFocusing} questions={props.questions} sheet={effectiveSheet} s={s} points={points} pins={pins} masks={proposeMasks(s,labels)} busy={busy}
    save={async r=>{status('');await confirmReview(r);status('✓ 已儲存核對結果：'+s.sourceMaterialTitle+' '+(s.sourcePageOrSlideNum||'')+'（可於正式跑台出題）');await props.onRefresh()}}/>:<p>參考圖、答案表、缺檔或無版本資訊的圖不可核對。</p>}
  </details>
 }
 
-function Check({s,points,pins,masks,busy,save,questions,sheet,model,setFocusing}:{model:LocalModel;setFocusing:(busy:boolean)=>void;questions?:LabOspeQuestion[];sheet?:SessionKey;s:Spec;points:Point[];pins:Candidate[];masks:Review['masks'];busy:boolean;save:(r:Review)=>Promise<void>}){
+function Check({inventory,s,points,pins,masks,busy,save,questions,sheet,model,setFocusing}:{inventory?:Props["inventory"];model:LocalModel;setFocusing:(busy:boolean)=>void;questions?:LabOspeQuestion[];sheet?:SessionKey;s:Spec;points:Point[];pins:Candidate[];masks:Review['masks'];busy:boolean;save:(r:Review)=>Promise<void>}){
  const image=useRef<HTMLImageElement>(null)
  const request=useRef<AbortController|null>(null)
  const [focusIndex,focus]=useState(-1)
@@ -204,6 +206,7 @@ function Check({s,points,pins,masks,busy,save,questions,sheet,model,setFocusing}
   const u=URL.createObjectURL(s.imageBlob);setUrl(u)
   return ()=>URL.revokeObjectURL(u)
  },[s.id,s.sha256,s.imageBlob])
+ const allNums=[...new Set(numbers.flatMap(groupNumbers))]
  const selected=masks.filter((_,i)=>!hidden.includes(i))
  const all=[...s.annotations.filter(a=>a.kind==='answer_mask'),...selected]
  const markers=[
@@ -268,16 +271,15 @@ function Check({s,points,pins,masks,busy,save,questions,sheet,model,setFocusing}
     const nums=groupNumbers(numbers[i]||'')
     return <div key={i} className="stack-xs">
      <label>A{i+1} 題號 <input style={{width:'7em'}} placeholder="待辨識" value={numbers[i]||''} onChange={e=>setNumbers(numbers.map((n,j)=>j===i?e.target.value:n))}/></label>
-     {nums.map(n=>{
-      const refs=references(s,n,questions||[],sheet)
-      return <div key={n}>第 {n} 題 · {refs.length?refs.map((r,j)=><div key={j}>{r.answer} ｜ {r.source}</div>):'尚無相符解答'}</div>
-     })}
+     {!nums.length&&<small>輸入題號後可查找解答。</small>}
+     <SlideAnalysis s={s} point={a} image={image} inventory={inventory}/>
      <button className="btn btn-sm" onClick={()=>{
       reset();edit([...options,{name:'',pin:[a.u,a.v],from:'原圖箭頭'}])
      }}>以 A{i+1} 位置新增待填構造</button>
      <button className="btn btn-sm" onClick={()=>void inspectTip(a,i)}>只送本機 AI 分析 A{i+1} 局部</button>
     </div>
    })}
+   {!!allNums.length&&<PracticeAnswers s={s} inventory={inventory} manual={false} sheet={sheet} questions={questions||[]} nums={allNums}/>}
   </section>}
   {points.filter(p=>p.verificationStatus!=='revoked').map((p,i)=><label key={p.id} style={{display:'block'}}>
    <input type="checkbox" disabled={p.verificationStatus!=='pending'||p.imageVersionHash!==s.sha256}

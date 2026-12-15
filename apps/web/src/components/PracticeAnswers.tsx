@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
 import {references,type SessionKey} from '../engines/slidePractice'
-import {cachedKey,discoverSheets,hasMaterialSession,parsePracticeFile,readPracticeDrive,saveKey,sheetApplies,target} from '../engines/practiceAnswers'
+import {canLookUp,lookupPracticeDrive,cachedKey,discoverSheets,hasMaterialSession,parsePracticeFile,readPracticeDrive,saveKey,sheetApplies,target} from '../engines/practiceAnswers'
 import type {DriveInventoryReport as Inventory,DriveInventoryItem as Item} from '../engines/driveMaterialLibrary'
 import type {LabSlideSpecimen as Spec,LabOspeQuestion} from '../types/labModels'
 
@@ -10,7 +10,10 @@ export function PracticeAnswers({s,nums,questions,sheet,inventory,manual}:Props)
  const [key,setSheet]=useState<SessionKey>()
  const [busy,wait]=useState(true),[message,report]=useState('')
  const epoch=useRef(0)
- const {automatic,choices}=useMemo(()=>discoverSheets(s,inventory),[s,inventory])
+ const indexed=useMemo(()=>discoverSheets(s,inventory),[s,inventory])
+ const [live,update]=useState<Awaited<ReturnType<typeof lookupPracticeDrive>>>()
+ const {automatic,choices}=live||indexed
+ const remote=canLookUp(s,inventory)
  const [selected,choose]=useState('')
  const choice=choices.find(d=>target(d)===selected)||automatic||choices.length===1&&choices[0]||undefined
  const need=nums.some(n=>!references(s,n,questions).length)
@@ -26,25 +29,38 @@ export function PracticeAnswers({s,nums,questions,sheet,inventory,manual}:Props)
   }catch(e){if(id===epoch.current)report(error(e))}
   finally{if(id===epoch.current)wait(false)}
  },[])
- const drive=useCallback((doc:Item)=>read(()=>readPracticeDrive(s,inventory,doc)),[s,inventory,read])
+ const drive=useCallback((doc:Item,account?:string)=>read(()=>readPracticeDrive(s,inventory,doc,account)),[s,inventory,read])
+ const refresh=useCallback(async()=>{
+  const id=++epoch.current
+  wait(true);report('');choose('')
+  try{
+   const found=await lookupPracticeDrive(s,inventory)
+   if(id!==epoch.current)return
+   update(found)
+   if(found.automatic)await drive(found.automatic,found.account)
+   else if(!found.choices.length)report('已查過本圖資料夾與可用的上層資料夾，未找到 Word 解答。')
+  }catch(e){if(id===epoch.current)report(error(e))}
+  finally{if(id===epoch.current)wait(false)}
+ },[s,inventory,drive])
  useEffect(()=>{
   const active=epoch
   const id=++active.current
   async function lookup(){
+   wait(true);update(undefined);report('');choose('')
    let saved:SessionKey|undefined
    try{saved=await cachedKey(s,inventory)}catch{/* allow manual reading without storage */}
    if(id!==epoch.current)return
    const chosen=saved||(sheetApplies(sheet,s,inventory)?sheet:undefined)
    setSheet(chosen)
-   if(!chosen&&need&&manual&&automatic&&hasMaterialSession()){
-    await drive(automatic)
-    return
+   if(!chosen&&need&&manual&&hasMaterialSession()){
+    if(indexed.automatic){await drive(indexed.automatic);return}
+    if(remote){await refresh();return}
    }
    wait(false)
   }
   void lookup().catch(e=>{if(id===epoch.current){report(error(e));wait(false)}})
   return ()=>{active.current++}
- },[s,inventory,sheet,automatic,need,manual,drive])
+ },[s,inventory,sheet,indexed,need,manual,drive,refresh,remote])
  const matched=nums.every(n=>references(s,n,questions,key).length>0)
  return <div className="stack-xs">
   {nums.map(n=>{
@@ -67,8 +83,9 @@ export function PracticeAnswers({s,nums,questions,sheet,inventory,manual}:Props)
       {!choice&&<option value="">請選擇解答</option>}
       {choices.map(d=><option key={target(d)} value={target(d)}>{d.name} · {d.folderPath}</option>)}
      </select>
-     <button className="btn btn-primary" disabled={busy||!choice} onClick={()=>choice&&void drive(choice)}>從 Drive 讀取解答</button>
+     <button className="btn btn-primary" disabled={busy||!choice} onClick={()=>choice&&void drive(choice,live?.account)}>從 Drive 讀取解答</button>
     </div>}
+     {remote&&<button className="btn" disabled={busy} onClick={()=>void refresh()}>從 Drive 重新查找本圖與上層資料夾解答</button>}
     <label>選擇本機解答 DOCX <input type="file" accept=".docx" disabled={busy} style={{maxWidth:'100%'}} onChange={e=>{
      const file=e.target.files?.[0]
      e.target.value=''

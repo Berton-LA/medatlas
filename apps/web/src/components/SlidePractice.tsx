@@ -2,6 +2,7 @@ import {useEffect,useMemo,useState,useRef} from 'react'
 import type {LabSlideSpecimen as Spec,LabOspeQuestion} from '../types/labModels'
 import {keyFor,type Candidate} from '../engines/labReview'
 import {findArrows,slideFrame,type SlideArrow} from '../engines/slideMarks'
+import {SlideAnalysis} from './SlideAnalysis'
 import {PracticeAnswers} from './PracticeAnswers'
 import type {DriveInventoryReport as Inventory} from '../engines/driveMaterialLibrary'
 import {arrowNumbers,canPractice,groupNumbers,usableDraft,type SessionKey} from '../engines/slidePractice'
@@ -123,6 +124,7 @@ function PracticeImage({inventory,card,questions,sheet,next,limit}:{inventory?:I
    {limit>0&&left===0&&<strong>時間到</strong>}
    {hint?<><strong>AI 候選（待核對） · {hint.name}</strong><div>{hint.clue}</div></>:
     groupNumbers(numbers).length?<PracticeAnswers key={index} s={s} nums={groupNumbers(numbers)} questions={questions} sheet={sheet} inventory={inventory} manual={revealed}/>:<div>{numbers?'題號格式不符，請更正。':'請以教材核對本圖。'} {s.teacherNotes||s.highYieldExamSpots}</div>}
+   {arrow&&!hint&&ready&&!bad&&<SlideAnalysis key={index} point={arrow} image={image} s={s} inventory={inventory}/>}
    <small>來源 · {s.sourceMaterialTitle} {s.sourcePageOrSlideNum}</small>
   </div>}
   <div className="row" style={{flexWrap:'wrap',gap:10}}>

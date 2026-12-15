@@ -893,7 +893,7 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
               checked={settings.cloudAiEnabled}
               onChange={(e) => onUpdateSettings({ cloudAiEnabled: e.target.checked })}
             />
-            啟用免費額度雲端備援（Google AI Pro / ChatGPT 訂閱皆不含 API）
+            啟用雲端備援（API 額度依專案而定，切片 Gemini 需另行配對，可能計費）
           </label>
           {settings.cloudAiEnabled && (
             <div className="stack-sm">

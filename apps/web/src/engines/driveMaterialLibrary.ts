@@ -1269,60 +1269,6 @@ export async function scanDriveFolderRecursive(
     itemsByTargetId.set(item.id, item);
   }
 
-  function buildItem(
-    file: RawDriveFile,
-    folderPath: string,
-    opts: {
-      overrideName?: string;
-      isShortcut: boolean;
-      shortcutId?: string;
-      resolvedTargetId?: string;
-      resolvedTargetMimeType?: string;
-      resolvedTargetResourceKey?: string;
-      shortcutResolutionStatus: DriveInventoryItem['shortcutResolutionStatus'];
-      canDownload: boolean;
-    }
-  ): DriveInventoryItem {
-    const displayName = opts.overrideName ?? file.name;
-    const mime = opts.resolvedTargetMimeType ?? file.mimeType;
-    const courseBucket = detectCourseBucket(folderPath, displayName);
-    const { category, credibilityTier, classification } = detectMaterialCategoryAndCredibility(folderPath, displayName);
-    const finalCls: MaterialClassification = opts.canDownload ? classification : 'view_only';
-    return {
-      id: opts.resolvedTargetId ?? file.id,
-      name: displayName,
-      originalSourceName: file.name,
-      mimeType: mime,
-      formatKind: detectFileFormatKind(mime, displayName),
-      gradeTerm: detectGradeTerm(folderPath, displayName),
-      cohortYear: extractCohortYear(folderPath, displayName),
-      courseBucket,
-      discipline: detectDiscipline(folderPath, displayName),
-      chapterHint: detectChapterHint(displayName),
-      category,
-      credibilityTier,
-      classification: finalCls,
-      folderPath,
-      sizeBytes: file.size ? Number(file.size) : undefined,
-      modifiedTime: file.modifiedTime,
-      version: file.version,
-      md5Checksum: file.md5Checksum,
-      resourceKey: opts.resolvedTargetResourceKey ?? file.resourceKey,
-      webViewLink: file.webViewLink,
-      canDownload: opts.canDownload,
-      viewOnlyRestricted: !opts.canDownload,
-      isShortcut: opts.isShortcut,
-      shortcutId: opts.shortcutId,
-      resolvedTargetId: opts.resolvedTargetId,
-      resolvedTargetMimeType: opts.resolvedTargetMimeType,
-      resolvedTargetResourceKey: opts.resolvedTargetResourceKey,
-      shortcutResolutionStatus: opts.shortcutResolutionStatus,
-      contentVerified: false,
-      linkedKnowledgePointIds: [],
-      sourceOrigin: 'google_drive_api',
-    };
-  }
-
   function registerPendingExternalShortcut(entry: PendingExternalFolderShortcut): void {
     const existing = pendingExtByTargetId.get(entry.targetFolderId);
     if (existing) {
@@ -2646,3 +2592,140 @@ export const CORE_THREE_UNIT_GRAPHS: CourseUnitKnowledgeGraph[] = [
     ],
   },
 ];
+
+  function buildItem(
+    file: RawDriveFile,
+    folderPath: string,
+    opts: {
+      overrideName?: string;
+      isShortcut: boolean;
+      shortcutId?: string;
+      resolvedTargetId?: string;
+      resolvedTargetMimeType?: string;
+      resolvedTargetResourceKey?: string;
+      shortcutResolutionStatus: DriveInventoryItem['shortcutResolutionStatus'];
+      canDownload: boolean;
+    }
+  ): DriveInventoryItem {
+    const displayName = opts.overrideName ?? file.name;
+    const mime = opts.resolvedTargetMimeType ?? file.mimeType;
+    const courseBucket = detectCourseBucket(folderPath, displayName);
+    const { category, credibilityTier, classification } = detectMaterialCategoryAndCredibility(folderPath, displayName);
+    const finalCls: MaterialClassification = opts.canDownload ? classification : 'view_only';
+    return {
+      id: opts.resolvedTargetId ?? file.id,
+      name: displayName,
+      originalSourceName: file.name,
+      mimeType: mime,
+      formatKind: detectFileFormatKind(mime, displayName),
+      gradeTerm: detectGradeTerm(folderPath, displayName),
+      cohortYear: extractCohortYear(folderPath, displayName),
+      courseBucket,
+      discipline: detectDiscipline(folderPath, displayName),
+      chapterHint: detectChapterHint(displayName),
+      category,
+      credibilityTier,
+      classification: finalCls,
+      folderPath,
+      sizeBytes: file.size ? Number(file.size) : undefined,
+      modifiedTime: file.modifiedTime,
+      version: file.version,
+      md5Checksum: file.md5Checksum,
+      resourceKey: opts.resolvedTargetResourceKey ?? file.resourceKey,
+      webViewLink: file.webViewLink,
+      canDownload: opts.canDownload,
+      viewOnlyRestricted: !opts.canDownload,
+      isShortcut: opts.isShortcut,
+      shortcutId: opts.shortcutId,
+      resolvedTargetId: opts.resolvedTargetId,
+      resolvedTargetMimeType: opts.resolvedTargetMimeType,
+      resolvedTargetResourceKey: opts.resolvedTargetResourceKey,
+      shortcutResolutionStatus: opts.shortcutResolutionStatus,
+      contentVerified: false,
+      linkedKnowledgePointIds: [],
+      sourceOrigin: 'google_drive_api',
+    };
+  }
+
+
+// Walk down from the authorized root. Shared Drive metadata can omit parents.
+export async function findNearbyWordFiles(params:{
+  accessToken:string; account:string; root:string; rootKey?:string
+  imageId:string; shortcutId?:string; inventory?:DriveInventoryReport|null; path:string
+}):Promise<DriveInventoryItem[]> {
+  const {accessToken,root,imageId,shortcutId,path}=params
+  const api='https://www.googleapis.com/drive/v3/files'
+  const folderMime='application/vnd.google-apps.folder'
+  const docMime='application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  const fields='id,name,parents,trashed,mimeType,resourceKey,version,modifiedTime,capabilities(canDownload),shortcutDetails(targetId,targetMimeType,targetResourceKey)'
+  const scope=buildWhitelistScopeKey(params.account,root)
+  const approved=new Set(getActiveWhitelistedFolderIds(loadScopedWhitelistStore(),scope))
+  const valid=(id:string)=>/^[\w-]+$/.test(id)
+  const keys:Record<string,string>={}
+  if(params.rootKey)keys[root]=params.rootKey
+  async function get(url:string,id:string){
+    if(!valid(id))throw Error('教材識別碼有誤')
+    const res=await driveApiFetchWithRetry(url,accessToken,{
+      resourceKeys:keys[id]?{[id]:keys[id]}:{},maxRetries:2
+    })
+    if(!res.ok)throw Error(res.status===401?'請重新連線唯讀教材庫':'無法查找解答（Drive '+res.status+'）')
+    return res.json()
+  }
+
+  const parts=path.split('/')
+  if(parts.length>18)throw Error('資料夾層級過多，請手動載入解答')
+  const result:DriveInventoryItem[]=[]
+  let id=root
+  const seen=new Set([id])
+  for(let depth=0;depth<parts.length;depth++){
+    if(!valid(id))throw Error('資料夾識別碼有誤')
+    const last=depth===parts.length-1
+    const docs=depth>=parts.length-2
+    const types=["mimeType = 'application/vnd.google-apps.shortcut'",last?"mimeType contains 'image/'":"mimeType = '"+folderMime+"'"]
+    if(docs)types.push("mimeType = '"+docMime+"'")
+    const query="'"+id+"' in parents and trashed = false and ("+types.join(' or ')+")"
+    const folder={id,path:parts.slice(0,depth+1).join('/')}
+    const files:RawDriveFile[]=[]
+    const search=new URLSearchParams({q:query,fields:'nextPageToken,incompleteSearch,files('+fields+')',
+      pageSize:'200',supportsAllDrives:'true',includeItemsFromAllDrives:'true'})
+    for(let page=0; ;page++){
+      if(page>=20)throw Error('資料夾過大，請改用手動選擇 DOCX')
+      const data:{files?:RawDriveFile[];nextPageToken?:string;incompleteSearch?:boolean}=await get(api+'?'+search,folder.id)
+      if(data.incompleteSearch)throw Error('Drive 搜尋不完整，請重試')
+      files.push(...(data.files||[]))
+      if(docs)for(const file of data.files||[]){
+        const link=file.shortcutDetails
+        if((link?.targetMimeType||file.mimeType)!==docMime)continue
+        if(link&&!link.targetId)continue
+        // A shortcut's version and download flags do not describe its target.
+        result.push(buildItem(link?{id:link.targetId!,name:file.name,mimeType:docMime}:file,folder.path,{
+          isShortcut:!!link,shortcutId:link?file.id:undefined,resolvedTargetId:link?.targetId,
+          resolvedTargetResourceKey:link?.targetResourceKey,shortcutResolutionStatus:link?'resolved':'not_shortcut',
+          canDownload:link?true:file.capabilities?.canDownload===true
+        }))
+      }
+      if(!data.nextPageToken)break
+      search.set('pageToken',data.nextPageToken)
+    }
+    if(last){
+      if(!files.some(f=>shortcutId?f.id===shortcutId&&f.shortcutDetails?.targetId===imageId:
+        f.id===imageId||f.shortcutDetails?.targetId===imageId))throw Error('找不到原圖或捷徑已變更，請更新清冊')
+      break
+    }
+    const next=parts[depth+1].replace(/ \[捷徑\]$/,'')
+    const matches=files.filter(f=>(f.shortcutDetails?.targetMimeType||f.mimeType)===folderMime&&f.name.trim()===next)
+    if(matches.length!==1)throw Error('找不到唯一的圖片資料夾，請更新清冊或手動選擇解答')
+    const child=matches[0],link=child.shortcutDetails
+    id=link?.targetId||child.id
+    if(link){
+      const previous=params.inventory?.observedShortcutTargets?.[child.id]
+      if(!link.targetId||(previous&&previous!==id)||(!approved.has(id)&&!params.inventory?.knownInternalFolderIds?.includes(id)))
+        throw Error('資料夾捷徑尚未核准或目標已變更，請到教材庫重新確認')
+    }
+    if(seen.has(id))throw Error('資料夾捷徑循環')
+    seen.add(id)
+    const key=link?.targetResourceKey||child.resourceKey
+    if(key)keys[id]=key
+  }
+  return result
+}

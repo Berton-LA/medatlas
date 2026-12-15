@@ -320,7 +320,8 @@ export function isSafePrivateOllamaUrl(rawUrl: string): { valid: boolean; reason
  * Resolve effective classification of a material.
  * Unknown/unclassified ALWAYS defaults to 'unclassified' (strictly no cloud egress).
  */
-export function resolveMaterialClassification(material?: Material): MaterialClassification {
+type AuditMaterial = Material | Pick<Material, 'id'|'classification'|'accessPolicy'|'cloudEgressConfirmedByUser'>
+export function resolveMaterialClassification(material?: AuditMaterial): MaterialClassification {
   if (!material) return 'unclassified';
   if (material.classification) return material.classification;
   if (material.accessPolicy === 'view_only') return 'view_only';
@@ -356,7 +357,7 @@ export function classificationToAccessPolicy(cls: MaterialClassification): Mater
  * unconfirmed materials, personal info, patient info, student rosters, or handwritten notes to external cloud AI.
  */
 export function auditCloudAiEgress(params: {
-  material?: Material;
+  material?: AuditMaterial;
   includesHandwrittenNotes: boolean;
   textPayload: string;
   cloudAiEnabled: boolean;

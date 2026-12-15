@@ -6,7 +6,7 @@ const local=new Dexie('MedAtlasHistologyDrafts9')
 local.version(1).stores({drafts:'key'})
 export const drafts=local.table<Pack,string>('drafts')
 
-export type SessionKey={scope?:string;docId?:string;driveVersion?:string;modifiedTime?:string;duplicates?:number[];folder:string;name:string;version:string;answers:Map<number,string>}
+export type SessionKey={liveScan?:string;scope?:string;docId?:string;driveVersion?:string;modifiedTime?:string;duplicates?:number[];folder:string;name:string;version:string;answers:Map<number,string>}
 export const folderId=(s='')=>s.split('/').map(x=>x.trim()).filter(Boolean).join('/')
 export function answerKey(folder:string,name:string,version:string,rows:{questionNumber:number;rawAnswerText:string}[],lines:string[]):SessionKey{
  const answers=new Map<number,string>(),seen=new Set<number>(),duplicate=new Set<number>()
