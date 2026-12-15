@@ -1,10 +1,10 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {once} from 'node:events'
-import {mkdtempSync,unlinkSync,rmdirSync} from 'node:fs'
+import {mkdtempSync,unlinkSync,rmdirSync,readdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {bridge,reserve} from './medatlas-gemini.mjs'
+import {bridge,reserve,checkCounter,checkModel} from './medatlas-gemini.mjs'
 
 test('requests are capped across restarts and reset the next day',()=>{
  const dir=mkdtempSync(join(tmpdir(),'atlas-test-'))
@@ -91,4 +91,63 @@ test('a custom local ceiling preserves requests already counted that day',()=>{
   assert.equal(reserve(dir,'2026-01-01',2),false)
   assert.throws(()=>reserve(dir,'2026-01-01',1001))
  }finally{unlinkSync(join(dir,'usage.json'));rmdirSync(dir)}
+})
+
+
+test('preflight uses no image, does not generate answers or consume the local allowance',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'atlas-usage-'))
+ try{
+  assert.equal(checkCounter(dir,1,'2026-01-01'),true)
+  assert.deepEqual(readdirSync(dir),[])
+  assert.equal(reserve(dir,'2026-01-01',1),true)
+  const path=join(dir,'usage.json'),before=readFileSync(path,'utf8')
+  assert.equal(checkCounter(dir,1,'2026-01-01'),false)
+  assert.equal(checkCounter(dir,1,'2026-01-02'),true)
+  assert.equal(readFileSync(path,'utf8'),before)
+  writeFileSync(path,'bad')
+  assert.throws(()=>checkCounter(dir,1))
+  assert.equal(readFileSync(path,'utf8'),'bad')
+ }finally{unlinkSync(join(dir,'usage.json'));rmdirSync(dir)}
+ let count=0
+ assert.equal(await checkModel('placeholder',async(url,o)=>{
+  count++
+  assert.equal(url,'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite')
+  assert.equal(o.method,'GET')
+  assert.equal(o.redirect,'error')
+  assert.equal(o.body,undefined)
+  assert.equal(o.headers['x-goog-api-key'],'placeholder')
+  return Response.json({supportedGenerationMethods:['generateContent']})
+ }),'ok')
+ assert.equal(count,1)
+ for(const [status,reason] of [[403,'config'],[404,'model'],[429,'quota'],[500,'service']]){
+  assert.equal(await checkModel('placeholder',async()=>new Response('',{status})),reason)
+ }
+ assert.equal(await checkModel('placeholder',async()=>{throw Error('offline')}),'network')
+})
+test('report the stage that failed without retries, response text or credentials',async()=>{
+ let problem='',calls=0
+ const send=async()=>{
+  calls++
+  if(problem==='network')throw Error('PRIVATE')
+  if(problem==='quota')return new Response('PRIVATE',{status:429})
+  if(problem==='blocked')return Response.json({promptFeedback:{blockReason:'SAFETY'}})
+  const finishReason=problem==='truncated'?'MAX_TOKENS':problem==='incomplete'?'OTHER':'STOP'
+  const text=problem==='labels'?'{"answers":[]}':'PRIVATE'
+  return Response.json({candidates:[{finishReason,content:{parts:[{text}]}}]})
+ }
+ const s=bridge({key:'PRIVATE',pin:'test',send,port:0,take:()=>{if(problem==='counter')throw Error('PRIVATE');return true}})
+ s.listen(0,'127.0.0.1')
+ await once(s,'listening')
+ try{
+  for(const code of ['counter','network','quota','blocked','truncated','incomplete','labels','format']){
+   problem=code
+   const prev=calls
+   const response=await fetch('http://127.0.0.1:'+s.address().port+'/histology/slide',{
+    method:'POST',headers:{Origin:'https://berton-la.github.io','Content-Type':'application/json','X-MedAtlas-Pin':'test'},
+    body:JSON.stringify({jpeg:'/9j/2Q==',points:[]})})
+   assert.equal(response.ok,false)
+   assert.deepEqual(await response.json(),{code})
+   assert.equal(calls-prev,code==='counter'?0:1)
+  }
+ }finally{s.close()}
 })

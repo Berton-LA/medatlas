@@ -5,7 +5,7 @@ import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import JSZip from 'jszip'
 import {PracticeAnswers} from '../components/PracticeAnswers'
-import {imagePolicy,requestGemini,model} from '../components/slideGemini'
+import {bridgeCall,imagePolicy,requestGemini,model} from '../components/slideGemini'
 import * as auth from '../engines/driveAction'
 import {googleAuthManager} from '../engines/googleAuthManager'
 import {lookupPracticeDrive} from '../engines/practiceAnswers'
@@ -97,4 +97,15 @@ it('sends only the crop and location to loopback and rejects placeholders',async
  expect(call).toHaveBeenCalledWith('http://127.0.0.1:11437/histology',expect.objectContaining({body:JSON.stringify(crop),credentials:'omit',redirect:'error'}))
  sample.name='Test structure with evidence'
  expect((await requestGemini(crop,'12345678',signal)).name).toBe(sample.name)
+})
+
+it('identifies local, network, quota and label failures without leaking raw responses or retrying',async()=>{
+ for(const [code,message] of [['counter','圖片未送出'],['network','無法連到 Google'],['quota','額度'],['labels','代號'],['truncated','長度上限'],['format','格式'],['other','HTTP 502']]){
+  const call=vi.fn(async()=>Response.json({code,detail:'PRIVATE'},{status:502}))
+  vi.stubGlobal('fetch',call)
+  const failed=bridgeCall('/slide',{},'12345678',new AbortController().signal)
+  await expect(failed).rejects.toThrow(message)
+  await expect(failed).rejects.not.toThrow('PRIVATE')
+  expect(call).toHaveBeenCalledTimes(1)
+ }
 })

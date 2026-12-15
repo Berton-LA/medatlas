@@ -38,6 +38,20 @@ export function cropSlide(img:HTMLImageElement,s:Spec,p:Point):Crop{
  return {jpeg:c.toDataURL('image/jpeg',.9).split(',')[1],
    x:Math.round((p.u*w-box.x)*1000/box.side),y:Math.round((p.v*h-box.y)*1000/box.side)}
 }
+const errors=new Map<string,string>([
+ ['counter','本機用量紀錄無法讀寫，圖片未送出。請檢查 Windows 啟動視窗及資料夾權限。'],
+ ['quota','Google 暫時限制請求或額度已用完。請查看 AI Studio 的用量與速率限制。'],
+ ['config','Google 拒絕請求，請檢查 API 金鑰、專案權限與啟動程式版本。'],
+ ['model','Google 找不到指定的 Gemini 模型。請更新啟動程式。'],
+ ['network','Windows 服務無法連到 Google。請檢查網路，這次嘗試已計入本機上限。'],
+ ['service','Google 未能完成請求。請稍後再試。'],
+ ['timeout','等待 Google 回覆逾時，這次嘗試已計入本機上限。'],
+ ['blocked','Google 已攔下這次請求，未取得可用答案。'],
+ ['truncated','Gemini 回覆達到長度上限，未顯示不完整的答案。'],
+ ['incomplete','Gemini 未正常完成判讀，請以教材核對。'],
+ ['format','Gemini 的答案格式無法讀取，未顯示答案。'],
+ ['labels','Gemini 的答案數量或代號與箭頭不符，未顯示可能配錯的答案。']
+])
 export async function bridgeCall(path:''|'/session'|'/slide',payload:unknown,code:string,signal:AbortSignal){
 
  if(!/^\d{8}$/.test(code))throw Error('請輸入啟動視窗顯示的 8 位配對碼')
@@ -47,12 +61,16 @@ export async function bridgeCall(path:''|'/session'|'/slide',payload:unknown,cod
    referrerPolicy:'no-referrer',signal,headers:{'Content-Type':'application/json','X-MedAtlas-Pin':code},
    body:JSON.stringify(payload)})
  }catch{throw Error('無法連線，請在同一台 Windows 開啟 Gemini 服務並允許本機連線。')}
- const data=await response.json()
- if(!response.ok)throw Error(response.status===403?'請核對 8 位配對碼，並確認已重新開啟新版 Windows 啟動程式。':
-   response.status===413?'圖片過大，未送至 Google。':
-   response.status===409?'上一張仍在分析，請稍後再試。':
-   data.code==='daily'?'今天已達本機每日請求上限（'+(data.limit||10)+' 次）。':data.code==='quota'?'Gemini 額度不足或請求過於頻繁。':
-   data.code==='config'?'請核對 AI Studio 金鑰與模型權限。':'未取得完整回覆，請以教材為準。')
+ const data=await response.json().catch(()=>null)
+ if(!response.ok){
+  if(response.status===403)throw Error('請核對 8 位配對碼，並確認已重新開啟新版 Windows 啟動程式。')
+  if(response.status===413)throw Error('圖片過大，未送至 Google。')
+  if(response.status===409)throw Error('上一張仍在分析，請稍候。')
+  if(response.status===400)throw Error('本機服務無法讀取圖片或座標，未送至 Google。')
+  if(data?.code==='daily')throw Error('今天已達本機每日請求上限（'+data.limit+' 次）。')
+  throw Error(errors.get(data?.code)??'本機服務回傳 HTTP '+response.status+'，請確認已更新 Windows 啟動程式。')
+ }
+ if(!data)throw Error('本機服務回覆格式異常，請重新啟動。')
  return data
 }
 export async function requestGemini(crop:Crop,code:string,signal:AbortSignal):Promise<Guess>{
