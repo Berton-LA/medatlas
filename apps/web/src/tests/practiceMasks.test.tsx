@@ -4,6 +4,8 @@ import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach,expect,it,vi} from 'vitest'
 import type {LabSlideSpecimen as Spec} from '../types/labModels'
+import {slenderPointers,withPointers} from '../engines/practicePointers'
+import {targetsFor,letter} from '../engines/practiceTargets'
 import {SlidePractice} from '../components/SlidePractice'
 import {inspectFrame,scanPractice,summary,type Row} from '../engines/practiceAudit'
 import {analyzePractice,printedMasks} from '../engines/practiceMasks'
@@ -81,6 +83,9 @@ it('keeps image hidden until masked, zoom aligned and timed-out answers conceale
  try{
   expect(p.hidden()).toBe(true)
   await p.load()
+  expect(p.host.textContent).toContain('針指構造或組織為何？')
+  expect(p.host.querySelector('[aria-label="本題針點"] svg')).toBeTruthy()
+  expect(p.host.textContent).toContain('組織辨識 · 待核對')
   expect(p.hidden()).toBe(false)
   expect(p.masks()).toHaveLength(1)
   const mask=p.masks()[0] as HTMLElement
@@ -100,16 +105,33 @@ it('keeps image hidden until masked, zoom aligned and timed-out answers conceale
   expect(p.masks()).toHaveLength(1)
  }finally{await p.close()}
 })
-it('retains manual covers and protects the remaining arrows until the final comparison',async()=>{
+it('reveals A B C together after three separate responses and preserves manual masks',async()=>{
  vi.spyOn(vision,'slideFrame').mockReturnValue(makeFrame() as unknown as ImageData)
- vi.spyOn(vision,'findArrows').mockReturnValue([.5,.8].map(u=>({u,v:.5,x:u,y:.4,w:.04,h:.09})))
+ vi.spyOn(vision,'findArrows').mockReturnValue([.35,.53,.8].map((u,j)=>({u,number:41+j,v:.5,x:u,y:.4,w:.04,h:.09})))
  const p=await mount({...sample,annotations:[{id:'manual',kind:'answer_mask',color:'black',u:.1,v:.1,w:.2,h:.05}]})
  try{
-  await p.load();await p.click('查看對照')
+  await p.load()
+  expect(p.host.textContent).toContain('A、B、C 分別指的是什麼構造或組織？')
+  expect(p.host.querySelectorAll('button[aria-label^="針點 "]')).toHaveLength(3)
+  expect(p.host.querySelectorAll('input[aria-label$=" 作答"]')).toHaveLength(3)
+  expect(Array.from(p.host.querySelectorAll('label input'),e=>(e as HTMLInputElement).value)).toEqual(['41','42','43'])
   expect(p.masks()).toHaveLength(1)
-  await p.click('下一個箭頭')
+  for(const tag of ['A','B','C']){
+   const el=p.host.querySelector('input[aria-label="'+tag+' 作答"]') as HTMLInputElement
+   await act(async()=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(el,'test '+tag)
+    el.dispatchEvent(new Event('input',{bubbles:true}))
+   })
+  }
+  await p.click('B')
+  expect(Array.from(p.host.querySelectorAll('input[aria-label$=" 作答"]'),e=>(e as HTMLInputElement).value)).toEqual(['test A','test B','test C'])
+  expect(p.host.querySelector('[aria-label="針點 B"]')?.getAttribute('aria-pressed')).toBe('true')
+  expect(p.host.textContent).not.toContain('hidden source')
   expect(p.masks()).toHaveLength(1)
   await p.click('查看對照')
+  expect(p.host.textContent).toContain('A · 第 41 題')
+  expect(p.host.textContent).toContain('C · 第 43 題')
+  expect(p.host.querySelectorAll('input[aria-label$=" 作答"]:disabled')).toHaveLength(3)
   expect(p.masks()).toHaveLength(0)
  }finally{await p.close()}
 })
@@ -221,6 +243,36 @@ it('runs the audit page against 528 synthetic browser records and releases every
  }
 })
 
+it('uses verified locations on the same image only, without assigning labels to guessed tissue areas',()=>{
+ const f=makeFrame()
+ const point={specimenId:sample.id,courseId:sample.courseId,verificationStatus:'verified',imageVersionHash:sample.sha256,
+  points:[{u:.3,v:.4},{u:.8,v:.7}],nameZh:'target'}
+ const list=targetsFor(sample,[],[point,{...point,imageVersionHash:'old',points:[{u:.4,v:.4}]}] as unknown as Parameters<typeof targetsFor>[2],f,[{u:.2,v:.3,w:.2,h:.2}],[])
+ expect(list).toEqual([{u:.8,v:.7,kind:'verified',answer:'target'}])
+ const field=targetsFor(sample,[],[],f,[{u:.35,v:.35,w:.3,h:.3}],[])[0]
+ expect(field.kind).toBe('tissue')
+ expect(field.answer).toBeUndefined()
+ expect(Math.max(Math.abs(field.u-.5),Math.abs(field.v-.5))).toBeGreaterThan(.2)
+ f.paint(0,0,600,360,[255,255,255])
+ expect(targetsFor(sample,[],[],f,[],[])).toHaveLength(0)
+ expect([0,1,25,26,27].map(letter)).toEqual(['A','B','Z','AA','AB'])
+})
+
+it('detects a thin coloured shaft with a flared head, ignores rules and deduplicates original tips',()=>{
+ const f=makeFrame()
+ f.paint(95,148,94,5,[239,8,19])
+ for(let j=0;j<18;j++)f.paint(189+j,141+Math.floor(j/2),1,19-2*Math.floor(j/2),[239,8,19])
+ f.paint(10,300,210,4,[0,0,0])
+ f.letters(88,74,6,[0,0,239])
+ const found=slenderPointers(f)
+ expect(found).toHaveLength(1)
+ expect(found[0].u*600).toBeCloseTo(206,0)
+ expect(found[0].v*360).toBeCloseTo(150,0)
+ const result=analyzePractice(sample,f,[])
+ expect(withPointers(f,{...result,arrows:found}).arrows).toHaveLength(1)
+ expect(withPointers(f,{...result,masks:[{u:.31,v:.4,w:.1,h:.1}]}).issue).toBe('overlap')
+})
+
 it('covers missed muted labels even when a conventional label was already found',()=>{
  const f=makeFrame()
  f.letters(60,50,5,[10,10,10])
@@ -304,7 +356,7 @@ it('uses a bounded preview after repeated dense frames, without clearing the sli
  const frame=vi.spyOn(vision,'slideFrame').mockImplementation((_,max)=>
   ((max||1800)>=720?f:makeFrame()) as unknown as ImageData)
  vi.spyOn(vision,'findArrows').mockReturnValue([])
- const audited=inspectFrame(sample,new Image())
+ const audited=inspectFrame(sample,new Image()).result
  expect(frame.mock.calls.map(c=>c[1])).toEqual([1800,1200,720,360])
  expect(audited.retry).toBe(true)
  expect(audited.issue).toBe('excess')

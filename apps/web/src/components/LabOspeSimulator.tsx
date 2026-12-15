@@ -580,7 +580,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
     if(phase==='running'&&!paused&&remainingSec===0&&secondsPerStation>0)latest.current()
   },[phase,paused,remainingSec,secondsPerStation,currentIdx])
   if(phase==='setup'&&courseConfig.id==='histology'&&practice!=='formal'){
-    return <SlidePractice inventory={inventory} mode={practice} specimens={specimens} questions={questions} answerSheet={practiceKey} exit={()=>setPractice('formal')}/>
+    return <SlidePractice points={extendedPoints} inventory={inventory} mode={practice} specimens={specimens} questions={questions} answerSheet={practiceKey} exit={()=>setPractice('formal')}/>
   }
   if (phase === 'setup') {
     return (

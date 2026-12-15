@@ -1,18 +1,18 @@
 import {useEffect,useMemo,useState,useRef} from 'react'
-import type {LabSlideSpecimen as Spec,LabOspeQuestion} from '../types/labModels'
+import type {LabSlideSpecimen as Spec,LabOspeQuestion,LabExtendedSpotterPoint} from '../types/labModels'
 import {keyFor,type Candidate} from '../engines/labReview'
 import {inspectFrame} from '../engines/practiceAudit'
-import type {SlideArrow} from '../engines/slideMarks'
 import {isHeld,type PracticeMask,type AuditIssue} from '../engines/practiceMasks'
 import {SlideAnalysis} from './SlideAnalysis'
 import {PracticeAnswers} from './PracticeAnswers'
 import type {DriveInventoryReport as Inventory} from '../engines/driveMaterialLibrary'
-import {arrowNumbers,canPractice,groupNumbers,usableDraft,type SessionKey} from '../engines/slidePractice'
+import {targetsFor,letter,type Target} from '../engines/practiceTargets'
+import {canPractice,groupNumbers,usableDraft,type SessionKey} from '../engines/slidePractice'
 import {drafts} from '../engines/slidePractice'
 
-type Props={inventory?:Inventory|null;mode:'free'|'ai';specimens:Spec[];questions:LabOspeQuestion[];answerSheet?:SessionKey;exit:()=>void}
+type Props={points?:LabExtendedSpotterPoint[];inventory?:Inventory|null;mode:'free'|'ai';specimens:Spec[];questions:LabOspeQuestion[];answerSheet?:SessionKey;exit:()=>void}
 type Card={s:Spec;hint?:Candidate}
-export function SlidePractice({inventory,mode,specimens,questions,answerSheet,exit}:Props){
+export function SlidePractice({points=[],inventory,mode,specimens,questions,answerSheet,exit}:Props){
  const pool=useMemo(()=>specimens.filter(canPractice),[specimens])
  const [prepared,setPrepared]=useState<{pool:Spec[];cards:Card[];error:string}>()
  const loading=prepared?.pool!==pool
@@ -48,7 +48,7 @@ export function SlidePractice({inventory,mode,specimens,questions,answerSheet,ex
    <h2 className="section-title">{title}</h2>
    <button className="btn" onClick={exit}>返回跑台設定</button>
   </div>
-  <small>{ai?'只練習已篩選的本機草稿。模型可能判錯，請以教材為準。':'可逐一練習箭頭，沒有箭頭時辨識整張圖。'} 作答時自動遮字，可能有漏遮或誤遮。按「查看對照」後才顯示解答，多箭頭圖片到最後一題才顯示原圖文字。不計分，不寫入錯題或複習排程。</small>
+  <small>{ai?'只練習已篩選的本機草稿。模型可能判錯，請以教材為準。':'同圖多支箭頭一起作答。沒有原始箭頭時，優先標出已核對的構造，其次標出組織觀察區。'} 作答時自動遮字，可能有漏遮或誤遮。按「查看對照」後才顯示解答與原圖文字。不計分，不寫入錯題或複習排程。</small>
   {!!deck.length&&skipped>0&&<small role="status">已自動略過 {skipped} 張疑似大綱或空白頁。可在全圖庫遮罩檢查中對照原圖。</small>}
   {!deck.length?<div className="stack-sm">
    <div className="row" style={{flexWrap:'wrap',gap:12}}>
@@ -71,18 +71,19 @@ export function SlidePractice({inventory,mode,specimens,questions,answerSheet,ex
    <div className="row-between"><strong>{ai?'候選':'圖片'} {i+1} / {deck.length}</strong>
     <button className="btn btn-sm" onClick={()=>start([])}>結束本輪</button>
    </div>
-   <PracticeImage inventory={inventory} key={i} card={deck[i]} limit={limit} questions={questions} sheet={answerSheet} next={()=>go(i+1)} skipPage={()=>{skip(n=>n+1);go(i+1)}}/>
+   <PracticeImage points={points} inventory={inventory} key={i} card={deck[i]} limit={limit} questions={questions} sheet={answerSheet} next={()=>go(i+1)} skipPage={()=>{skip(n=>n+1);go(i+1)}}/>
   </>}
  </section>
 }
 
-function PracticeImage({inventory,card,questions,sheet,next,skipPage,limit}:{skipPage:()=>void;inventory?:Inventory|null;card:Card;questions:LabOspeQuestion[];sheet?:SessionKey;next:()=>void;limit:number}){
+function PracticeImage({points,inventory,card,questions,sheet,next,skipPage,limit}:{points:LabExtendedSpotterPoint[];skipPage:()=>void;inventory?:Inventory|null;card:Card;questions:LabOspeQuestion[];sheet?:SessionKey;next:()=>void;limit:number}){
  const {s,hint}=card
  const image=useRef<HTMLImageElement>(null)
  const [ready,setReady]=useState(false),[bad,failed]=useState(false)
- const [arrows,setArrows]=useState<SlideArrow[]>([]),[index,select]=useState(0)
- const [zoom,enlarge]=useState(false),[reveal,show]=useState(false),[answer,write]=useState('')
- const [numbers,change]=useState(''),[left,tick]=useState(limit)
+ const inputs=useRef<(HTMLInputElement|null)[]>([])
+ const [targets,setTargets]=useState<Target[]>([]),[index,select]=useState(0)
+ const [zoom,enlarge]=useState(false),[reveal,show]=useState(false),[answers,write]=useState<Record<number,string>>({})
+ const [numbers,change]=useState<string[]>(['']),[left,tick]=useState(limit)
  const expired=limit>0&&left<=0
  const [autoMasks,cover]=useState<PracticeMask[]>([])
  const [blocked,block]=useState(false)
@@ -99,18 +100,24 @@ function PracticeImage({inventory,card,questions,sheet,next,skipPage,limit}:{ski
   const timer=window.setTimeout(()=>tick(t=>t-1),1000)
   return ()=>clearTimeout(timer)
  },[left,ready,blocked,reveal,expired,paused,limit])
- const arrow=arrows[index]
- const pin=hint?.pin|| (arrow?[arrow.u,arrow.v]:undefined)
- const hasNext=index+1<arrows.length
- const expose=reveal&&!hasNext
- const hidden=!ready||(blocked&&!expose)
- const advance=()=>{
-  if(!hasNext){next();return}
-  select(index+1);change(arrowNumbers(arrows[index+1]));tick(limit);pause(false);show(false);write('')
+ function focusPoint(j:number){
+  select(j)
+  inputs.current[j]?.focus({preventScroll:true})
  }
+ const target=targets[index]
+ const multiple=targets.length>1
+ const fields=multiple?targets.map((_,j)=>letter(j)):['']
+ const expose=reveal
+ const hidden=!ready||(blocked&&!expose)
+ const tags:Record<number,string>={}
+ const nums=[...new Set(numbers.flatMap((v,j)=>{
+  const ns=groupNumbers(v)
+  for(const n of ns)tags[n]=[tags[n],fields[j]].filter(Boolean).join('、')
+  return ns
+ }))]
  return <>
   <div className="row-between" style={{flexWrap:'wrap',gap:6}}>
-   <strong>{hint?'請辨識圈選的構造':arrow?'請辨識箭頭所指的構造 · '+(index+1)+' / '+arrows.length:'請辨識切片並說出兩個形態特徵'}</strong>
+   <strong>{multiple?fields.join('、')+' 分別指的是什麼構造或組織？':'針指構造或組織為何？'}</strong>
    <div className="row">
     {!!limit&&!expired&&!blocked&&<button className="btn btn-sm" disabled={!ready||reveal} onClick={()=>pause(!paused)}>{left} 秒 · {paused?'繼續':'暫停'}</button>}
     <button className="btn btn-sm" onClick={()=>enlarge(!zoom)}>{zoom?'縮回':'放大兩倍'}</button>
@@ -123,37 +130,76 @@ function PracticeImage({inventory,card,questions,sheet,next,skipPage,limit}:{ski
    <div style={{width:zoom?'200%':'100%',position:'relative'}}>
     <img ref={image} alt="組織學練習切片" style={{display:'block',width:'100%'}} onError={()=>failed(true)} onLoad={e=>{
      try{
-      const result=inspectFrame(s,e.currentTarget,hint?.pin)
+      const {frame,result}=inspectFrame(s,e.currentTarget,hint?.pin)
       if(result.issue==='textPage'){
        if(!skippedPage.current){skippedPage.current=true;skipPage()}
        return
       }
       const unsafe=isHeld(result.issue)
       flag(result.issue);block(unsafe);cover(result.masks)
-      const list=unsafe||hint||s.isReferenceOnly?[]:result.arrows
-      setArrows(list);change(arrowNumbers(list[0]))
+      const list:Target[]=unsafe?[]:hint?.pin?[{u:hint.pin[0],v:hint.pin[1],kind:'draft'}]:
+       targetsFor(s,questions,points,frame,result.masks,result.arrows)
+      setTargets(list);change(list.length?list.map(t=>!s.isReferenceOnly&&t.number?String(t.number):''):[''])
      }catch{flag('error');block(true)}
      setReady(true)
     }}/>
     {!expose&&autoMasks.map((a,i)=><span key={'mask-'+i} data-practice-mask="" aria-hidden="true"
       style={{position:'absolute',background:'#152130',pointerEvents:'none',left:a.u*100+'%',top:a.v*100+'%',width:(a.w||0)*100+'%',height:(a.h||0)*100+'%'}}/>)}
-    {!hint&&!reveal&&arrows.map((a,j)=>j===index?null:<span key={j} style={{position:'absolute',background:'#425164',borderRadius:4,left:a.x*100+'%',top:a.y*100+'%',width:a.w*100+'%',height:a.h*100+'%'}}/>)}
-    {pin&&<span aria-label="本題針點" style={{position:'absolute',left:pin[0]*100+'%',top:pin[1]*100+'%',transform:'translate(-50%,-50%)',border:'3px solid #007d88',boxShadow:'0 0 0 2px white',width:25,height:25,borderRadius:'50%'}}/>}
+    {targets.map((t,j)=><Pointer key={j} target={t} index={j} multiple={multiple} active={j===index} select={()=>focusPoint(j)}/>)}
    </div>
   </div>}
-  {!hint&&!s.isReferenceOnly&&!blocked&&<label>對照題號（可更正，共用箭頭以逗號分隔） <input style={{width:'8em'}} value={numbers} placeholder="例如 55,56" onChange={e=>change(e.target.value)}/></label>}
-  <input value={answer} disabled={reveal||expired||blocked||!ready} onChange={e=>write(e.target.value)} placeholder="先回想，再輸入你的答案（選填）" aria-label="練習作答"/>
+  {ready&&!bad&&!blocked&&!targets.length&&<small>此圖找不到可靠針點，請辨識整張圖的組織。</small>}
+  {targets[0]?.kind==='tissue'&&<small>組織辨識 · 待核對。箭頭標示觀察區，未指定單一細胞。</small>}
+  {fields.map((tag,j)=><div key={j} className="row" style={{gap:8,flexWrap:'wrap'}}>
+   {multiple&&<button className="btn btn-sm" aria-pressed={index===j} onClick={()=>focusPoint(j)}>{tag}</button>}
+   <input ref={el=>{inputs.current[j]=el}} value={answers[j]||''} disabled={reveal||expired||blocked||!ready} style={{flex:'1 1 15em',minWidth:0}} onFocus={()=>select(j)}
+    onChange={e=>write({...answers,[j]:e.target.value})} placeholder={multiple?tag+' 指的是…':'先回想，再輸入你的答案（選填）'} aria-label={multiple?tag+' 作答':'練習作答'}/>
+   {!hint&&!s.isReferenceOnly&&!blocked&&<label>{multiple?tag+' 題號':'對照題號'} <input style={{width:'7em'}} value={numbers[j]||''} onFocus={()=>select(j)}
+    onChange={e=>change(numbers.map((v,k)=>j===k?e.target.value:v))} placeholder="例如 55,56"/></label>}
+  </div>)}
   {reveal&&<div className="card-subtle stack-xs" role="status">
-   {hasNext&&<small>其餘題目仍在練習中，原圖文字維持遮蔽。</small>}
-   {hint?<><strong>AI 候選（待核對） · {hint.name}</strong><div>{hint.clue}</div></>:
-    groupNumbers(numbers).length?<PracticeAnswers key={index} s={s} nums={groupNumbers(numbers)} questions={questions} sheet={sheet} inventory={inventory} manual={reveal}/>:<div>{numbers?'題號格式不符，請更正。':'請以教材核對本圖。'} {s.teacherNotes||s.highYieldExamSpots}</div>}
-   {arrow&&!hint&&ready&&!bad&&<SlideAnalysis key={index} point={arrow} image={image} s={s} inventory={inventory}/>}
+   {hint?<><strong>AI 候選（待核對） · {hint.name}</strong><div>{hint.clue}</div></>:<>
+    {fields.map((tag,j)=>{
+     const t=targets[j],num=numbers[j]
+     return <div key={j}><strong>{multiple?tag+' · ':''}</strong>
+      {t?.answer&&<span>已核對構造 · {t.answer}</span>}
+      {num&&!groupNumbers(num).length&&<span>題號格式不符，請更正。</span>}
+      {!t?.answer&&!num&&<span>{t?.kind==='tissue'&&['answer_verified','mask_confirmed_exam_ready'].includes(s.verificationStatus)&&s.tissueType?'原圖組織 · '+s.tissueType:'請以教材核對本圖。'}</span>}
+     </div>
+    })}
+    {!!nums.length&&<PracticeAnswers tags={tags} s={s} nums={nums} questions={questions} sheet={sheet} inventory={inventory} manual={reveal}/>}
+    {(s.teacherNotes||s.highYieldExamSpots)&&<div>{s.teacherNotes||s.highYieldExamSpots}</div>}
+   </>}
+   {target&&!hint&&ready&&!bad&&<div>
+    {multiple&&<strong>目前判讀 {letter(index)}，點選其他字母可切換。</strong>}
+    <SlideAnalysis key={index} point={target} image={image} s={s} inventory={inventory}/>
+   </div>}
    <small>來源 · {s.sourceMaterialTitle} {s.sourcePageOrSlideNum}</small>
   </div>}
   <div className="row" style={{flexWrap:'wrap',gap:10}}>
    {!reveal&&!bad&&<button className="btn btn-primary" disabled={!ready} onClick={()=>show(true)}>查看對照</button>}
-   <button className="btn" onClick={advance}>{hasNext?'下一個箭頭':'下一張／完成'}</button>
-   {hasNext&&<button className="btn btn-sm" onClick={next}>跳過本圖</button>}
+   <button className="btn" onClick={next}>下一張／完成</button>
   </div>
  </>
+}
+
+function Pointer({target,index,multiple,active,select}:{target:Target;index:number;multiple:boolean;active:boolean;select:()=>void}){
+ const {u,v}=target
+ const side=u<.5?1:-1,up=v>.5?-1:1
+ const color=['#ed1018','#0039ee','#008555','#a328c8'][index%4]
+ const dy=(index%2===0||v<.2||v>.8)?up:-up
+ const tx=side===1?'0':'-100%',ty=dy===1?'0':'-100%'
+ return <button type="button" aria-label={multiple?'針點 '+letter(index):'本題針點'} aria-pressed={active}
+   onClick={select} style={{position:'absolute',left:u*100+'%',top:v*100+'%',transform:'translate('+tx+','+ty+')',padding:0,
+    width:'clamp(40px, 6vw, 78px)',filter:'drop-shadow(0 1px 2px #0008)',aspectRatio:'1',background:'transparent',border:0,cursor:'pointer',zIndex:active?2:1}}>
+  <svg viewBox="0 0 60 60" style={{display:'block',overflow:'visible',width:'100%'}} aria-hidden="true">
+   <g transform={'translate('+(side===1?0:60)+' '+(dy===1?0:60)+') scale('+side+' '+dy+')'}>
+    <path d="M0 0 L6 21 L11 15 L42 46 L46 42 L15 11 L21 6 Z" fill={color} stroke="white" strokeWidth="1.25" strokeLinejoin="round"/>
+   </g>
+   {multiple&&<g transform={'translate('+(side===1?45:15)+' '+(dy===1?45:15)+')'}>
+    <circle r="15" fill={color} stroke={active?'#ffe979':'white'} strokeWidth={active?3:2}/>
+    <text textAnchor="middle" y="6.5" fill="white" fontSize={index>=26?14:19} fontWeight="bold">{letter(index)}</text>
+   </g>}
+  </svg>
+ </button>
 }

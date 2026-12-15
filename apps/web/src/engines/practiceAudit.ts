@@ -1,4 +1,5 @@
 import type {LabSlideSpecimen as Spec} from '../types/labModels'
+import {withPointers} from './practicePointers'
 import {analyzePractice,type AuditIssue,type AuditResult} from './practiceMasks'
 import {slideFrame,findArrows} from './slideMarks'
 
@@ -17,16 +18,17 @@ class InspectionError extends Error{
 }
 export type Row={n:number;issue:AuditIssue;coverage:number;maskCount:number;arrows:number;extra:number;
  beforeCoverage?:number;split?:number;trimmed?:number;added?:number;retry?:boolean;failure?:Failure}
-export function inspectFrame(s:Spec,img:HTMLImageElement,focus?:number[]):AuditResult{
+export function inspectFrame(s:Spec,img:HTMLImageElement,focus?:number[]){
  for(const size of [1800,1200,720,360]){
   let frame
   try{frame=slideFrame(img,size)}catch{throw new InspectionError('frame')}
   try{
    const detected=findArrows(frame,!focus&&!s.isReferenceOnly)
-   const result=analyzePractice(s,frame,detected,focus)
-   if(size===1800)return result
+   const audit=analyzePractice(s,frame,detected,focus)
+   const result=focus?audit:withPointers(frame,audit)
+   if(size===1800)return {frame,result}
    // A lower-resolution retry is useful for review but may hide small text.
-   return {...result,retry:true,issue:result.issue==='ok'||result.issue==='check'?'excess':result.issue}
+   return {frame,result:{...result,retry:true,issue:result.issue==='ok'||result.issue==='check'?'excess' as const:result.issue}}
   }catch(e){
    if(!(e instanceof Error)||e.message!=='too many marks')throw new InspectionError('analysis')
   }
@@ -48,7 +50,7 @@ export async function inspect(s:Spec):Promise<AuditResult>{
   }catch(e){
    throw e instanceof InspectionError?e:new InspectionError('decode')
   }
-  return inspectFrame(s,img)
+  return inspectFrame(s,img).result
  }finally{
   window.clearTimeout(timer)
   img.removeAttribute('src')
