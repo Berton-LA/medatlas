@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -9,14 +10,30 @@ namespace MedAtlas.WindowsSync.Core;
 /// Strictly rejects non-loopback hosts, unauthorized Origins, wildcard CORS, and unauthenticated requests.
 /// All private responses include Cache-Control: no-store.
 /// </summary>
-public sealed class LoopbackServer : IDisposable
+public sealed record LocalRequest(string HttpMethod, string RawUrl, NameValueCollection Headers,
+    NameValueCollection QueryString, string Body);
+public sealed class LocalResponse
 {
-    private readonly HttpListener _listener = new();
+    public int StatusCode { get; set; } = 500;
+    public NameValueCollection Headers { get; } = new();
+    public byte[] Body { get; set; } = Array.Empty<byte>();
+}
+
+public sealed class LoopbackServer
+{
+    private readonly SemaphoreSlim _serial = new(1, 1);
     private readonly PairingAndSecurity _security;
     private readonly SyncDatabase _db;
     private readonly Func<SyncStatusSummary> _getStatus;
-    private readonly Action _triggerSync;
-    private CancellationTokenSource? _cts;
+    private readonly Func<bool> _triggerSync;
+    private readonly Func<PairedDeviceRecord, Task<bool>> _confirmPair;
+    private readonly Func<DriveBoundary,Task<bool>>? _configure;
+    private bool Active(string scope,long generation)
+    {
+        var s = _getStatus();
+        return _configure == null || (s.AccountKey != null && s.RootFolderId != null && s.LastSyncAt != null &&
+              s.Generation == generation && s.AccountKey+"::"+s.RootFolderId == scope && !s.IsPaused);
+    }
 
     public int Port { get; }
 
@@ -25,56 +42,51 @@ public sealed class LoopbackServer : IDisposable
         PairingAndSecurity security,
         SyncDatabase db,
         Func<SyncStatusSummary> getStatus,
-        Action triggerSync)
+        Func<bool> triggerSync, Func<PairedDeviceRecord, Task<bool>> confirmPair,
+        Func<DriveBoundary,Task<bool>>? configure = null)
     {
+        _configure = configure;
         Port = port;
         _security = security;
         _db = db;
         _getStatus = getStatus;
         _triggerSync = triggerSync;
-        _listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+        _confirmPair = confirmPair;
     }
 
-    public void Start()
+    public async Task<LocalResponse> DispatchAsync(LocalRequest req, CancellationToken ct = default)
     {
-        _cts = new CancellationTokenSource();
-        _listener.Start();
-        _ = Task.Run(() => AcceptLoopAsync(_cts.Token));
-    }
-
-    private async Task AcceptLoopAsync(CancellationToken ct)
-    {
-        while (!ct.IsCancellationRequested && _listener.IsListening)
+        var response = new LocalResponse();
+        if (!await _serial.WaitAsync(TimeSpan.FromSeconds(2), ct))
         {
-            try
-            {
-                var ctx = await _listener.GetContextAsync();
-                _ = Task.Run(() => HandleContextAsync(ctx), ct);
-            }
-            catch (HttpListenerException) when (ct.IsCancellationRequested) { break; }
-            catch (ObjectDisposedException) { break; }
-            catch { /* keep alive */ }
+            response.StatusCode = 503;
+            return response;
         }
+        try { await HandleContextAsync(req, response); }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            WriteJson(response, 400, new { error = "Invalid request" });
+        }
+        finally { _serial.Release(); }
+        return response;
     }
 
-    private async Task HandleContextAsync(HttpListenerContext ctx)
+    private async Task HandleContextAsync(LocalRequest req, LocalResponse res)
     {
-        var req = ctx.Request;
-        var res = ctx.Response;
         res.Headers["Cache-Control"] = "no-store, max-age=0";
         res.Headers["X-Content-Type-Options"] = "nosniff";
 
         var origin = req.Headers["Origin"];
         var host = req.Headers["Host"];
 
-        if (!PairingAndSecurity.IsLoopbackHost(host))
+        if (host != $"127.0.0.1:{Port}")
         {
-            await WriteJsonAsync(res, 403, new { error = "Forbidden Host" });
+            WriteJson(res, 403, new { error = "Forbidden Host" });
             return;
         }
-        if (origin is not null && !_security.IsAllowedOrigin(origin))
+        if (!_security.IsAllowedOrigin(origin))
         {
-            await WriteJsonAsync(res, 403, new { error = "Forbidden Origin" });
+            WriteJson(res, 403, new { error = "Forbidden Origin" });
             return;
         }
         if (origin is not null)
@@ -87,18 +99,19 @@ public sealed class LoopbackServer : IDisposable
         if (req.HttpMethod == "OPTIONS")
         {
             res.StatusCode = 204;
-            res.Close();
             return;
         }
 
-        var path = req.Url?.AbsolutePath ?? "/";
+        var path = req.RawUrl.Split('?', 2)[0];
         if (req.HttpMethod == "GET" && path == "/health")
         {
             var st = _getStatus();
-            await WriteJsonAsync(res, 200, new
+            WriteJson(res, 200, new
             {
                 ok = true,
                 helperVersion = st.HelperVersion,
+                requiresLocalConfirmation = true,
+                backgroundCatalog = _configure != null,
                 port = st.Port,
                 isPaused = st.IsPaused,
                 isSyncing = st.IsSyncing,
@@ -106,32 +119,31 @@ public sealed class LoopbackServer : IDisposable
             return;
         }
 
+        var body = req.Body;
+        if (Encoding.UTF8.GetByteCount(body) > 16384 || (req.HttpMethod != "POST" && body.Length != 0))
+        {
+            WriteJson(res, 413, new { error = "Invalid size" });
+            return;
+        }
         if (req.HttpMethod == "POST" && path == "/pair")
         {
-            if (origin is null)
-            {
-                await WriteJsonAsync(res, 403, new { error = "Origin required" });
-                return;
-            }
-            using var reader = new StreamReader(req.InputStream, Encoding.UTF8);
-            var body = await reader.ReadToEndAsync();
-            if (body.Length > 16_384)
-            {
-                await WriteJsonAsync(res, 413, new { error = "Payload too large" });
-                return;
-            }
             var doc = JsonSerializer.Deserialize<JsonElement>(body);
             var code = doc.GetProperty("pairingCode").GetString() ?? "";
             var deviceId = doc.GetProperty("deviceId").GetString() ?? "";
             var pubKey = doc.GetProperty("publicKeySpkiBase64").GetString() ?? "";
 
-            if (!_security.TryCompletePairing(code, origin, deviceId, pubKey, out var device, out var err) || device is null)
+            if (!_security.TryCompletePairing(code, origin!, deviceId, pubKey, out var device, out var err) || device is null)
             {
-                await WriteJsonAsync(res, 401, new { error = err });
+                WriteJson(res, 401, new { error = err });
+                return;
+            }
+            if (!await _confirmPair(device))
+            {
+                WriteJson(res, 403, new { paired = false, error = "未在助手確認" });
                 return;
             }
             _db.UpsertPairedDevice(device);
-            await WriteJsonAsync(res, 200, new { paired = true, deviceId = device.DeviceId, fingerprint = device.Fingerprint });
+            WriteJson(res, 200, new { paired = true, deviceId = device.DeviceId, fingerprint = device.Fingerprint });
             return;
         }
 
@@ -142,64 +154,74 @@ public sealed class LoopbackServer : IDisposable
         var sig = req.Headers["X-MedAtlas-Signature"] ?? "";
         var pairedDev = _db.GetPairedDevice(devId);
         string authErr = "";
-        if (pairedDev is null || !long.TryParse(tsStr, out var tsMs) ||
-            !_security.VerifySignedRequest(pairedDev, nonce, tsMs, req.HttpMethod, path, sig, out authErr))
+        var signedResource = req.RawUrl + "\n" + body;
+        if (pairedDev is null || origin != pairedDev.Origin || !long.TryParse(tsStr, out var tsMs) ||
+            !_security.VerifySignedRequest(pairedDev, nonce, tsMs, req.HttpMethod, signedResource, sig, out authErr))
         {
-            await WriteJsonAsync(res, 401, new { error = pairedDev is null ? "未配對的裝置" : authErr });
+            WriteJson(res, 401, new { error = pairedDev is null ? "未配對的裝置" : authErr });
             return;
         }
 
         if (req.HttpMethod == "GET" && path == "/status")
         {
-            await WriteJsonAsync(res, 200, _getStatus());
+            WriteJson(res, 200, _getStatus());
             return;
         }
 
+        if (req.HttpMethod == "POST" && path == "/configure" && _configure != null)
+        {
+            var cfg=JsonSerializer.Deserialize<DriveBoundary>(body,JsonSerializerOptions.Web);
+            var ok=cfg != null && cfg.Valid() && await _configure(cfg);
+            WriteJson(res,ok?200:409,new { configured=ok, generation=ok?_getStatus().Generation:0 });
+            return;
+        }
         if (req.HttpMethod == "GET" && path == "/delta")
         {
             var scope = req.QueryString["scope"] ?? "";
-            long.TryParse(req.QueryString["generation"], out var gen);
-            long.TryParse(req.QueryString["after"], out var after);
+            if (!long.TryParse(req.QueryString["generation"], out var gen) || gen <= 0 ||
+                !long.TryParse(req.QueryString["after"], out var after) || after < 0 ||
+                !Active(scope, gen) || !_db.IsCurrentScope(scope, gen))
+            {
+                WriteJson(res, 409, new { error = "Invalid scope or generation" });
+                return;
+            }
             var page = _db.ReadDeltaPage(scope, gen, after, 100);
-            await WriteJsonAsync(res, 200, page);
+            WriteJson(res, 200, page);
             return;
         }
 
         if (req.HttpMethod == "POST" && path == "/ack")
         {
-            using var reader = new StreamReader(req.InputStream, Encoding.UTF8);
-            var doc = JsonSerializer.Deserialize<JsonElement>(await reader.ReadToEndAsync());
+            var doc = JsonSerializer.Deserialize<JsonElement>(body);
             var scope = doc.GetProperty("scope").GetString() ?? "";
             var ackedSeq = doc.GetProperty("ackedSeq").GetInt64();
-            _db.AckDeviceCursor(pairedDev.DeviceId, scope, ackedSeq);
-            await WriteJsonAsync(res, 200, new { acked = true, ackedSeq });
+            var generation = doc.GetProperty("generation").GetInt64();
+            if (!Active(scope,generation) || !_db.AckDeviceCursor(pairedDev.DeviceId, scope, ackedSeq, generation))
+            {
+                WriteJson(res, 409, new { acked = false });
+                return;
+            }
+            WriteJson(res, 200, new { acked = true, scope, generation, ackedSeq });
             return;
         }
 
         if (req.HttpMethod == "POST" && path == "/sync-now")
         {
-            _triggerSync();
-            await WriteJsonAsync(res, 202, new { triggered = true });
+            if (!_triggerSync())
+            {
+                WriteJson(res, 503, new { triggered = false, error = "Drive 同步尚未啟用" });
+                return;
+            }
+            WriteJson(res, 202, new { triggered = true });
             return;
         }
 
-        await WriteJsonAsync(res, 404, new { error = "Not found" });
+        WriteJson(res, 404, new { error = "Not found" });
     }
 
-    private static async Task WriteJsonAsync(HttpListenerResponse res, int status, object payload)
+    private static void WriteJson(LocalResponse res, int status, object payload)
     {
         res.StatusCode = status;
-        res.ContentType = "application/json; charset=utf-8";
-        var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload));
-        res.ContentLength64 = bytes.Length;
-        await res.OutputStream.WriteAsync(bytes);
-        res.Close();
-    }
-
-    public void Dispose()
-    {
-        _cts?.Cancel();
-        if (_listener.IsListening) _listener.Stop();
-        _listener.Close();
+        res.Body = JsonSerializer.SerializeToUtf8Bytes(payload, JsonSerializerOptions.Web);
     }
 }

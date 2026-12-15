@@ -11,7 +11,7 @@ public sealed class SyncDatabase : IDisposable
     {
         var dir = Path.GetDirectoryName(dbPath);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-        _conn = new SqliteConnection($"Data Source={dbPath}");
+        _conn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = dbPath, Pooling = false }.ToString());
         _conn.Open();
         InitSchema();
     }
@@ -66,6 +66,19 @@ public sealed class SyncDatabase : IDisposable
                 size_bytes INTEGER NOT NULL,
                 created_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS applied_delta_events (
+                scope_key TEXT NOT NULL, generation INTEGER NOT NULL, batch_id TEXT NOT NULL,
+                op TEXT NOT NULL, material_id TEXT NOT NULL, target_id TEXT NOT NULL, version TEXT NOT NULL,
+                hash TEXT NOT NULL,
+                PRIMARY KEY (scope_key,generation,batch_id,op,material_id,target_id,version,hash)
+            );
+            INSERT OR IGNORE INTO applied_delta_events
+                SELECT scope_key,generation,batch_id,op,material_id,target_drive_id,version,sha256
+                FROM delta_events;
+            CREATE TABLE IF NOT EXISTS device_acks_v2 (
+                device_id TEXT NOT NULL, scope_key TEXT NOT NULL, generation INTEGER NOT NULL,
+                last_acked_seq INTEGER NOT NULL, PRIMARY KEY(device_id,scope_key,generation)
+            );
             CREATE INDEX IF NOT EXISTS idx_delta_scope_seq ON delta_events(scope_key, generation, seq);
             """;
         cmd.ExecuteNonQuery();
@@ -110,6 +123,15 @@ public sealed class SyncDatabase : IDisposable
         cmd.ExecuteNonQuery();
     }
 
+    public string? ReadDriveState(DriveBoundary cfg)
+    {
+        using var cmd=_conn.CreateCommand();
+        cmd.CommandText="SELECT drive_start_page_token FROM scope_state WHERE scope_key=$s AND generation=$g";
+        cmd.Parameters.AddWithValue("$s",cfg.Scope);
+        cmd.Parameters.AddWithValue("$g",cfg.Generation);
+        return cmd.ExecuteScalar() as string;
+    }
+
     public void CommitDeltaBatch(
         string scopeKey,
         string accountKey,
@@ -127,8 +149,13 @@ public sealed class SyncDatabase : IDisposable
                 VALUES ($sk, $ak, $rf, $gen, $tok, $at)
                 ON CONFLICT(scope_key) DO UPDATE SET
                     generation = excluded.generation,
-                    drive_start_page_token = COALESCE(excluded.drive_start_page_token, scope_state.drive_start_page_token),
-                    last_sync_at = excluded.last_sync_at;
+                    drive_start_page_token = CASE WHEN excluded.generation <> scope_state.generation
+                        THEN excluded.drive_start_page_token
+                        ELSE COALESCE(excluded.drive_start_page_token, scope_state.drive_start_page_token) END,
+                    last_sync_at = excluded.last_sync_at
+                WHERE scope_state.account_key = excluded.account_key
+                  AND scope_state.root_folder_id = excluded.root_folder_id
+                  AND scope_state.generation <= excluded.generation;
                 """;
             scopeCmd.Parameters.AddWithValue("$sk", scopeKey);
             scopeCmd.Parameters.AddWithValue("$ak", accountKey);
@@ -136,11 +163,31 @@ public sealed class SyncDatabase : IDisposable
             scopeCmd.Parameters.AddWithValue("$gen", generation);
             scopeCmd.Parameters.AddWithValue("$tok", (object?)newDrivePageToken ?? DBNull.Value);
             scopeCmd.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.ToString("O"));
-            scopeCmd.ExecuteNonQuery();
+            if (scopeCmd.ExecuteNonQuery() != 1)
+                throw new InvalidOperationException("帳號、根目錄或同步世代不符。");
         }
 
         foreach (var ev in events)
         {
+            if (ev.Scope != scopeKey || ev.Generation != generation || string.IsNullOrWhiteSpace(ev.BatchId))
+                throw new InvalidOperationException("事件與同步範圍不符。");
+            using var marker = _conn.CreateCommand();
+            marker.Transaction = tx;
+            marker.CommandText = """
+                INSERT INTO applied_delta_events
+                  (scope_key,generation,batch_id,op,material_id,target_id,version,hash)
+                VALUES ($scope,$generation,$batch,$op,$material,$target,$version,$hash)
+                ON CONFLICT DO NOTHING;
+                """;
+            marker.Parameters.AddWithValue("$scope", scopeKey);
+            marker.Parameters.AddWithValue("$generation", generation);
+            marker.Parameters.AddWithValue("$batch", ev.BatchId);
+            marker.Parameters.AddWithValue("$op", ev.Op);
+            marker.Parameters.AddWithValue("$material", ev.MaterialId);
+            marker.Parameters.AddWithValue("$target", ev.TargetDriveId);
+            marker.Parameters.AddWithValue("$version", ev.Version);
+            marker.Parameters.AddWithValue("$hash", ev.Sha256);
+            if (marker.ExecuteNonQuery() == 0) continue;
             using var evCmd = _conn.CreateCommand();
             evCmd.Transaction = tx;
             evCmd.CommandText = """
@@ -232,31 +279,41 @@ public sealed class SyncDatabase : IDisposable
         return new DeltaPageResponse(1, scopeKey, generation, afterSeq.ToString(), nextCursor, hasMore, list);
     }
 
-    public void AckDeviceCursor(string deviceId, string scopeKey, long ackedSeq)
+    public bool IsCurrentScope(string scopeKey, long generation)
+    {
+        using var cmd = _conn.CreateCommand();
+        cmd.CommandText = "SELECT 1 FROM scope_state WHERE scope_key=$sk AND generation=$gen";
+        cmd.Parameters.AddWithValue("$sk", scopeKey);
+        cmd.Parameters.AddWithValue("$gen", generation);
+        return cmd.ExecuteScalar() != null;
+    }
+
+    public bool AckDeviceCursor(string deviceId, string scopeKey, long ackedSeq, long generation = 1)
     {
         using var cmd = _conn.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO device_cursors(device_id, scope_key, last_acked_seq, updated_at)
-            VALUES ($did, $sk, $seq, $at)
-            ON CONFLICT(device_id, scope_key) DO UPDATE SET
-                last_acked_seq = MAX(device_cursors.last_acked_seq, excluded.last_acked_seq),
-                updated_at = excluded.updated_at;
+            INSERT INTO device_acks_v2(device_id,scope_key,generation,last_acked_seq)
+            SELECT $did,$sk,$gen,$seq
+            WHERE EXISTS (SELECT 1 FROM scope_state WHERE scope_key=$sk AND generation=$gen)
+              AND EXISTS (SELECT 1 FROM delta_events WHERE scope_key=$sk AND generation=$gen AND seq=$seq)
+            ON CONFLICT(device_id,scope_key,generation) DO UPDATE SET
+              last_acked_seq=MAX(device_acks_v2.last_acked_seq,excluded.last_acked_seq);
             """;
         cmd.Parameters.AddWithValue("$did", deviceId);
         cmd.Parameters.AddWithValue("$sk", scopeKey);
+        cmd.Parameters.AddWithValue("$gen", generation);
         cmd.Parameters.AddWithValue("$seq", ackedSeq);
-        cmd.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.ToString("O"));
-        cmd.ExecuteNonQuery();
+        return cmd.ExecuteNonQuery() == 1;
     }
 
-    public long GetDeviceCursor(string deviceId, string scopeKey)
+    public long GetDeviceCursor(string deviceId, string scopeKey, long generation = 1)
     {
         using var cmd = _conn.CreateCommand();
-        cmd.CommandText = "SELECT last_acked_seq FROM device_cursors WHERE device_id = $did AND scope_key = $sk";
+        cmd.CommandText = "SELECT last_acked_seq FROM device_acks_v2 WHERE device_id=$did AND scope_key=$sk AND generation=$gen";
         cmd.Parameters.AddWithValue("$did", deviceId);
         cmd.Parameters.AddWithValue("$sk", scopeKey);
-        var res = cmd.ExecuteScalar();
-        return res is long l ? l : 0;
+        cmd.Parameters.AddWithValue("$gen", generation);
+        return cmd.ExecuteScalar() is long l ? l : 0;
     }
 
     public int CountDeltaEvents(string scopeKey)

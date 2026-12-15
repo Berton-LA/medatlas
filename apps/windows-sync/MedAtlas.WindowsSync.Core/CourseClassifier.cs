@@ -33,7 +33,7 @@ public static class CourseClassifier
     private static readonly Regex ImmunoRegex = new(@"微免|微生物|免疫|\bimmuno\b|\bmicro\b|\bmhc\b|\bbcr\b|\btcr\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex MusRegex = new(@"\bmus\b|肌骨|肌肉骨骼|骨骼肌肉", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex IntRegex = new(@"\bint\b|人導|人體導論|基礎醫學整合", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex GenericFolderRegex = new(@"^(考古共筆彙整|\d+\.\s*大[一二三四五六][上下]?|上課簡報|共筆|筆記|考古|第一次考試|第二次考試)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex GenericFolderRegex = new(@"^(考古共筆彙整|(?:\d+\.\s*)?大[一二三四五六][上下]?|上課簡報|共筆|筆記|考古|第一次考試|第二次考試)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     public static CourseClassificationResult Classify(
         string folderPath,
@@ -45,11 +45,16 @@ public static class CourseClassifier
         var normName = fileName.Normalize(NormalizationForm.FormKC);
         var hay = $"{normPath} / {normName}".ToLowerInvariant();
 
-        if (userRules is not null)
+        if (userRules is not null && !string.IsNullOrEmpty(scopeKey))
         {
-            var matched = userRules.FirstOrDefault(r =>
-                (string.IsNullOrEmpty(scopeKey) || r.ScopeKey == scopeKey) &&
-                normPath.StartsWith(r.FolderPath.Normalize(NormalizationForm.FormKC), StringComparison.OrdinalIgnoreCase));
+            var pathKey = normPath.TrimEnd('/');
+            var matched = userRules.Where(r => r.ScopeKey == scopeKey)
+                .Select(r => (Rule: r, Prefix: r.FolderPath.Normalize(NormalizationForm.FormKC).TrimEnd('/')))
+                .Where(x => x.Prefix.Length > 0 &&
+                    (pathKey.Equals(x.Prefix, StringComparison.OrdinalIgnoreCase) ||
+                     pathKey.StartsWith(x.Prefix + "/", StringComparison.OrdinalIgnoreCase)))
+                .OrderByDescending(x => x.Prefix.Length)
+                .Select(x => x.Rule).FirstOrDefault();
             if (matched is not null)
             {
                 return new CourseClassificationResult(
@@ -98,8 +103,8 @@ public static class CourseClassifier
         {
             var candidate = normPath
                 .Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .FirstOrDefault(s => !GenericFolderRegex.IsMatch(s));
-            if (!string.IsNullOrWhiteSpace(candidate) && candidate.Length is >= 2 and <= 32)
+                .FirstOrDefault(s => s != normName && !GenericFolderRegex.IsMatch(s));
+            if (!string.IsNullOrWhiteSpace(candidate) && candidate.Length is >= 2 and <= 32 && Regex.IsMatch(candidate, @"[\p{L}\p{N}]"))
             {
                 var slug = "CUSTOM_" + Regex.Replace(candidate, @"[^\p{L}\p{N}]+", "_").Trim('_');
                 return new CourseClassificationResult(

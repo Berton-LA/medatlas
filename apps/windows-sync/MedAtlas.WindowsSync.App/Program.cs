@@ -1,125 +1,254 @@
-using System.Runtime.InteropServices;
+using System.Text.Json;
 using MedAtlas.WindowsSync.Core;
+using Microsoft.Win32;
 
 namespace MedAtlas.WindowsSync.App;
 
 internal static class Program
 {
-    private const int DefaultPort = 11436;
-
-    public static async Task<int> Main(string[] args)
+    [STAThread]
+    public static int Main(string[] args)
     {
-        using var mutex = new Mutex(true, @"Local\MedAtlasWindowsSync_SingleInstance_v1", out var createdNew);
-        if (!createdNew)
+        if(args.Contains("--self-test"))return Smoke().GetAwaiter().GetResult();
+        using var mutex=new Mutex(false,@"Local\MedAtlasWindowsSync_SingleInstance_v1",out var created);
+        if(!created){MessageBox.Show("助手已開啟，請在通知區按兩下 MedAtlas。");return 0;}
+        ApplicationConfiguration.Initialize();
+        try
         {
-            Console.WriteLine("MedAtlas Windows 本機同步助手已在執行中（單一執行個體保護）。");
+            using var window=new SyncWindow(args.Contains("--tray"));
+            Application.Run(window);
             return 0;
         }
-
-        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var baseDir = Path.Combine(localAppData, "MedAtlasWindowsSync");
-        Directory.CreateDirectory(baseDir);
-
-        var dbPath = Path.Combine(baseDir, "sync_state.db");
-        using var db = new SyncDatabase(dbPath);
-        var secrets = new DpapiSecretStore(baseDir);
-        var security = new PairingAndSecurity();
-
-        var isPaused = false;
-        var isSyncing = false;
-        string? lastSyncAt = null;
-        string? lastError = null;
-        var cts = new CancellationTokenSource();
-
-        void TriggerSync()
-        {
-            if (isPaused || isSyncing) return;
-            isSyncing = true;
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await Task.Delay(150, cts.Token);
-                    lastSyncAt = DateTimeOffset.UtcNow.ToString("O");
-                    lastError = null;
-                }
-                catch (Exception ex)
-                {
-                    lastError = ex.Message;
-                }
-                finally
-                {
-                    isSyncing = false;
-                }
-            });
-        }
-
-        SyncStatusSummary GetStatus()
-        {
-            var freeBytes = 0L;
-            try
-            {
-                var root = Path.GetPathRoot(baseDir);
-                if (!string.IsNullOrEmpty(root)) freeBytes = new DriveInfo(root).AvailableFreeSpace;
-            }
-            catch { /* ignore */ }
-
-            return new SyncStatusSummary(
-                "12.5.0",
-                "127.0.0.1",
-                DefaultPort,
-                isPaused,
-                isSyncing,
-                secrets.GetSecret("drive_account_key"),
-                secrets.GetSecret("drive_root_folder_id"),
-                1,
-                lastSyncAt,
-                null,
-                lastError,
-                0,
-                0,
-                freeBytes);
-        }
-
-        using var server = new LoopbackServer(DefaultPort, security, db, GetStatus, TriggerSync);
-        server.Start();
-
-        var pairingCode = security.StartPairingSession(TimeSpan.FromMinutes(10));
-        Console.WriteLine("==========================================================");
-        Console.WriteLine(" MedAtlas Windows 本機同步助手 v12.5.0（NT$0 免付費版）");
-        Console.WriteLine("==========================================================");
-        Console.WriteLine($" 本機回環位址：http://127.0.0.1:{DefaultPort}");
-        Console.WriteLine($" 資料目錄：{baseDir}");
-        Console.WriteLine($" 一次性配對碼（10 分鐘內有效）：{pairingCode}");
-        Console.WriteLine(" 提示：僅限 https://berton-la.github.io 連線，絕不監聽 0.0.0.0。");
-        Console.WriteLine("----------------------------------------------------------");
-
-        if (args.Contains("--daemon"))
-        {
-            using var timer = new PeriodicTimer(TimeSpan.FromMinutes(30));
-            Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
-            try
-            {
-                while (await timer.WaitForNextTickAsync(cts.Token))
-                {
-                    TriggerSync();
-                }
-            }
-            catch (OperationCanceledException) { }
-        }
-        else if (!Console.IsInputRedirected)
-        {
-            Console.WriteLine("指令：[s] 立即檢查  [p] 暫停/繼續  [c] 產生新配對碼  [q] 退出");
-            while (!cts.IsCancellationRequested)
-            {
-                var key = Console.ReadKey(intercept: true).KeyChar;
-                if (key is 'q' or 'Q') break;
-                if (key is 's' or 'S') { TriggerSync(); Console.WriteLine("已觸發增量同步檢查。"); }
-                if (key is 'p' or 'P') { isPaused = !isPaused; Console.WriteLine(isPaused ? "已暫停背景同步。" : "已恢復背景同步。"); }
-                if (key is 'c' or 'C') { Console.WriteLine($"新一次性配對碼：{security.StartPairingSession(TimeSpan.FromMinutes(10))}"); }
-            }
-        }
-
+        catch {MessageBox.Show("無法開啟本機設定，請確認目前 Windows 使用者和資料夾權限。");return 1;}
+    }
+    static async Task<int> Smoke()
+    {
+        using var db=new SyncDatabase(":memory:");
+        var api=new LoopbackServer(11436,new(),db,()=>new("12.5.2","127.0.0.1",11436,false,false,null,null,1,null,null,null,0,0,0),()=>false,_=>Task.FromResult(false));
+        await using var app=WindowsLocalHost.Create(api);
+        await app.StartAsync();
+        using var http=new HttpClient(new HttpClientHandler{UseProxy=false});
+        const string url="http://127.0.0.1:11436/health";
+        if((int)(await http.GetAsync(url)).StatusCode!=403)return 1;
+        http.DefaultRequestHeaders.Add("Origin",PairingAndSecurity.OfficialOrigin);
+        if(!(await http.GetStringAsync(url)).Contains("12.5.2"))return 2;
+        if((int)(await http.GetAsync("http://127.0.0.1:11436/status")).StatusCode!=401)return 3;
+        await app.StopAsync();
+        Console.WriteLine("PASS loopback health, origin, signed status required");
         return 0;
+    }
+}
+
+internal sealed class SyncWindow:Form
+{
+    readonly string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MedAtlasWindowsSync");
+    readonly HttpClient http=new(new HttpClientHandler{AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(60)};
+    readonly GoogleCatalog google;
+    readonly DpapiSecretStore store;
+    readonly PairingAndSecurity pairing=new();
+    readonly CancellationTokenSource stop=new();
+    readonly System.Windows.Forms.Timer timer=new(){Interval=30*60*1000};
+    readonly NotifyIcon tray=new(){Icon=SystemIcons.Application,Text="MedAtlas 教材同步",Visible=true};
+    readonly Label message=new(){Width=555,Height=80};
+    readonly Label code=new(){Width=555,Height=32};
+    Button? pause;
+    readonly TextBox mail=new(){Width=440,PlaceholderText="輸入 Google Drive 帳號信箱，登入時會核對"};
+    DriveGrant? grant;
+    DriveBoundary? cfg;
+    volatile bool busy,paused;
+    bool exit;
+    CancellationTokenSource? scan;
+    volatile SyncStatusSummary state=new("12.5.2","127.0.0.1",11436,false,false,null,null,1,null,null,null,0,0,0);
+    const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
+    string DbPath=>Path.Combine(dir,"catalog-v2.db");
+
+    public SyncWindow(bool startHidden)
+    {
+        google=new(http);
+        store=new(dir);
+        grant=Read<DriveGrant>("grant");
+        cfg=Read<DriveBoundary>("boundary");
+        paused=store.GetSecret("paused")=="yes";
+        Text="MedAtlas 12.5.2    |    Google Drive 唯讀同步";
+        AutoScaleMode=AutoScaleMode.Dpi;
+        Font=new Font("Microsoft JhengHei UI",10);
+        ClientSize=new Size(620,500);
+        StartPosition=FormStartPosition.CenterScreen;
+        var panel=new FlowLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(18),AutoScroll=true,FlowDirection=FlowDirection.TopDown,WrapContents=false};
+        Controls.Add(panel);
+        void Hint(string txt)=>panel.Controls.Add(new Label{Text=txt,Width=550,Height=36});
+        Button Add(string title,EventHandler action)
+        {
+            Button b=new(){Text=title,AutoSize=true,Padding=new Padding(8,4,8,4)};
+            b.Click+=action;panel.Controls.Add(b);return b;
+        }
+        Hint("每 30 分鐘檢查變更，每日核對教材清冊。關閉視窗後留在通知區，電腦關機時暫停。");
+        panel.Controls.Add(mail);
+        Add("1   選取 Desktop OAuth JSON 並登入 Google",async (_,_)=>await Login());
+        Add("2   產生配對碼",(_,_)=>code.Text="本機配對碼    "+pairing.StartPairingSession(TimeSpan.FromMinutes(10))+"    ·    10 分鐘內有效，限用一次");
+        panel.Controls.Add(code);
+        Hint("3   在 MedAtlas 首頁配對，選「啟用教材清冊同步」，回此視窗核准。");
+        Add("立即更新清冊",async (_,_)=>await RunScan(true));
+        pause=Add(paused?"繼續同步":"暫停同步",async (sender,_)=>{
+            try {store.SetSecret("paused",paused?"no":"yes");}
+            catch {message.Text="無法保存暫停設定。";return;}
+            paused=!paused;
+            ((Button)sender!).Text=paused?"繼續同步":"暫停同步";
+            if(paused){scan?.Cancel();Status("已暫停。");}else await RunScan();
+        });
+        var startup=new CheckBox{Text="登入 Windows 後在背景啟動",AutoSize=true};
+        try {using var k=Registry.CurrentUser.OpenSubKey(RunKey);startup.Checked=k?.GetValue("MedAtlasSync")!=null;}
+        catch { startup.Enabled=false; }
+        startup.Click+=(_,_)=>{
+            try {
+                using var k=Registry.CurrentUser.CreateSubKey(RunKey);
+                if(startup.Checked)k.SetValue("MedAtlasSync","\""+Environment.ProcessPath+"\" --tray");
+                else k.DeleteValue("MedAtlasSync",false);
+            } catch {startup.Checked=!startup.Checked;message.Text="目前無法修改登入啟動設定。";}
+        };
+        panel.Controls.Add(startup);
+        panel.Controls.Add(message);
+        tray.DoubleClick+=(_,_)=>Reveal();
+        tray.ContextMenuStrip=new();
+        tray.ContextMenuStrip.Items.Add("開啟",null,(_,_)=>Reveal());
+        tray.ContextMenuStrip.Items.Add("中斷本機授權",null,(_,_)=>{
+            if(busy||MessageBox.Show("移除本機 Google 授權與同步設定？雲端授權可另至 Google 帳戶撤銷。","MedAtlas",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+            try{store.DeleteSecret("grant"); grant=null; cfg=null;store.DeleteSecret("boundary");Status("已中斷。");}
+            catch{Status("請確認設定權限。");}
+        });
+        tray.ContextMenuStrip.Items.Add("結束",null,(_,_)=>{exit=true;Close();});
+        FormClosing+=(_,e)=>{if(!exit && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();}};
+        FormClosed+=(_,_)=>{timer.Stop();stop.Cancel();tray.Dispose();http.Dispose();};
+        timer.Tick+=async (_,_)=>await RunScan();
+        Shown+=async (_,_)=>{
+            if(startHidden&&cfg!=null)Hide();
+            try {
+                using var db=new SyncDatabase(DbPath);
+                var api=new LoopbackServer(11436,pairing,db,()=>state,Trigger,
+                    d=>OnWindow(()=>Task.FromResult(Confirm($"配對來源 {d.Origin}\n請比對網頁指紋 {d.Fingerprint}，確認相同才同意。"))),
+                    c=>OnWindow(()=>Configure(c)));
+                await using var host=WindowsLocalHost.Create(api);
+                await host.StartAsync(stop.Token);
+                timer.Start();
+                await RunScan();
+                await Task.Delay(Timeout.Infinite,stop.Token);
+            } catch(OperationCanceledException) when(stop.IsCancellationRequested){}
+              catch {timer.Stop();Reveal();Status("助手啟動失敗，請檢查本機 11436 連接埠和資料夾權限。");}
+        };
+    }
+
+    T? Read<T>(string key) where T:class => store.GetSecret(key) is string json?JsonSerializer.Deserialize<T>(json):null;
+    void Reveal(){Show();WindowState=FormWindowState.Normal;Activate();}
+    bool Confirm(string text)
+    {
+        Reveal();
+        var deadline=Environment.TickCount64+60000;
+        return MessageBox.Show(this,text,"MedAtlas",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes
+            && Environment.TickCount64<deadline;
+    }
+    Task<bool> OnWindow(Func<Task<bool>> action)
+    {
+        var pending=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        BeginInvoke(async ()=>{try{pending.TrySetResult(await action());}catch{pending.TrySetResult(false);}});
+        return pending.Task;
+    }
+    void Status(string text,string? error=null)
+    {
+        state=state with {AccountKey=grant?.AccountKey,RootFolderId=grant==null?null:cfg?.RootFolderId,
+            Generation=cfg?.Generation??1,IsSyncing=busy,IsPaused=paused,LastError=error};
+        message.Text=text;
+        if(pause!=null)pause.Text=paused?"繼續同步":"暫停同步";
+    }
+    async Task Login()
+    {
+        if(busy)return;
+        var email=mail.Text.Trim();
+        if(!System.Net.Mail.MailAddress.TryCreate(email,out var addr)||addr.Address!=email){message.Text="請先輸入要比對的 Google 信箱。";return;}
+        using var pick=new OpenFileDialog{Filter="Desktop OAuth JSON|*.json",RestoreDirectory=true};
+        if(pick.ShowDialog(this)!=DialogResult.OK)return;
+        busy=true;
+        try {
+            Status("請在 Google 瀏覽器視窗完成唯讀授權。");
+            var g=await DesktopLogin.Authorize(pick.FileName,email,google,stop.Token);
+            if((cfg!=null&&cfg.AccountKey!=g.AccountKey)||(grant!=null&&grant.AccountKey!=g.AccountKey))throw new UnauthorizedAccessException();
+            store.SetSecret("grant",JsonSerializer.Serialize(g));grant=g;
+        } catch {busy=false;Status("未變更設定。請確認 Desktop JSON、Google 信箱、授權與 Windows 加密權限。");return;}
+        busy=false;
+        await RunScan();
+    }
+    async Task<string> Token(CancellationToken ct)
+    {
+        var g=grant??throw new UnauthorizedAccessException();
+        var t=await google.Exchange(new(){["client_id"]=g.ClientId,["client_secret"]=g.ClientSecret,
+            ["refresh_token"]=g.RefreshToken,["grant_type"]="refresh_token"},ct);
+        if(!string.IsNullOrEmpty(t.Refresh) && t.Refresh!=g.RefreshToken){
+            var next=g with {RefreshToken=t.Refresh};
+            store.SetSecret("grant",JsonSerializer.Serialize(next)); grant=next;
+        }
+        return t.Access;
+    }
+    async Task<bool> Configure(DriveBoundary incoming)
+    {
+        if(busy||grant==null||incoming.AccountKey!=grant.AccountKey){Reveal();message.Text="請先登入與網站相同的 Drive 帳號，並等候掃描結束。";return false;}
+        busy=true;
+        var accepted=false;
+        try {
+            var next=incoming with {Generation=Math.Max(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),(cfg?.Generation??0)+1)};
+            using var limit=CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+            limit.CancelAfter(TimeSpan.FromSeconds(100));
+            var name=await google.CheckRoot(next,await Token(limit.Token),limit.Token);
+            if(!Confirm($"允許背景掃描「{name}」及網頁已核准的 {next.ApprovedFolders.Length} 個外部資料夾？\n僅同步教材清冊到已配對的瀏覽器，不下載原檔。\n根目錄 ID {next.RootFolderId}"))return false;
+            limit.Token.ThrowIfCancellationRequested();
+            store.SetSecret("boundary",JsonSerializer.Serialize(next));
+            cfg=next;
+            state=state with {LastSyncAt=null,TotalIndexedMaterials=0};
+            accepted=true;
+            return true;
+        } catch {message.Text="設定未生效。請確認 Drive 帳號、根目錄和連線。";return false;}
+        finally{busy=false;if(accepted){Status("已更新範圍。");BeginInvoke(async ()=>await RunScan());}}
+    }
+    bool Trigger()
+    {
+        if(busy||paused||state.RootFolderId==null)return false;
+        BeginInvoke(async ()=>await RunScan());return true;
+    }
+    async Task RunScan(bool force=false)
+    {
+        if(busy)return;
+        if(paused){Status("已暫停。");return;}
+        if(grant==null){Status("請先在本機登入 Google。");return;}
+        if(cfg==null){Status("Google 已連結。請到 MedAtlas 首頁配對並核准教材範圍。");return;}
+        var active=cfg;
+        busy=true;
+        scan=CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+        scan.CancelAfter(TimeSpan.FromMinutes(45));
+        var ct=scan.Token;
+        Status("正在讀取 Drive 清冊，完整掃描成功後才送到網站。");
+        string result="已暫停。";string? failure=null;
+        try {
+            var token=await Token(ct);
+            var summary=await Task.Run(async ()=>{
+                using var db=new SyncDatabase(DbPath);
+                return await google.Update(db,active,token,ct,force);
+            },ct);
+            state=state with {LastSyncAt=DateTimeOffset.UtcNow.ToString("O"),TotalIndexedMaterials=summary.Total};
+            result=$"{DateTime.Now:g}   清冊 {summary.Total} 筆，未展開捷徑 {summary.Pending} 個。";
+        }
+        catch(DirectoryNotFoundException){
+            paused=true;
+            try{store.SetSecret("paused","yes");}catch{}
+            failure="根目錄或捷徑的權限已變更。請核對範圍後繼續。";
+        }
+        catch(UnauthorizedAccessException){
+            paused=true;
+            try{store.SetSecret("paused","yes");}catch{}
+            failure="授權失效或帳號不符。請重新登入並繼續同步。";
+        }
+        catch(OperationCanceledException) when(paused||stop.IsCancellationRequested){}
+        catch {failure="更新失敗，保留上次清冊。請確認網路與根目錄權限，稍後自動重試。";}
+        finally {
+            busy=false;scan.Dispose();scan=null;
+            if(!stop.IsCancellationRequested)Status(failure??(paused?"已暫停。":result),failure);
+        }
     }
 }

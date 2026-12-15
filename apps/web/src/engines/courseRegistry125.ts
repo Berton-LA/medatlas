@@ -97,12 +97,13 @@ export function classifyMaterialCourse125(params: {
   const hay = `${normPath} / ${normName}`.toLowerCase();
 
   // 1. User-verified folder rule takes highest priority
-  const rules = params.userRules ?? loadUserFolderCourseRules(params.scopeKey);
-  const matchedUserRule = rules.find(
-    (r) =>
-      (!params.scopeKey || r.scopeKey === params.scopeKey) &&
-      normPath.toLowerCase().startsWith(r.folderPath.normalize('NFKC').toLowerCase())
-  );
+  const rules = params.scopeKey ? (params.userRules ?? loadUserFolderCourseRules(params.scopeKey)) : [];
+  const pathKey = normPath.toLowerCase().replace(/\/+$/, '');
+  const matchedUserRule = rules
+    .filter(r => r.scopeKey === params.scopeKey && typeof r.folderPath === 'string')
+    .map(r => ({ r, prefix: r.folderPath.normalize('NFKC').toLowerCase().replace(/\/+$/, '') }))
+    .filter(({ prefix }) => prefix && (pathKey === prefix || pathKey.startsWith(prefix + '/')))
+    .sort((a, b) => b.prefix.length - a.prefix.length)[0]?.r;
   if (matchedUserRule) {
     return {
       primaryCourseId: matchedUserRule.courseId,
@@ -172,9 +173,9 @@ export function classifyMaterialCourse125(params: {
     const segments = normPath
       .split('/')
       .map((s) => s.trim())
-      .filter((s) => s && !/^(考古共筆彙整|\d+\.\s*大[一二三四五六][上下]?|上課簡報|共筆|筆記|考古|第一次考試|第二次考試)$/i.test(s));
+      .filter((s) => s && s !== normName && !/^(考古共筆彙整|(?:\d+\.\s*)?大[一二三四五六][上下]?|上課簡報|共筆|筆記|考古|第一次考試|第二次考試)$/i.test(s));
     const candidate = segments[0];
-    if (candidate && candidate.length >= 2 && candidate.length <= 32) {
+    if (candidate && candidate.length >= 2 && candidate.length <= 32 && /[\p{L}\p{N}]/u.test(candidate)) {
       const slug = `CUSTOM_${candidate.replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_|_$/g, '')}`;
       return {
         primaryCourseId: slug,

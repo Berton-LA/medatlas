@@ -7,11 +7,45 @@ namespace MedAtlas.WindowsSync.Tests;
 
 public class Stage125CoreTests
 {
+    [Fact]
+    public async Task PreviewRequiresLocalApprovalAndDoesNotReportFakeDriveSync()
+    {
+        using var db = new SyncDatabase(":memory:");
+        var sec = new PairingAndSecurity();
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var spki = Convert.ToBase64String(key.ExportSubjectPublicKeyInfo());
+        bool allow = false;
+        var api = new LoopbackServer(11436, sec, db,
+            () => new SyncStatusSummary("test", "127.0.0.1", 11436, false, false, null, null,
+                1, null, null, null, 0, 0, 10), () => false, _ => Task.FromResult(allow));
+        var headers = new System.Collections.Specialized.NameValueCollection {
+            ["Origin"] = PairingAndSecurity.OfficialOrigin, ["Host"] = "127.0.0.1:11436" };
+        LocalRequest PairRequest() => new("POST", "/pair", headers, new(),
+            System.Text.Json.JsonSerializer.Serialize(new {
+                pairingCode = sec.StartPairingSession(), deviceId = "test", publicKeySpkiBase64 = spki }));
+        Assert.Equal(403, (await api.DispatchAsync(PairRequest())).StatusCode);
+        Assert.Null(db.GetPairedDevice("test"));
+        allow = true;
+        Assert.Equal(200, (await api.DispatchAsync(PairRequest())).StatusCode);
+        Assert.NotNull(db.GetPairedDevice("test"));
+        var nonce = Guid.NewGuid().ToString();
+        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var payload = Encoding.UTF8.GetBytes($"POST\n/sync-now\n\n{timestamp}\n{nonce}");
+        headers["X-MedAtlas-Device-Id"] = "test";
+        headers["X-MedAtlas-Timestamp"] = timestamp.ToString();
+        headers["X-MedAtlas-Nonce"] = nonce;
+        headers["X-MedAtlas-Signature"] = Convert.ToBase64String(key.SignData(payload,
+            HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
+        var sync = new LocalRequest("POST", "/sync-now", headers, new(), "");
+        Assert.Equal(503, (await api.DispatchAsync(sync)).StatusCode);
+        Assert.Equal(401, (await api.DispatchAsync(sync)).StatusCode);
+    }
+
     [Theory]
     [InlineData("考古共筆彙整/INF/病毒學講義.pdf", "病毒學講義.pdf", "INF", false)]
     [InlineData("考古共筆彙整/PUL/肺臟組織切片.pdf", "肺臟切片.pdf", "PUL", true)]
     [InlineData("考古共筆彙整/大二下/神經解剖學/跑台重點.pdf", "跑台重點.pdf", "NEURO_ANATOMY_LAB", true)]
-    [InlineData("考古共筆彙整/大三/藥理學/抗高血壓藥物.pdf", "抗高血壓藥物.pdf", "CUSTOM_大三", false)]
+    [InlineData("考古共筆彙整/大三/藥理學/抗高血壓藥物.pdf", "抗高血壓藥物.pdf", "CUSTOM_藥理學", false)]
     public void CourseClassifier_DisambiguatesAndDiscoversNewCourses(
         string folderPath, string fileName, string expectedPrimary, bool expectedLab)
     {
@@ -64,6 +98,15 @@ public class Stage125CoreTests
 
             db.CommitDeltaBatch("acct_1::root_1", "acct_1", "root_1", 1, "tok_2", new[] { ev });
 
+            db.CommitDeltaBatch("acct_1::root_1", "acct_1", "root_1", 1, "tok_2", new[] { ev });
+            Assert.Equal(1, db.CountDeltaEvents(ev.Scope));
+            Assert.Throws<InvalidOperationException>(() =>
+                db.CommitDeltaBatch(ev.Scope, "acct_1", "root_1", 1, "bad",
+                    new[] { ev with { BatchId = "b2" }, ev with { Scope = "other" } }));
+            Assert.Equal(1, db.CountDeltaEvents(ev.Scope));
+            Assert.False(db.AckDeviceCursor("ipad_1", ev.Scope, 99));
+            Assert.False(db.AckDeviceCursor("ipad_1", ev.Scope, 1, 2));
+
             var page = db.ReadDeltaPage("acct_1::root_1", 1, 0, 50);
             Assert.Single(page.Events);
             Assert.Equal("mat_1", page.Events[0].MaterialId);
@@ -73,6 +116,11 @@ public class Stage125CoreTests
 
             var afterAck = db.ReadDeltaPage("acct_1::root_1", 1, 1, 50);
             Assert.Empty(afterAck.Events);
+            db.CommitDeltaBatch(ev.Scope, "acct_1", "root_1", 2, null, new[] { ev with { Generation = 2 } });
+            Assert.False(db.AckDeviceCursor("ipad_1", ev.Scope, 1, 1));
+            Assert.Equal(0, db.GetDeviceCursor("ipad_1", ev.Scope, 2));
+            Assert.Throws<InvalidOperationException>(() =>
+                db.CommitDeltaBatch(ev.Scope, "acct_1", "root_1", 1, "old", new[] { ev }));
         }
         finally
         {

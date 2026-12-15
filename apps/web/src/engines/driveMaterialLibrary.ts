@@ -1939,7 +1939,7 @@ export function scanLocalFolderFileList(
   });
 }
 
-function summarizeInventoryReport(params: {
+export function summarizeInventoryReport(params: {
   rootFolderId?: string;
   rootFolderLabel: string;
   authMode: DriveInventoryReport['authMode'];

@@ -1,3 +1,4 @@
+import {watchWindowsCatalog} from './engines/windowsCatalog';
 import { useCallback, useEffect, useState } from 'react';
 import {
   Home,
@@ -61,6 +62,7 @@ type NavTab = 'home' | 'courses' | 'lab_center' | 'reader' | 'qbank' | 'labs' | 
 type LabCenterSubTab = 'import_drive' | 'gallery' | 'ospe' | 'compare' | 'offline_pack';
 
 export default function App() {
+  useEffect(watchWindowsCatalog, []);
   const [tab, setTab] = useState<NavTab>('home');
   const [labInitialTab, setLabInitialTab] = useState<'mus' | 'int' | 'immuno'>('mus');
   const [labReturnTab, setLabReturnTab] = useState<'home' | 'courses' | 'lab_center' | 'reader' | 'qbank' | null>(null);

@@ -3,7 +3,7 @@ import {
   classifyMaterialCourse125,
   type UserFolderCourseRule,
 } from '../engines/courseRegistry125';
-import { probeWindowsSyncHelper } from '../engines/windowsSyncClient';
+import { probeWindowsSyncHelper, pullAndAckWindowsDeltas } from '../engines/windowsSyncClient';
 
 describe('Stage 12.5 · T01 & T15 Dynamic Course Registry & Multi-Label Disambiguation', () => {
   it('disambiguates INF virus, PUL lung histology (multi-label), 神經解剖 != MUS, and 跑台 != 大體', () => {
@@ -37,7 +37,7 @@ describe('Stage 12.5 · T01 & T15 Dynamic Course Registry & Multi-Label Disambig
       fileName: '抗高血壓藥物.pdf',
     });
     expect(custom.isUnclassified).toBe(false);
-    expect(custom.primaryCourseId).toContain('CUSTOM_');
+    expect(custom.primaryCourseId).toBe('CUSTOM_藥理學');
 
     const rules: UserFolderCourseRule[] = [
       {
@@ -49,6 +49,13 @@ describe('Stage 12.5 · T01 & T15 Dynamic Course Registry & Multi-Label Disambig
         updatedAt: '2026-12-15T00:00:00Z',
       },
     ];
+
+    for (const [path, scopeKey] of [['未整理新課', ''], ['未整理新課備份', 'acct_a::root_1']]) {
+      const result = classifyMaterialCourse125({
+        folderPath: '考古共筆彙整/' + path, fileName: '講義.pdf', scopeKey, userRules: rules,
+      });
+      expect(result.matchedRule).not.toBe('user_folder_rule');
+    }
 
     // Same scope -> applies user rule
     const applied = classifyMaterialCourse125({
@@ -76,5 +83,41 @@ describe('Stage 12.5 · T12/T14 Windows Sync Helper Graceful Degradation', () =>
     const res = await probeWindowsSyncHelper('http://127.0.0.1:59999', 250);
     expect(res.reachable).toBe(false);
     expect(res.reason).toContain('本裝置無法查詢助手');
+  });
+});
+
+describe('Stage 12.5.1 · Windows delta receipt', () => {
+  const event = { schemaVersion: 1, scope: 's', generation: 2, batchId: 'b', sequence: 4,
+    cursor: '4', op: 'disable', materialId: 'a' };
+  const page = { schemaVersion: 1, scope: 's', generation: 2, cursor: '0', nextCursor: '4',
+    hasMore: false, events: [event] };
+  const params = { scopeKey: 's', generation: 2, afterSeq: 0, onApplyBatch: async () => {} };
+  const receipt = { acked: true, scope: 's', generation: 2, ackedSeq: 4 };
+  it('requires persistence then a matching receipt', async () => {
+    const log: string[] = [];
+    const result = await pullAndAckWindowsDeltas({
+      ...params, onApplyBatch: async () => { log.push('commit'); },
+    }, async method => {
+      log.push(method);
+      return Response.json(method === 'GET' ? page : receipt);
+    });
+    expect(log).toEqual(['GET', 'commit', 'POST']);
+    expect(result).toEqual({ appliedCount: 1, nextSeq: 4 });
+  });
+  it('rejects invalid pages before writing', async () => {
+    let applied = false;
+    for (const invalid of [{ Events: [] }, { ...page, scope: 'other' }, { ...page, generation: 1 },
+      { ...page, events: [event, event] }, { ...page, events: [], hasMore: true }]) {
+      await expect(pullAndAckWindowsDeltas({
+        ...params, onApplyBatch: async () => { applied = true; },
+      }, async () => Response.json(invalid))).rejects.toThrow();
+    }
+    expect(applied).toBe(false);
+  });
+  it('fails on a rejected GET, ACK or mismatched receipt', async () => {
+    await expect(pullAndAckWindowsDeltas(params, async () => new Response(null, { status: 401 }))).rejects.toThrow();
+    for (const bad of [new Response(null, { status: 409 }), Response.json({ ...receipt, generation: 3 })]) {
+      await expect(pullAndAckWindowsDeltas(params, async m => m === 'GET' ? Response.json(page) : bad)).rejects.toThrow();
+    }
   });
 });

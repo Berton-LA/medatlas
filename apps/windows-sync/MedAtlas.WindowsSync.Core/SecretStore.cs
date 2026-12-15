@@ -50,7 +50,10 @@ public sealed class DpapiSecretStore : ISecretStore
             aes.Encrypt(nonce, plain, body, tag);
             cipher = nonce.Concat(tag).Concat(body).ToArray();
         }
-        File.WriteAllBytes(PathFor(key), cipher);
+        var path = PathFor(key);
+        var staging = path + "." + Guid.NewGuid().ToString("N");
+        try { File.WriteAllBytes(staging, cipher); File.Move(staging, path, true); }
+        finally { File.Delete(staging); }
     }
 
     public string? GetSecret(string key)

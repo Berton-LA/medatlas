@@ -47,6 +47,7 @@ public sealed class PairingAndSecurity
         return h is "127.0.0.1" or "localhost";
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
     public string StartPairingSession(TimeSpan? ttl = null)
     {
         var code = RandomNumberGenerator.GetInt32(100000, 999999).ToString();
@@ -56,6 +57,7 @@ public sealed class PairingAndSecurity
         return code;
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
     public bool TryCompletePairing(
         string pairingCode,
         string origin,
@@ -94,7 +96,14 @@ public sealed class PairingAndSecurity
         try
         {
             using var ecdsa = ECDsa.Create();
-            ecdsa.ImportSubjectPublicKeyInfo(Convert.FromBase64String(publicKeySpkiBase64), out _);
+            var spki = Convert.FromBase64String(publicKeySpkiBase64);
+            ecdsa.ImportSubjectPublicKeyInfo(spki, out int consumed);
+            if (consumed != spki.Length || string.IsNullOrWhiteSpace(deviceId) || deviceId.Length > 80 ||
+                ecdsa.ExportParameters(false).Curve.Oid.Value != ECCurve.NamedCurves.nistP256.Oid.Value)
+            {
+                error = "無效的裝置識別或金鑰格式。";
+                return false;
+            }
         }
         catch
         {
@@ -139,12 +148,14 @@ public sealed class PairingAndSecurity
         }
 
         var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        if (Math.Abs(nowMs - timestampMs) > 120_000)
+        if (timestampMs < nowMs - 120_000 || timestampMs > nowMs + 120_000 || string.IsNullOrEmpty(nonce) || nonce.Length > 128)
         {
             error = "請求時間戳過期（超過 120 秒）。";
             return false;
         }
 
+        foreach (var item in _usedNonces)
+            if (item.Value < DateTimeOffset.UtcNow) _usedNonces.TryRemove(item.Key, out _);
         var nonceKey = $"{device.DeviceId}::{nonce}";
         if (!_usedNonces.TryAdd(nonceKey, DateTimeOffset.UtcNow.AddMinutes(5)))
         {

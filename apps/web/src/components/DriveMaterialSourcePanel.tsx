@@ -1,3 +1,4 @@
+import { classifyMaterialCourse125 } from '../engines/courseRegistry125';
 import {
   getExpectedMaterialAccountKey,
   invalidateMaterialSessionCache,
@@ -81,7 +82,6 @@ interface Props {
 
 // Private local-only browser keys (NEVER exported to Git, NEVER stores OAuth access tokens!)
 const PRIVATE_FOLDER_REF_KEY = 'medatlas_private_drive_folder_ref_local_only';
-const INVENTORY_INDEX_KEY = 'medatlas_drive_material_inventory_v2';
 const SELECTED_COURSES_KEY = 'medatlas_drive_selected_courses_v1';
 const ACCOUNT_KEY_CACHE = 'medatlas_drive_account_key_local_v1';
 
@@ -144,14 +144,7 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
     return ['IMMUNO_MICRO', 'INT', 'MUS', 'SCHEDULE_INFO'];
   });
 
-  const [inventory, setInventory] = useState<DriveInventoryReport | null>(() => {
-    try {
-      const raw = window.localStorage.getItem(INVENTORY_INDEX_KEY);
-      return raw ? (JSON.parse(raw) as DriveInventoryReport) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [inventory, setInventory] = useState<DriveInventoryReport | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -337,16 +330,17 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
     void saveUnifiedDriveInventory(rep);
   };
 
+  const selectCourses = (next: DriveCourseBucket[]) => {
+    setSelectedCourses(next);
+    try {
+      window.localStorage.setItem(SELECTED_COURSES_KEY, JSON.stringify(next));
+    } catch {
+      setStatusNote('此瀏覽器暫時無法記住科目設定，本次選擇仍有效。');
+    }
+  };
+
   const toggleCourse = (id: DriveCourseBucket) => {
-    setSelectedCourses((prev) => {
-      const next = prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id];
-      try {
-        window.localStorage.setItem(SELECTED_COURSES_KEY, JSON.stringify(next));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
+    selectCourses(selectedCourses.includes(id) ? selectedCourses.filter(c => c !== id) : [...selectedCourses, id]);
   };
 
   const refreshAccountIdentity = async (
@@ -928,17 +922,25 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
     setStatusNote('已清空所有 Google Drive 教材離線快取（個人手寫筆記與作答紀錄完全保留）。');
   };
 
+  const [catalogLimit, setCatalogLimit] = useState(100);
+  useEffect(() => { setCatalogLimit(100); }, [inventory, searchQuery]);
+  const classified = useMemo(() => (inventory?.items ?? []).map(item => ({
+    ...item,
+    suggested: classifyMaterialCourse125({
+      folderPath: item.folderPath, fileName: item.name, userRules: [],
+    }),
+  })), [inventory]);
   const filteredItems = useMemo(() => {
-    const list = inventory?.items ?? [];
+    const list = classified;
     const q = searchQuery.trim().toLowerCase();
     if (!q) return list;
     return list.filter((it) =>
-      [it.name, it.folderPath, it.courseBucket, it.discipline ?? '', it.cohortYear ?? '', MATERIAL_CATEGORY_LABELS[it.category]]
+      [it.name, it.folderPath, it.courseBucket, it.suggested.courseLabel, ...it.suggested.courseIds, it.discipline ?? '', it.cohortYear ?? '', MATERIAL_CATEGORY_LABELS[it.category]]
         .join(' ')
         .toLowerCase()
         .includes(q)
     );
-  }, [inventory, searchQuery]);
+  }, [classified, searchQuery]);
 
   return (
     <section className="card stack-md" style={{ borderLeft: '4px solid var(--brand-navy)' }}>
@@ -1082,12 +1084,21 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
 
         {/* Grade & Course Selector */}
         <div className="stack-sm" style={{ marginTop: 4 }}>
-          <strong className="small">選取要建立索引的年級與科目：</strong>
+          <strong className="small">教材清冊範圍</strong>
+          <div>
+            <button type="button" className="btn btn-sm" disabled={isScanning || selectedCourses.length === 0}
+              onClick={() => selectCourses([])}>全部課程（含新課程）</button>
+            <span role="status" className="small">
+              {selectedCourses.length === 0 ? ' 已選全部課程，勾選下方科目可縮小範圍。' : ' 只列出已勾選科目。'}
+              按下掃描或更新後生效。僅限授權根目錄與核准捷徑，原檔按需下載。
+            </span>
+          </div>
           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
             {SELECTABLE_COURSES.map((c) => (
               <label key={c.id} className="small row" style={{ gap: 4, cursor: 'pointer' }}>
                 <input
                   type="checkbox"
+                  disabled={isScanning}
                   checked={selectedCourses.includes(c.id)}
                   onChange={() => toggleCourse(c.id)}
                 />
@@ -1482,7 +1493,7 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
         <div className="stack-sm">
           <div className="row-between">
             <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-              <span className="badge badge-ok">已索引：{inventory.totalItems} 份</span>
+              <span className="badge badge-ok">清冊登錄：{inventory.totalItems} 份</span>
               <span className="badge badge-navy">批次下載：{inventory.downloadedCount}</span>
               <span className="badge">捷徑解析：{inventory.resolvedShortcutCount}/{inventory.shortcutCount}</span>
               <span className="badge">微免：{inventory.byCourse.IMMUNO_MICRO}</span>
@@ -1499,6 +1510,14 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
             />
           </div>
 
+          <div className="row">
+            <span className="small">顯示 {Math.min(catalogLimit, filteredItems.length)} / {filteredItems.length} 筆</span>
+            {catalogLimit < filteredItems.length && (
+              <button type="button" className="btn btn-sm" onClick={() => setCatalogLimit(n => n + 100)}>
+                再顯示 100 筆
+              </button>
+            )}
+          </div>
           <div className="table-wrap" style={{ maxHeight: 360, overflowY: 'auto' }}>
             <table>
               <thead>
@@ -1511,10 +1530,13 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
                 </tr>
               </thead>
               <tbody>
-                {filteredItems.slice(0, 100).map((it) => (
+                {filteredItems.slice(0, catalogLimit).map((it) => (
                   <tr key={`${it.id}_${it.folderPath}`}>
                     <td className="small">
                       <strong>{it.courseBucket}</strong>
+                      {!it.suggested.isUnclassified && it.suggested.primaryCourseId !== it.courseBucket && (
+                        <div className="muted">建議分類（待核對） {it.suggested.courseLabel}</div>
+                      )}
                       {it.gradeTerm ? ` · ${it.gradeTerm}` : ''}
                       {it.cohortYear ? ` · ${it.cohortYear}` : ''}
                       {it.discipline ? <div className="muted">{it.discipline}</div> : null}

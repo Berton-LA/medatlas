@@ -17,6 +17,7 @@ export interface WindowsHelperHealth {
   port: number;
   isPaused: boolean;
   isSyncing: boolean;
+  requiresLocalConfirmation?: boolean;
 }
 
 export interface WindowsDeltaEvent {
@@ -61,7 +62,7 @@ export function getOrCreateLocalDeviceId(): string {
     localStorage.setItem(DEVICE_ID_KEY, created);
     return created;
   } catch {
-    return `web_${Date.now()}`;
+    throw new Error('無法保留裝置識別碼，請確認瀏覽器允許網站儲存。');
   }
 }
 
@@ -80,31 +81,32 @@ function openKeyDb(): Promise<IDBDatabase> {
 
 async function getOrCreateDeviceKeyPair(): Promise<CryptoKeyPair> {
   const idb = await openKeyDb();
-  const existing = await new Promise<CryptoKeyPair | undefined>((resolve) => {
-    const tx = idb.transaction(KEY_STORE, 'readonly');
-    const req = tx.objectStore(KEY_STORE).get('device_ecdsa');
-    req.onsuccess = () => resolve(req.result as CryptoKeyPair | undefined);
-    req.onerror = () => resolve(undefined);
-  });
-  if (existing?.privateKey && existing?.publicKey) {
+  try {
+    // Create a candidate outside the transaction. Read and conditionally insert in one
+    // read/write transaction so concurrent tabs select the same persisted key.
+    const candidate = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' },
+      false, ['sign', 'verify']);
+    return await new Promise<CryptoKeyPair>((resolve, reject) => {
+      const tx = idb.transaction(KEY_STORE, 'readwrite');
+      const store = tx.objectStore(KEY_STORE);
+      const req = store.get('device_ecdsa');
+      let selected: CryptoKeyPair;
+      req.onsuccess = () => {
+        if (req.result === undefined) {
+          selected = candidate;
+          store.add(selected, 'device_ecdsa');
+        } else if (req.result?.privateKey && req.result?.publicKey && !req.result.privateKey.extractable) {
+          selected = req.result;
+        } else {
+          tx.abort();
+        }
+      };
+      tx.oncomplete = () => resolve(selected);
+      tx.onabort = () => reject(new Error('瀏覽器無法保存配對金鑰，已停止配對。'));
+    });
+  } finally {
     idb.close();
-    return existing;
   }
-
-  // Non-extractable private key!
-  const kp = await crypto.subtle.generateKey(
-    { name: 'ECDSA', namedCurve: 'P-256' },
-    false,
-    ['sign', 'verify']
-  );
-  await new Promise<void>((resolve) => {
-    const tx = idb.transaction(KEY_STORE, 'readwrite');
-    tx.objectStore(KEY_STORE).put(kp, 'device_ecdsa');
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => resolve();
-  });
-  idb.close();
-  return kp;
 }
 
 function toBase64(buf: ArrayBuffer): string {
@@ -134,13 +136,21 @@ export async function probeWindowsSyncHelper(
 
 export async function pairWithWindowsHelper(
   pairingCode: string,
-  baseUrl: string = WINDOWS_SYNC_BASE_URL
+  baseUrl: string = WINDOWS_SYNC_BASE_URL,
+  onFingerprint?: (value: string) => void
 ): Promise<{ paired: boolean; deviceId?: string; fingerprint?: string; error?: string }> {
   try {
+    if (baseUrl !== WINDOWS_SYNC_BASE_URL || !/^\d{6}$/.test(pairingCode.trim())) {
+      return { paired: false, error: '請輸入此電腦助手顯示的六位數配對碼。' };
+    }
     const kp = await getOrCreateDeviceKeyPair();
     const spki = await crypto.subtle.exportKey('spki', kp.publicKey);
     const deviceId = getOrCreateLocalDeviceId();
+    const fp = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', spki)).slice(0, 8))
+      .map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+    onFingerprint?.(fp);
     const res = await fetch(`${baseUrl}/pair`, {
+      redirect: 'error', signal: AbortSignal.timeout(75000),
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       cache: 'no-store',
@@ -150,8 +160,8 @@ export async function pairWithWindowsHelper(
         publicKeySpkiBase64: toBase64(spki),
       }),
     });
-    const data = (await res.json()) as { paired?: boolean; fingerprint?: string; error?: string };
-    if (!res.ok || !data.paired) {
+    const data = (await res.json()) as { paired?: boolean; deviceId?: string; fingerprint?: string; error?: string };
+    if (!res.ok || !data.paired || data.deviceId !== deviceId || data.fingerprint !== fp) {
       return { paired: false, error: data.error || `配對失敗 (HTTP ${res.status})` };
     }
     return { paired: true, deviceId, fingerprint: data.fingerprint };
@@ -160,7 +170,7 @@ export async function pairWithWindowsHelper(
   }
 }
 
-async function signedFetch(
+export async function signedFetch(
   method: 'GET' | 'POST',
   pathAndQuery: string,
   body?: unknown,
@@ -170,8 +180,9 @@ async function signedFetch(
   const deviceId = getOrCreateLocalDeviceId();
   const ts = Date.now().toString();
   const nonce = crypto.randomUUID();
-  const pathOnly = pathAndQuery.split('?')[0];
-  const payload = new TextEncoder().encode(`${method}\n${pathOnly}\n${ts}\n${nonce}`);
+  if (baseUrl !== WINDOWS_SYNC_BASE_URL) throw new Error('僅允許這台電腦的同步助手。');
+  const bodyText = body === undefined ? '' : JSON.stringify(body);
+  const payload = new TextEncoder().encode(`${method}\n${pathAndQuery}\n${bodyText}\n${ts}\n${nonce}`);
   const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, kp.privateKey, payload);
 
   return fetch(`${baseUrl}${pathAndQuery}`, {
@@ -184,7 +195,7 @@ async function signedFetch(
       'X-MedAtlas-Nonce': nonce,
       'X-MedAtlas-Signature': toBase64(sig),
     },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body: bodyText || undefined, redirect: 'error', signal: AbortSignal.timeout(pathAndQuery === '/configure' ? 120000 : 15000),
   });
 }
 
@@ -194,24 +205,57 @@ export async function pullAndAckWindowsDeltas(params: {
   afterSeq: number;
   onApplyBatch: (events: WindowsDeltaEvent[]) => Promise<void>;
   baseUrl?: string;
-}): Promise<{ appliedCount: number; nextSeq: number }> {
+}, request: typeof signedFetch = signedFetch): Promise<{ appliedCount: number; nextSeq: number }> {
+  if (!params.scopeKey.trim() || !Number.isSafeInteger(params.generation) || params.generation < 1 ||
+      !Number.isSafeInteger(params.afterSeq) || params.afterSeq < 0) throw new Error('同步範圍或游標無效');
   let cursor = params.afterSeq;
   let totalApplied = 0;
 
   while (true) {
     const q = `/delta?scope=${encodeURIComponent(params.scopeKey)}&generation=${params.generation}&after=${cursor}`;
-    const res = await signedFetch('GET', q, undefined, params.baseUrl);
-    if (!res.ok) break;
+    const res = await request('GET', q, undefined, params.baseUrl);
+    if (!res.ok) throw new Error(`取得教材變更失敗 (HTTP ${res.status})`);
     const page = (await res.json()) as WindowsDeltaPage;
+    if (page?.schemaVersion !== 1 || page.scope !== params.scopeKey || page.generation !== params.generation ||
+        page.cursor !== String(cursor) || typeof page.hasMore !== 'boolean' ||
+        !Array.isArray(page.events) || page.events.length > 100 || (!page.events.length && page.hasMore))
+      throw new Error('助手回傳的格式、範圍或版本不符');
+    let maxSeq = cursor;
+    for (const ev of page.events) {
+      if (ev?.schemaVersion !== 1 || ev.scope !== page.scope || ev.generation !== page.generation ||
+          !Number.isSafeInteger(ev.sequence) || ev.sequence <= maxSeq || ev.cursor !== String(ev.sequence) ||
+          typeof ev.batchId !== 'string' || !ev.batchId.trim() ||
+          !['upsert', 'disable', 'revoke_scope'].includes(ev.op) ||
+          (ev.op !== 'revoke_scope' && (typeof ev.materialId !== 'string' || !ev.materialId.trim())))
+        throw new Error('教材事件不符，已停止套用');
+      maxSeq = ev.sequence;
+    }
+    if (page.nextCursor !== String(maxSeq)) throw new Error('教材游標不符');
     if (page.events.length === 0) break;
 
+    // The receiver must persist each batch idempotently before resolving.
+    const count = page.events.length;
     await params.onApplyBatch(page.events);
-    const maxSeq = page.events[page.events.length - 1].sequence;
-    await signedFetch('POST', '/ack', { scope: params.scopeKey, ackedSeq: maxSeq }, params.baseUrl);
+    const ack = await request('POST', '/ack', {
+      scope: params.scopeKey, generation: params.generation, ackedSeq: maxSeq,
+    }, params.baseUrl);
+    if (!ack.ok) throw new Error(`助手未確認收件 (HTTP ${ack.status})`);
+    const receipt = await ack.json();
+    if (receipt?.acked !== true || receipt.ackedSeq !== maxSeq ||
+        receipt.scope !== params.scopeKey || receipt.generation !== params.generation)
+      throw new Error('助手收件回條不符');
     cursor = maxSeq;
-    totalApplied += page.events.length;
+    totalApplied += count;
     if (!page.hasMore) break;
   }
 
   return { appliedCount: totalApplied, nextSeq: cursor };
+}
+
+export async function verifyWindowsPairing(): Promise<boolean> {
+  const response = await signedFetch('GET', '/status');
+  if (response.status === 401) return false;
+  if (!response.ok) throw new Error('助手暫時無法核對配對狀態。');
+  const status = await response.json();
+  return status?.bindAddress === '127.0.0.1' && status.port === 11436 && typeof status.helperVersion === 'string';
 }

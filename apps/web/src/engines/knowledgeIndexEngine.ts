@@ -14,6 +14,7 @@
  * 5. Background batch indexer with progress, pause/resume/cancel, and failed-item retry.
  */
 
+import {activeWindowsInventory} from './windowsCatalog';
 import * as pdfjsLib from 'pdfjs-dist';
 import {
   db,
@@ -59,7 +60,7 @@ export function subscribeUnifiedDriveInventory(listener: InventoryListener): () 
   };
 }
 
-function notifyInventoryListeners(report: DriveInventoryReport | null): void {
+export function notifyInventoryListeners(report: DriveInventoryReport | null): void {
   for (const fn of inventoryListeners) {
     try {
       fn(report);
@@ -74,6 +75,10 @@ export async function loadUnifiedDriveInventory(
   storage?: Pick<Storage, 'getItem'>
 ): Promise<DriveInventoryReport | null> {
   const existing = await database.driveInventories.get('singleton');
+  if (database === db && typeof window !== 'undefined') {
+    const fromWindows = await activeWindowsInventory(existing);
+    if (fromWindows !== undefined) return fromWindows;
+  }
   if (existing?.report) {
     return existing.report as DriveInventoryReport;
   }

@@ -20,7 +20,9 @@ import type {
 } from '../types/models';
 
 export interface StoredDriveInventoryRecord {
-  id: 'singleton';
+  id: 'singleton' | `windows:${string}`;
+  generation?: number;
+  through?: number;
   updatedAt: string;
   migratedFrom?: string;
   report: unknown;

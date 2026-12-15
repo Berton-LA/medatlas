@@ -26,7 +26,7 @@ import type {
 } from '../types/labModels';
 import { computeLabWeaknessAnalytics } from '../engines/labAtlasEngine';
 import { db } from '../db/medatlasDb';
-import { probeWindowsSyncHelper } from '../engines/windowsSyncClient';
+import { WindowsPairing } from './WindowsPairing';
 import { googleAuthManager } from '../engines/googleAuthManager';
 
 interface Props {
@@ -70,16 +70,8 @@ export const HomeDashboard: React.FC<Props> = ({
   const [labAttempts, setLabAttempts] = useState<LabPracticeAttempt[]>([]);
   const [labVisualSrs, setLabVisualSrs] = useState<LabVisualSrsState[]>([]);
 
-  const [winHelperStatus, setWinHelperStatus] = useState<{ reachable: boolean; reason?: string }>({
-    reachable: false,
-    reason: '本裝置無法查詢助手（可能未安裝、未啟動或位於不同裝置）',
-  });
-
   useEffect(() => {
     let active = true;
-    void probeWindowsSyncHelper().then((res) => {
-      if (active) setWinHelperStatus({ reachable: res.reachable, reason: res.reason });
-    });
     Promise.all([
       db.labSpecimens.toArray(),
       db.labPracticeAttempts.toArray(),
@@ -240,17 +232,15 @@ export const HomeDashboard: React.FC<Props> = ({
       {/* Stage 12.5: 3 Concise Daily Action Cards + Separated Device Statuses */}
       <section className="stack-sm" aria-label="今日學習與同步摘要">
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-          <span className={`badge ${winHelperStatus.reachable ? 'badge-ok' : ''}`}>
-            Windows 助手：{winHelperStatus.reachable ? '已連線 (127.0.0.1:11436)' : '本裝置無法查詢助手'}
-          </span>
-          <span className={`badge ${googleAuthManager.getSnapshot().materials_readonly.everAuthorized ? 'badge-ok' : 'badge-warn'}`}>
-            網頁 Drive：{googleAuthManager.getSnapshot().materials_readonly.everAuthorized ? '已連結' : '尚未連結'}
+          <WindowsPairing />
+          <span className={`badge ${googleAuthManager.getSnapshot().materials_readonly.everAuthorized ? '' : 'badge-warn'}`}>
+            網頁 Drive：{googleAuthManager.getSnapshot().materials_readonly.everAuthorized ? '曾授權，存取時再驗證' : '尚未連結'}
           </span>
           <span className={`badge ${labSpecimens.length > 0 ? 'badge-ok' : ''}`}>
-            目前裝置離線包：{labSpecimens.length} 張切片可離線
+            本機圖庫：{labSpecimens.length} 筆切片紀錄
           </span>
           <span className="badge">
-            Ollama：{settings.localAiBaseUrl ? '本機設定已就緒' : '未設定（不阻擋同步與閱讀）'}
+            Ollama：{settings.localAiBaseUrl ? '已設定網址，連線另行測試' : '未設定（不阻擋同步與閱讀）'}
           </span>
         </div>
 
@@ -291,13 +281,13 @@ export const HomeDashboard: React.FC<Props> = ({
             onClick={() => onOpenLabCenter?.('import_drive')}
           >
             <div className="row-between">
-              <strong>教材更新</strong>
-              <span className="badge">{materials.length} 份已索引</span>
+              <strong>實驗教材匯入</strong>
+              <span className="badge">{materials.length} 份教材紀錄</span>
             </div>
             <div className="small muted">
               {settings.lastSyncAt
-                ? `最後同步：${settings.lastSyncAt.slice(0, 16).replace('T', ' ')}`
-                : '無例外時不需進入同步頁'}
+                ? `上次私人同步：${settings.lastSyncAt.slice(0, 16).replace('T', ' ')}`
+                : '教材清冊可在同步頁更新'}
             </div>
           </button>
         </div>
