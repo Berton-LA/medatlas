@@ -721,6 +721,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
                     inventory={inventory}
                     practiceImages={classifiedDrive.practiceImages}
                     existingSpecimens={courseSpecimens}
+                    existingQuestions={courseQuestions}
                     onRequireReconnect={() => setNeedsDriveReconnect(true)}
                     onReloadLabDb={reloadLabDb}
                     onStatusMessage={(m) => setStatusMsg(m)}

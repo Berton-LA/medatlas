@@ -153,6 +153,10 @@ export interface LabSlideSpecimen {
   width?: number;
   height?: number;
   sizeBytes?: number;
+  /** True when marked as reference-only (kept in gallery, excluded from formal OSPE scoring by default) */
+  isReferenceOnly?: boolean;
+  /** Optional slide number from CSV/notes — strictly for reference display, NEVER treated as question number */
+  slideNumberHint?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -169,12 +173,29 @@ export type OspeQuestionType =
   | 'identify_pathology'
   | 'cross_magnification';
 
+export interface OspeLocationSpot {
+  id: string;
+  label?: string;
+  /** Normalized 0..1 coordinates on original image */
+  u: number;
+  v: number;
+}
+
 export interface OspeSubQuestion {
   id: string;
   arrowLabel?: string; // e.g. 'A', 'B', '箭頭 1'
+  /** Original question number from parsed DOCX answer sheet (strictly separate from slide_number!) */
+  sourceQuestionNumber?: number;
+  /** Stable provenance linking this sub-question to an answer document + version */
+  answerDocId?: string;
+  answerDocVersion?: string;
   promptZh: string;
   /** Optional target hit-box (normalized 0..1) for click_target_structure */
   targetBox?: { u: number; v: number; w: number; h: number };
+  /** Multiple locations on the same image for a single question (同號多處) */
+  locationSpots?: OspeLocationSpot[];
+  /** Shared arrow/spot group ID when multiple questions share the same arrow (多題共用一位置) */
+  sharedLocationGroupId?: string;
   acceptedAnswers: string[];
   explanation: string;
   verifiedByUser: boolean;
@@ -190,6 +211,10 @@ export interface LabOspeQuestion {
   subQuestions: OspeSubQuestion[];
   yearOrCohort?: string;
   sourceRef?: string;
+  answerDocId?: string;
+  answerDocVersion?: string;
+  slideNumberHint?: string;
+  csvNote?: string;
   createdAt: string;
   updatedAt: string;
 }

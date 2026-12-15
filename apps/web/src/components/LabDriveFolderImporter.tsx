@@ -19,6 +19,7 @@ import type {
   LabCourseConfig,
   LabExamNumberTag,
   LabImageAssetRole,
+  LabOspeQuestion,
   LabSlideSpecimen,
 } from '../types/labModels';
 import {
@@ -43,12 +44,14 @@ import {
 } from '../engines/driveMaterialLibrary';
 import { googleAuthManager } from '../engines/googleAuthManager';
 import { db } from '../db/medatlasDb';
+import { OspeMultiQuestionPreviewPanel } from './OspeMultiQuestionPreviewPanel';
 
 interface Props {
   activeCourse: LabCourseConfig;
   inventory: DriveInventoryReport | null;
   practiceImages: DriveInventoryItem[];
   existingSpecimens: LabSlideSpecimen[];
+  existingQuestions: LabOspeQuestion[];
   onRequireReconnect: () => void;
   onReloadLabDb: () => Promise<void>;
   onStatusMessage: (msg: string) => void;
@@ -71,6 +74,7 @@ export const LabDriveFolderImporter: React.FC<Props> = ({
   inventory,
   practiceImages,
   existingSpecimens,
+  existingQuestions,
   onRequireReconnect,
   onReloadLabDb,
   onStatusMessage,
@@ -110,6 +114,8 @@ export const LabDriveFolderImporter: React.FC<Props> = ({
   const [docxNote, setDocxNote] = useState('');
   const docxRequest = useRef(0);
   const [parsedDocxName, setParsedDocxName] = useState<string>('');
+  const [parsedDocxId, setParsedDocxId] = useState<string>('');
+  const [parsedDocxVersion, setParsedDocxVersion] = useState<string>('');
   const [parsedAnswers, setParsedAnswers] = useState<ParsedDocxAnswerCandidate[]>([]);
   const [pairings, setPairings] = useState<ImageAnswerPairingCandidate[]>([]);
   useEffect(() => {
@@ -117,6 +123,8 @@ export const LabDriveFolderImporter: React.FC<Props> = ({
     setDocxBusy(false);
     setDocxNote('');
     setParsedDocxName('');
+    setParsedDocxId('');
+    setParsedDocxVersion('');
     setParsedAnswers([]);
     setPairings([]);
   }, [selectedFolderPath]);
@@ -413,6 +421,8 @@ export const LabDriveFolderImporter: React.FC<Props> = ({
       const n = parsed.candidates.length;
       if (!n) return alertHere('已讀取原檔，但未辨識到題號，請核對編號格式。');
       setParsedDocxName(docItem.name);
+      setParsedDocxId(fetched.fileId || docItem.resolvedTargetId || docItem.id);
+      setParsedDocxVersion(fetched.version || docItem.version || fetched.modifiedTime || 'v1');
       setParsedAnswers(parsed.candidates);
       const imgs = filteredCandidates.filter(c => c.defaultEligibleForSlideBank && !c.likelyContainsAnswer);
       const note = `已讀取 ${n} 筆答案、${imgs.length} 張候選圖。` +
@@ -934,10 +944,40 @@ export const LabDriveFolderImporter: React.FC<Props> = ({
 
           <div role="status" aria-live="polite">{docxNote}</div>
           {parsedAnswers.length > 0 && (
-            <details>
-              <summary>查看原檔題號與答案（待核對）</summary>
-              {parsedAnswers.map(a => <p key={a.questionNumber}>{a.questionNumber}. {a.rawAnswerText}</p>)}
-            </details>
+            <>
+              <details>
+                <summary>查看原檔題號與答案（待核對 · 共 {parsedAnswers.length} 筆）</summary>
+                {parsedAnswers.map(a => <p key={a.questionNumber}>{a.questionNumber}. {a.rawAnswerText}</p>)}
+              </details>
+              <OspeMultiQuestionPreviewPanel
+                scopedSpecimens={(() => {
+                  const candidateIds = new Set(filteredCandidates.map((c) => c.item.id));
+                  const norm = (p: string) =>
+                    p
+                      .split(/\s*\/\s*/)
+                      .map((s) => s.trim())
+                      .filter(Boolean)
+                      .join(' / ');
+                  const targetPath = norm(selectedFolderPath);
+                  return existingSpecimens.filter((s) => {
+                    if (s.driveFileId && candidateIds.has(s.driveFileId)) return true;
+                    if (targetPath && s.sourceFolderPath) {
+                      const sp = norm(s.sourceFolderPath);
+                      return sp === targetPath || sp.startsWith(`${targetPath} / `);
+                    }
+                    return false;
+                  });
+                })()}
+                docxAnswers={parsedAnswers}
+                answerDocId={parsedDocxId || 'docx_local'}
+                answerDocVersion={parsedDocxVersion || 'v1'}
+                answerDocName={parsedDocxName || '答案檔'}
+                existingQuestions={existingQuestions}
+                onReloadLabDb={onReloadLabDb}
+                onStatusMessage={onStatusMessage}
+                onErrorMessage={onErrorMessage}
+              />
+            </>
           )}
           {pairings.length > 0 && (
             <div className="stack-xs" style={{ maxHeight: 320, overflowY: 'auto' }}>

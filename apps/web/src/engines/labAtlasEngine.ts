@@ -556,6 +556,9 @@ export function isSpecimenEligibleForFormalOspe(specimen: LabSlideSpecimen): {
   eligible: boolean;
   reason?: string;
 } {
+  if (specimen.isReferenceOnly) {
+    return { eligible: false, reason: '此圖片標記為參考圖（reference），預設排除於計分與正式跑台。' };
+  }
   if (!specimen.imageBlob) {
     return { eligible: false, reason: '缺少離線圖片原檔，請先下載切片圖片。' };
   }
