@@ -1,3 +1,4 @@
+import { HISTO_TOPICS } from '../engines/ospeScope';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -60,6 +61,7 @@ export const LabExtendedSpotterEditor: React.FC<Props> = ({
 
   // Editing / creating form state
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [topic,setTopic]=useState('');
   const [nameZh, setNameZh] = useState('');
   const [nameEn, setNameEn] = useState('');
   const [aliasesText, setAliasesText] = useState('');
@@ -115,6 +117,7 @@ export const LabExtendedSpotterEditor: React.FC<Props> = ({
 
   const resetForm = () => {
     setEditingId(null);
+    setTopic('');
     setNameZh('');
     setNameEn('');
     setAliasesText('');
@@ -135,6 +138,7 @@ export const LabExtendedSpotterEditor: React.FC<Props> = ({
 
   const loadPointForEdit = (pt: LabExtendedSpotterPoint) => {
     setEditingId(pt.id);
+    setTopic(pt.topic ?? '');
     setNameZh(pt.nameZh);
     setNameEn(pt.nameEn);
     setAliasesText(pt.aliases.join(', '));
@@ -291,7 +295,7 @@ export const LabExtendedSpotterEditor: React.FC<Props> = ({
       .filter(Boolean);
 
     const nextStatus =
-      origin === 'ai_suggested'
+      origin === 'ai_suggested' || topic !== (existing?.topic ?? '')
         ? 'pending'
         : existing?.verificationStatus === 'verified'
           ? 'verified'
@@ -303,6 +307,7 @@ export const LabExtendedSpotterEditor: React.FC<Props> = ({
       imageVersionHash: specimen.sha256,
       courseId: specimen.courseId,
       unitName: specimen.unitName,
+      topic:topic || undefined,
       origin,
       verificationStatus: nextStatus,
       nameZh: nameZh.trim(),
@@ -590,6 +595,13 @@ export const LabExtendedSpotterEditor: React.FC<Props> = ({
               </button>
             )}
           </div>
+          <label className="stack-xs">
+            針指單元（每個構造各選一個）
+            <select className="select" value={topic} onChange={e=>setTopic(e.currentTarget.value)}>
+              <option value="">未指定</option>
+              {[...new Set([...(specimen.courseId==='histology'?HISTO_TOPICS:[]),specimen.unitName,topic])].filter(t=>t&&t!=='未分類／待核對').map(t=><option key={t}>{t}</option>)}
+            </select>
+          </label>
           <div className="grid-2">
             <label className="stack-xs">
               <span>中文構造名稱</span>

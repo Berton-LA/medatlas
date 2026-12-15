@@ -1,3 +1,4 @@
+import { allowedSub, HISTO_TOPICS, matchesTopic, validPin, validRegion } from '../engines/ospeScope';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
@@ -123,7 +124,7 @@ function buildStationFromExtendedPoint(
     subQuestions: [
       {
         id: `sq_${pt.id}`,
-        arrowLabel: reverseLocate ? undefined : chosenSpot?.label || '延伸考點',
+        arrowLabel: reverseLocate ? undefined : '針指位置',
         promptZh: reverseLocate
           ? `請在切片影像上點選「${displayName}」所在位置`
           : `請辨認標示處所指之構造名稱（中英文皆可）`,
@@ -169,7 +170,14 @@ export const LabOspeSimulator: React.FC<Props> = ({
   const [customSeconds, setCustomSeconds] = useState<string>('30');
   const [stationCount, setStationCount] = useState<number>(10);
   const [customStations, setCustomStations] = useState<string>('10');
+  const [selectedTopics,setSelectedTopics]=useState<string[]|null>(null);
+  const topics=[...new Set([...(courseConfig.id==='histology'?HISTO_TOPICS:[]),
+    ...questions.flatMap(q=>q.subQuestions.map(s=>s.topic)),...extendedPoints.filter(p=>p.courseId===courseConfig.id).map(p=>p.topic)
+  ].filter((s):s is string=>!!s))];
   const [selectedScopeId, setSelectedScopeId] = useState<string>('all');
+  const [practiceFocus, setPracticeFocus] = useState<
+    'all' | 'unseen_only' | 'wrong_only' | 'confusable_only'
+  >('all');
   const [randomizeOrder, setRandomizeOrder] = useState<boolean>(true);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
 
@@ -195,6 +203,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
     const ok: ActiveStationItem[] = [];
     const blocked: string[] = [];
 
+    if (selectedTopics?.length===0) return {eligiblePool:ok,blockedReasons:blocked};
     const includeOriginal =
       drillMode === 'original_exam' || drillMode === 'mixed_bidirectional';
     const includeAltStructure =
@@ -207,10 +216,21 @@ export const LabOspeSimulator: React.FC<Props> = ({
         if (selectedScopeId !== 'all' && q.examScopeId !== selectedScopeId) continue;
         if (drillMode === 'reverse_locate' && q.questionType !== 'click_target_structure') continue;
         const spec = specMap.get(q.specimenId);
-        if (!spec) continue;
+        if (!spec || q.courseId!==courseConfig.id || spec.courseId!==courseConfig.id) continue;
         const check = isSpecimenEligibleForFormalOspe(spec);
         if (!check.eligible) {
           blocked.push(`${q.unitName}: ${check.reason}`);
+          continue;
+        }
+        if (selectedTopics) {
+          const reverse=q.questionType==='click_target_structure';
+          for(const sub of q.subQuestions) {
+            if(!allowedSub(sub,selectedTopics,reverse)) continue;
+            const sq={...sub,arrowLabel:undefined,acceptedRegions:sub.acceptedRegions?.filter(validRegion),
+              promptZh:reverse?sub.promptZh:'請辨認圓心所指的構造（中英文皆可）'};
+            ok.push({question:{...q,subQuestions:[sq]},specimen:spec,stationOrigin:'teacher_original',
+              isReverseLocate:reverse,activeLocationSpot:reverse?undefined:sq.locationSpots?.[0]});
+          }
           continue;
         }
         ok.push({
@@ -225,12 +245,15 @@ export const LabOspeSimulator: React.FC<Props> = ({
     if (includeAltStructure || includeReverse) {
       for (const pt of extendedPoints) {
         if (pt.courseId !== courseConfig.id) continue;
+        if (selectedTopics && !matchesTopic(selectedTopics,pt.topic)) continue;
         if (pt.verificationStatus !== 'verified') {
           blocked.push(`延伸考點「${pt.nameZh || pt.nameEn}」尚未核對通過`);
           continue;
         }
         const spec = specMap.get(pt.specimenId);
-        if (!spec) continue;
+        if (!spec || spec.courseId!==courseConfig.id) continue;
+        if (selectedScopeId!=='all' && spec.examScopeId!==selectedScopeId) continue;
+        if (selectedTopics && (!pt.imageVersionHash || pt.imageVersionHash!==spec.sha256 || !(pt.nameZh.trim()||pt.nameEn.trim()))) continue;
         const specCheck = isSpecimenEligibleForFormalOspe(spec);
         if (!specCheck.eligible) {
           blocked.push(`延伸考點「${pt.nameZh || pt.nameEn}」：${specCheck.reason}`);
@@ -241,17 +264,35 @@ export const LabOspeSimulator: React.FC<Props> = ({
           blocked.push(`延伸考點「${pt.nameZh || pt.nameEn}」：底圖版本已變更需重新核對`);
           continue;
         }
-        if (includeAltStructure && pt.points.length > 0) {
+        if (includeAltStructure && pt.points.length > 0 && (!selectedTopics || pt.points.every(validPin))) {
           ok.push(buildStationFromExtendedPoint(pt, spec, false));
         }
-        if (includeReverse) {
-          ok.push(buildStationFromExtendedPoint(pt, spec, true));
+        if (includeReverse && (!selectedTopics || pt.acceptedRegions.some(validRegion))) {
+          ok.push(buildStationFromExtendedPoint(selectedTopics?{...pt,acceptedRegions:pt.acceptedRegions.filter(validRegion)}:pt, spec, true));
         }
       }
     }
 
-    return { eligiblePool: ok, blockedReasons: blocked };
-  }, [questions, extendedPoints, specMap, selectedScopeId, drillMode, courseConfig.id]);
+    const wrongSpecIds = new Set(
+      priorAttempts.filter((a) => a.outcome !== 'correct').map((a) => a.specimenId)
+    );
+    const filteredOk = ok.filter((item) => {
+      if (practiceFocus === 'unseen_only') {
+        return isUnseenTransferSpecimen(item.specimen, priorAttempts);
+      }
+      if (practiceFocus === 'wrong_only') {
+        return wrongSpecIds.has(item.specimen.id);
+      }
+      if (practiceFocus === 'confusable_only') {
+        return Boolean(
+          item.specimen.differentialPoints?.trim() || item.extendedPoint?.differentialPoints?.trim()
+        );
+      }
+      return true;
+    });
+
+    return { eligiblePool: filteredOk, blockedReasons: blocked };
+  }, [questions, extendedPoints, specMap, selectedScopeId, selectedTopics, drillMode, practiceFocus, priorAttempts, courseConfig.id]);
 
   const activeStation = stations[currentIdx];
 
@@ -383,7 +424,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
         questionId: st.question.id,
         extendedSpotterPointId: st.extendedPoint?.id,
         courseId: st.specimen.courseId,
-        unitName: st.specimen.unitName,
+        unitName: st.extendedPoint?.topic || sq.topic || st.specimen.unitName,
         mode,
         drillMode,
         assessmentKind:
@@ -464,6 +505,25 @@ export const LabOspeSimulator: React.FC<Props> = ({
             {drillMode === 'same_image_alt_structure' && '在同一張真實切片上，隨機抽選已核對的其他構造考點與位置出題。'}
             {drillMode === 'reverse_locate' && '反向定位：給定構造名稱，由你直接在切片影像上點選正確位置（無確認命中區時自動轉人工覆核）。'}
             {drillMode === 'mixed_bidirectional' && '混合原題、同圖換構造與反向定位，並自動分散同張切片避免連續出現。'}
+          </div>
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap', paddingTop: 4 }}>
+            <span className="muted">強化篩選：</span>
+            {(
+              [
+                ['all', '全部合格題'],
+                ['unseen_only', '陌生圖片辨識'],
+                ['wrong_only', '個人錯題強化跑台'],
+                ['confusable_only', '易混淆構造比較'],
+              ] as const
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                className={`btn btn-sm ${practiceFocus === k ? 'btn-primary' : ''}`}
+                onClick={() => setPracticeFocus(k)}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -548,6 +608,18 @@ export const LabOspeSimulator: React.FC<Props> = ({
                 }}
               />
             </div>
+            <fieldset className="stack-sm" style={{border:'1px solid var(--border)',borderRadius:12,minWidth:0}}>
+              <legend>針指範圍 · 可複選</legend>
+              <div className="row" style={{flexWrap:'wrap',gap:12}}>
+                <button className="btn btn-sm" onClick={()=>setSelectedTopics(null)}>不限單元</button>
+                {courseConfig.id==='histology' && <button className="btn btn-sm" onClick={()=>setSelectedTopics(['消化道','心臟'])}>消化道＋心臟</button>}
+                {topics.map(t=><label key={t}><input type="checkbox" checked={selectedTopics?.includes(t)??false}
+                  onChange={e=>setSelectedTopics(e.currentTarget.checked?[...(selectedTopics??[]),t]:(selectedTopics??[]).filter(x=>x!==t))}/> {t}</label>)}
+              </div>
+              <small aria-live="polite">{selectedTopics===null?'不限單元，沿用原始題庫。':!selectedTopics.length?'請勾選至少一個單元或按不限單元。':
+                '只考 '+selectedTopics.join('、')+'。符合 '+eligiblePool.length+' 站。未指定單元、未核對或缺少有效針點的題目已排除。'}</small>
+              {!!selectedTopics?.length && !eligiblePool.length ? <small>請在圖庫核對原圖、遮罩和考點，再選「同圖換構造」或混合模式。</small>:null}
+            </fieldset>
             <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
               <select
                 className="select"
@@ -710,7 +782,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
                 pointerEvents: 'none',
               }}
             >
-              {sanitized.examAnnotations.map((ann) =>
+              {sanitized.examAnnotations.filter(a=>!selectedTopics||a.kind==='answer_mask').map((ann) =>
                 ann.kind === 'answer_mask' ? (
                   <rect
                     key={ann.id}

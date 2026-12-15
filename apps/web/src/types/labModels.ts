@@ -182,6 +182,7 @@ export interface OspeLocationSpot {
 }
 
 export interface OspeSubQuestion {
+  topic?: string; // independent of the image gallery unit
   id: string;
   arrowLabel?: string; // e.g. 'A', 'B', '箭頭 1'
   /** Original question number from parsed DOCX answer sheet (strictly separate from slide_number!) */
@@ -249,6 +250,7 @@ export interface OspeAcceptedRegion {
 }
 
 export interface LabExtendedSpotterPoint {
+  topic?: string; // independent of the image gallery unit
   id: string;
   specimenId: string;
   /** SHA-256 of the specimen image version this point was placed on */

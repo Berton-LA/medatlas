@@ -136,6 +136,9 @@ export class MedAtlasDatabase extends Dexie {
   // Stage 6: Extended Spotter Points (同圖換考點) & MOEX ROC 100-Present Catalog
   labExtendedSpotterPoints!: Table<LabExtendedSpotterPoint, string>;
   moexCatalogEntries!: Table<MoexCatalogRecord, string>;
+  // Stage 7: Grant's Dissection Videos & Anatomy Structure Cards (offline-safe personal notes & timestamps)
+  grantsVideos!: Table<import('../types/anatomyVideoModels').GrantsDissectionVideoRecord, string>;
+  anatomyStructures!: Table<import('../types/anatomyVideoModels').AnatomyStructureCard, string>;
 
   constructor(dbName = 'MedAtlasV2DB') {
     super(dbName);
@@ -182,6 +185,10 @@ export class MedAtlasDatabase extends Dexie {
       labExtendedSpotterPoints: 'id, specimenId, imageVersionHash, courseId, unitName, origin, verificationStatus, updatedAt',
       moexCatalogEntries: 'id, rocYear, sitting, subject, status, lastCheckedAt',
     });
+    this.version(8).stores({
+      grantsVideos: 'videoId, bodyRegion, accessStatus, contentVerified, isFavorite, needsReview, updatedAt',
+      anatomyStructures: 'id, bodyRegion, verifiedByUser, updatedAt',
+    });
   }
 }
 
@@ -212,6 +219,8 @@ export interface FullBackupPayload {
     labVisualSrs?: import('../types/labModels').LabVisualSrsState[];
     labExtendedSpotterPoints?: import('../types/labModels').LabExtendedSpotterPoint[];
     moexCatalogEntries?: MoexCatalogRecord[];
+    grantsVideos?: import('../types/anatomyVideoModels').GrantsDissectionVideoRecord[];
+    anatomyStructures?: import('../types/anatomyVideoModels').AnatomyStructureCard[];
     settings: AppSettings[];
   };
 }
@@ -241,6 +250,8 @@ export async function exportDatabaseToJson(database: MedAtlasDatabase = db): Pro
     labVisualSrs,
     labExtendedSpotterPoints,
     moexCatalogEntries,
+    grantsVideos,
+    anatomyStructures,
     settings,
   ] = await Promise.all([
     database.knowledgePoints.toArray(),
@@ -263,6 +274,8 @@ export async function exportDatabaseToJson(database: MedAtlasDatabase = db): Pro
     database.labVisualSrs.toArray(),
     database.labExtendedSpotterPoints.toArray(),
     database.moexCatalogEntries.toArray(),
+    database.grantsVideos.toArray(),
+    database.anatomyStructures.toArray(),
     database.settings.toArray(),
   ]);
 
@@ -271,7 +284,7 @@ export async function exportDatabaseToJson(database: MedAtlasDatabase = db): Pro
   return {
     schemaVersion: 1,
     exportedAt: new Date().toISOString(),
-    note: 'MedAtlas v2 可讀個人學習備份檔（不含原始教材二進位檔，僅含筆記、筆跡座標、題庫、跑台延伸考點、國考清冊、作答與同步紀錄）',
+    note: 'MedAtlas v2 可讀個人學習備份檔（不含原始教材二進位檔，僅含筆記、筆跡座標、題庫、跑台延伸考點、國考清冊、解剖影片筆記、構造卡與同步紀錄）',
     data: {
       knowledgePoints,
       materials,
@@ -293,6 +306,8 @@ export async function exportDatabaseToJson(database: MedAtlasDatabase = db): Pro
       labVisualSrs,
       labExtendedSpotterPoints,
       moexCatalogEntries,
+      grantsVideos,
+      anatomyStructures,
       settings,
     },
   };
@@ -331,6 +346,8 @@ export async function restoreDatabaseFromJson(
       database.labVisualSrs,
       database.labExtendedSpotterPoints,
       database.moexCatalogEntries,
+      database.grantsVideos,
+      database.anatomyStructures,
       database.settings,
     ],
     async () => {
@@ -387,6 +404,14 @@ export async function restoreDatabaseFromJson(
       if (payload.data.moexCatalogEntries !== undefined) {
         await database.moexCatalogEntries.clear();
         await database.moexCatalogEntries.bulkPut(payload.data.moexCatalogEntries);
+      }
+      if (payload.data.grantsVideos !== undefined) {
+        await database.grantsVideos.clear();
+        await database.grantsVideos.bulkPut(payload.data.grantsVideos);
+      }
+      if (payload.data.anatomyStructures !== undefined) {
+        await database.anatomyStructures.clear();
+        await database.anatomyStructures.bulkPut(payload.data.anatomyStructures);
       }
       await database.settings.bulkPut(payload.data.settings ?? []);
     }

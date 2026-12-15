@@ -1,3 +1,5 @@
+import { importTopicIndex, parseTopicIndex } from '../engines/topicIndex';
+import { HISTO_TOPICS } from '../engines/ospeScope';
 import React, { useEffect, useMemo, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import {
@@ -52,13 +54,21 @@ import { LabMicroscopeViewer } from './LabMicroscopeViewer';
 import { LabOspeSimulator } from './LabOspeSimulator';
 import { LabDriveFolderImporter } from './LabDriveFolderImporter';
 import { LabExtendedSpotterEditor } from './LabExtendedSpotterEditor';
+import { GrantsVideoCenter } from './GrantsVideoCenter';
+import type { AttemptRecord, SrsState } from '../types/models';
+import type { PdfCompletenessReport } from '../types/anatomyVideoModels';
+import { buildPdfCompletenessReport } from '../engines/pdfCompletenessEngine';
 
 interface Props {
   isOnline: boolean;
-  initialSubTab?: 'import_drive' | 'gallery' | 'ospe' | 'compare' | 'offline_pack';
+  initialSubTab?: 'import_drive' | 'gallery' | 'ospe' | 'compare' | 'offline_pack' | 'grants_videos';
   moexQuestions?: Question[];
   examPapers?: ExamPaper[];
+  qbankAttempts?: AttemptRecord[];
+  qbankSrsStates?: SrsState[];
   onJumpToReaderPage: (materialId: string, pageNum: number) => void;
+  onJumpTo3D?: (lab: 'mus' | 'int' | 'immuno') => void;
+  onJumpToQbank?: () => void;
   onGoToSync: () => void;
 }
 
@@ -94,14 +104,19 @@ const CompareSpecimenTile: React.FC<{ specimen: LabSlideSpecimen; onRemove: () =
 };
 
 export const MedicalLabCenter: React.FC<Props> = ({
-  isOnline: _isOnline,
+  isOnline,
   initialSubTab = 'gallery',
   moexQuestions = [],
   examPapers = [],
+  qbankAttempts = [],
+  qbankSrsStates = [],
   onJumpToReaderPage,
+  onJumpTo3D,
+  onJumpToQbank,
   onGoToSync,
 }) => {
-  const [subTab, setSubTab] = useState<'import_drive' | 'gallery' | 'ospe' | 'compare' | 'offline_pack'>(initialSubTab);
+  const [subTab, setSubTab] = useState<'import_drive' | 'gallery' | 'ospe' | 'compare' | 'offline_pack' | 'grants_videos'>(initialSubTab);
+  const [pdfCompletenessReports, setPdfCompletenessReports] = useState<PdfCompletenessReport[]>([]);
   const [courseConfigs, setCourseConfigs] = useState<LabCourseConfig[]>([]);
   const [selectedCourseId, setSelectedCourseId] = useState<LabCourseId>('histology');
   const [specimens, setSpecimens] = useState<LabSlideSpecimen[]>([]);
@@ -115,12 +130,13 @@ export const MedicalLabCenter: React.FC<Props> = ({
   // Selected specimen in gallery & 2-4 side-by-side comparison IDs
   const [activeSpecimenId, setActiveSpecimenId] = useState<string>('');
   const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [pinsOnly, setPinsOnly] = useState(false);
   const [selectedUnitFilter, setSelectedUnitFilter] = useState<string>('all');
 
   // Custom unit / exam scope editing
   const [newScopeName, setNewScopeName] = useState('');
   const [newUnitName, setNewUnitName] = useState('');
-  const [portalUrlInput, setPortalUrlInput] = useState('');
+  const [portalDraft,setPortalDraft]=useState<Record<string,string>>({});
 
   // Local / Drive import states (NEVER default to 上皮組織!)
   const [importUnitName, setImportUnitName] = useState('未分類／待核對');
@@ -210,13 +226,14 @@ export const MedicalLabCenter: React.FC<Props> = ({
   );
 
   const filteredCourseSpecimens = useMemo(() => {
-    if (selectedUnitFilter === 'all') return courseSpecimens;
-    return courseSpecimens.filter((s) => s.unitName === selectedUnitFilter);
-  }, [courseSpecimens, selectedUnitFilter]);
+    const pins=new Set(extendedPoints.map(p=>p.specimenId));
+    return courseSpecimens.filter(s=>(!pinsOnly || pins.has(s.id)) &&
+      (selectedUnitFilter==='all'||s.unitName===selectedUnitFilter));
+  }, [courseSpecimens, selectedUnitFilter, extendedPoints, pinsOnly]);
 
   const activeSpecimen = useMemo(
-    () => courseSpecimens.find((s) => s.id === activeSpecimenId) ?? courseSpecimens[0],
-    [courseSpecimens, activeSpecimenId]
+    () => filteredCourseSpecimens.find((s) => s.id === activeSpecimenId) ?? filteredCourseSpecimens[0],
+    [filteredCourseSpecimens, activeSpecimenId]
   );
 
   const courseQuestions = useMemo(
@@ -358,35 +375,82 @@ export const MedicalLabCenter: React.FC<Props> = ({
           else skipped += 1;
         }
       } else if (lower.endsWith('.pdf')) {
-        setImportBusyMsg(`正在以 PDF.js 渲染擷取 PDF 真實頁面圖片：${file.name}`);
+        setImportBusyMsg(`正在以 PDF.js 多層擷取 PDF 原始圖片與文字層：${file.name}`);
         try {
           const pdf = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
-          const maxPages = Math.min(pdf.numPages, 20);
-          for (let p = 1; p <= maxPages; p++) {
-            setImportBusyMsg(`擷取 PDF 第 ${p}/${maxPages} 頁：${file.name}`);
-            const page = await pdf.getPage(p);
-            const vp = page.getViewport({ scale: 1.4 });
-            const canvas = document.createElement('canvas');
-            canvas.width = Math.floor(vp.width);
-            canvas.height = Math.floor(vp.height);
-            const ctx = canvas.getContext('2d');
-            if (!ctx) continue;
-            await page.render({ canvasContext: ctx, viewport: vp, canvas }).promise;
-            const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.88));
-            if (!blob) continue;
-            const pageBytes = new Uint8Array(await blob.arrayBuffer());
-            const res = await importRealImageSpecimen({
-              bytes: pageBytes,
-              mimeType: 'image/jpeg',
-              courseId: selectedCourseId,
-              unitName: importUnitName || '上皮組織',
-              examScopeId: activeCourse?.examScopes[0]?.id,
-              sourceType: 'gdrive_pdf_page',
-              sourceMaterialTitle: file.name,
-              sourcePageOrSlideNum: p,
+          const pageDiagnostics: Array<{
+            pageNum: number;
+            text: string;
+            hasEmbeddedImage?: boolean;
+            annotationUrls?: string[];
+            failedError?: string;
+          }> = [];
+          try {
+            const maxPages = pdf.numPages;
+            for (let p = 1; p <= maxPages; p++) {
+              setImportBusyMsg(`擷取 PDF 第 ${p}/${maxPages} 頁：${file.name}`);
+              const page = await pdf.getPage(p);
+              const canvas = document.createElement('canvas');
+              try {
+                const textContent = await page.getTextContent().catch(() => ({ items: [] }));
+                const pageText = (textContent.items as Array<{ str?: string }>)
+                  .map((it) => it.str ?? '')
+                  .join(' ')
+                  .trim();
+                const annots = await page.getAnnotations().catch(() => []);
+                const annotationUrls = (annots as Array<{ url?: string }>)
+                  .map((a) => a.url ?? '')
+                  .filter((u) => u.startsWith('http'));
+
+                const vp = page.getViewport({ scale: 1.4 });
+                canvas.width = Math.floor(vp.width);
+                canvas.height = Math.floor(vp.height);
+                const ctx = canvas.getContext('2d');
+                if (!ctx) throw Error('無法繪製第 ' + p + ' 頁');
+                await page.render({ canvasContext: ctx, viewport: vp, canvas }).promise;
+                const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.88));
+                if (!blob) throw Error('無法儲存第 ' + p + ' 頁');
+                const pageBytes = new Uint8Array(await blob.arrayBuffer());
+                const res = await importRealImageSpecimen({
+                  bytes: pageBytes,
+                  mimeType: 'image/jpeg',
+                  courseId: selectedCourseId,
+                  unitName: importUnitName || '未分類／待核對',
+                  examScopeId: activeCourse?.examScopes[0]?.id,
+                  sourceType: 'gdrive_pdf_page',
+                  sourceMaterialTitle: file.name,
+                  sourcePageOrSlideNum: p,
+                  initialNotes: pageText ? pageText.slice(0, 600) : undefined,
+                });
+                if (res.status === 'created') created += 1;
+                else skipped += 1;
+                pageDiagnostics.push({
+                  pageNum: p,
+                  text: pageText,
+                  hasEmbeddedImage: true,
+                  annotationUrls,
+                });
+              } catch (pageErr) {
+                pageDiagnostics.push({
+                  pageNum: p,
+                  text: '',
+                  failedError: pageErr instanceof Error ? pageErr.message : String(pageErr),
+                });
+              } finally {
+                canvas.width = 0;
+                canvas.height = 0;
+                page.cleanup();
+              }
+            }
+            const completeness = buildPdfCompletenessReport({
+              materialId: `local_pdf_${file.name}`,
+              fileName: file.name,
+              expectedPages: maxPages,
+              pages: pageDiagnostics,
             });
-            if (res.status === 'created') created += 1;
-            else skipped += 1;
+            setPdfCompletenessReports((prev) => [completeness, ...prev.slice(0, 4)]);
+          } finally {
+            await (pdf as unknown as { destroy?: () => Promise<void> }).destroy?.();
           }
         } catch (err) {
           setErrorMsg(`PDF 頁面擷取失敗：${err instanceof Error ? err.message : String(err)}`);
@@ -550,10 +614,12 @@ export const MedicalLabCenter: React.FC<Props> = ({
                 ['ospe', `3. OSPE 模擬跑台 (${courseQuestions.length})`],
                 ['compare', '4. 易混淆比較與錯題矩陣'],
                 ['offline_pack', `5. 明日實驗課離線包 (${offlinePacks.length})`],
+                ['grants_videos', '6. 大體解剖影片與跨教材串聯'],
               ] as const
             ).map(([id, label]) => (
               <button
                 key={id}
+                id={`btn-lab-subtab-${id}`}
                 className={`btn btn-sm ${subTab === id ? 'btn-active' : ''}`}
                 onClick={() => setSubTab(id)}
               >
@@ -570,7 +636,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
               key={c.id}
               className={`btn btn-sm ${selectedCourseId === c.id ? 'btn-primary' : ''}`}
               onClick={() => {
-                setSelectedCourseId(c.id);
+                setSelectedCourseId(c.id); setPinsOnly(false); setGalleryBatchIds([]);
                 setSelectedUnitFilter('all');
                 setActiveSpecimenId('');
               }}
@@ -645,6 +711,25 @@ export const MedicalLabCenter: React.FC<Props> = ({
                 </label>
               </div>
               <div className="small muted">
+                {selectedCourseId==='histology' && <div className="stack-xs">
+                  <label className="btn btn-sm">匯入單元與針點索引（本機 JSON）
+                    <input type="file" accept=".json" hidden disabled={!!importBusyMsg} onChange={async e=>{
+                      const file=e.currentTarget.files?.[0]; e.currentTarget.value='';
+                      if(!file) return;
+                      try {
+                        setErrorMsg(null);
+                        if(file.size>8000000) throw Error('索引超過 8 MB');
+                        const d=parseTopicIndex(await file.text());
+                        if(!window.confirm('比對 '+d.pages.length+' 頁與 '+d.cards.length+' 個候選針點？只處理未核對、未分類且檔名與雜湊相符的本機圖。'))return;
+                        const addLinks=!!d.portals.length&&window.confirm('另存 '+d.portals.length+' 個玻片連結？取消可略過連結。\n'+[...new Set(d.portals.map(p=>new URL(p.url).origin))].join('\n'));
+                        setImportBusyMsg('正在比對本機圖庫');
+                        const result=await importTopicIndex(db,d,addLinks);
+                        await reloadLabDb(); setStatusMsg(result);
+                      }catch(ex){setErrorMsg(String(ex));}finally{setImportBusyMsg(null);}
+                    }}/>
+                  </label>
+                  <span>先匯入原頁圖。索引僅建立待核對點位，未經核對不計分。</span>
+                </div>}
                 自動計算 SHA-256 精確去重與 64-bit 感知雜湊（dHash）相似圖偵測；PPTX 自動關聯投影片頁碼與文字。
               </div>
             </div>
@@ -684,14 +769,14 @@ export const MedicalLabCenter: React.FC<Props> = ({
                     <input
                       className="input"
                       placeholder="貼上校內數位玻片系統網址（僅存本機 IndexedDB，絕不進 Git）"
-                      value={portalUrlInput || p.url}
-                      onChange={(e) => setPortalUrlInput(e.target.value)}
+                      value={portalDraft[p.id] ?? p.url}
+                      onChange={(e) => setPortalDraft({...portalDraft,[p.id]:e.target.value})}
                     />
                     <button
                       className="btn btn-sm"
                       onClick={async () => {
                         const updatedPortals = activeCourse.digitalSlidePortals.map((x) =>
-                          x.id === p.id ? { ...x, url: portalUrlInput.trim() } : x
+                          x.id === p.id ? { ...x, url: (portalDraft[p.id] ?? x.url).trim() } : x
                         );
                         await db.labCourseConfigs.put({
                           ...activeCourse,
@@ -795,9 +880,10 @@ export const MedicalLabCenter: React.FC<Props> = ({
           <div className="card row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
             <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
               <strong className="small">單元篩選：</strong>
+              <label><input type="checkbox" checked={pinsOnly} onChange={e=>{setPinsOnly(e.currentTarget.checked);setGalleryBatchIds([]);}}/> 只看有延伸針點的圖（含待核對）</label>
               <button
                 className={`btn btn-sm ${selectedUnitFilter === 'all' ? 'btn-primary' : ''}`}
-                onClick={() => setSelectedUnitFilter('all')}
+                onClick={() => {setSelectedUnitFilter('all');setGalleryBatchIds([]);}}
               >
                 全部 ({courseSpecimens.length})
               </button>
@@ -805,7 +891,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
                 <button
                   key={u}
                   className={`btn btn-sm ${selectedUnitFilter === u ? 'btn-primary' : ''}`}
-                  onClick={() => setSelectedUnitFilter(u)}
+                  onClick={() => {setSelectedUnitFilter(u);setGalleryBatchIds([]);}}
                 >
                   {u}
                 </button>
@@ -818,7 +904,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
 
           {filteredCourseSpecimens.length === 0 ? (
             <div className="card stack-sm small">
-              <strong>目前「{activeCourse?.titleZh}」真實切片圖庫尚無圖片（絕不以示意圖或測試假圖充數）</strong>
+              <strong>本次篩選沒有符合的圖片，請試著清除單元或針點篩選。</strong>
               <p className="muted" style={{ margin: 0 }}>
                 請切換至「1. Drive 與多格式匯入」匯入您 Google Drive 內的真實組織學實驗 28 個練習圖片捷徑、M123 簡報 PDF/PPTX 或本機 JPEG/PNG 圖片。
               </p>
@@ -876,7 +962,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
                       onClick={() => setActiveSpecimenId(s.id)}
                     >
                       <div className="row-between">
-                        <strong>{s.nameZh || s.sourceMaterialTitle.slice(0, 16)}</strong>
+                        <strong>{s.nameZh || s.sourceMaterialTitle}</strong>
                         <span
                           className={`badge ${
                             s.verificationStatus === 'mask_confirmed_exam_ready'
@@ -957,7 +1043,24 @@ export const MedicalLabCenter: React.FC<Props> = ({
                   />
 
                   {/* Stage 6: Extended Spotter Point Editor (同圖換構造 / 反向定位區 / Spotter JSON 匯入) */}
-                  <LabExtendedSpotterEditor
+                  {courseQuestions.filter(q=>q.specimenId===activeSpecimen.id).map(q=>q.subQuestions.map(sq=>
+                    <label key={q.id+'_'+sq.id} className="row small">原題針指單元 · {sq.sourceQuestionNumber??sq.id}　{sq.promptZh}
+                      <select className="select" value={sq.topic??''} onChange={async e=>{
+                        const topic=e.currentTarget.value;
+                        try{
+                          await db.transaction('rw',db.labOspeQuestions,async()=>{
+                            const fresh=await db.labOspeQuestions.get(q.id);
+                            if (!fresh || fresh.specimenId!==q.specimenId) throw Error('題目已變更，請重載');
+                            await db.labOspeQuestions.update(q.id,{subQuestions:fresh.subQuestions.map(s=>s.id===sq.id?{...s,topic:topic||undefined}:s)});
+                          });
+                          await reloadLabDb();
+                        }catch(ex){setErrorMsg(String(ex));}
+                      }}>
+                        <option value="">未指定</option>
+                        {[...new Set([...(selectedCourseId==='histology'?HISTO_TOPICS:[]),...allCourseUnitNames,sq.topic])].filter(t=>t&&t!=='未分類／待核對').map(t=><option key={t}>{t}</option>)}
+                      </select>
+                    </label>))}
+                  <LabExtendedSpotterEditor key={activeSpecimen.id}
                     specimen={activeSpecimen}
                     extendedPoints={extendedPoints}
                     moexQuestions={moexQuestions}
@@ -1095,7 +1198,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
 
       {/* SUBTAB 3: OSPE Timed Spotter Simulator */}
       {subTab === 'ospe' && activeCourse && (
-        <LabOspeSimulator
+        <LabOspeSimulator key={selectedCourseId}
           courseConfig={activeCourse}
           specimens={courseSpecimens}
           questions={courseQuestions}
@@ -1275,6 +1378,52 @@ export const MedicalLabCenter: React.FC<Props> = ({
             </div>
           )}
         </section>
+      )}
+
+      {/* PDF Multi-Layer Completeness Reports (Task 7) */}
+      {subTab === 'import_drive' && pdfCompletenessReports.length > 0 && (
+        <section className="card stack-sm small">
+          <strong>PDF 多層讀取完整度報告（保留原始逐頁圖片 + 文字層 + 網址偵測）</strong>
+          {pdfCompletenessReports.map((rep) => (
+            <div key={`${rep.materialId}_${rep.checkedAt}`} className="card-subtle stack-xs">
+              <div className="row-between">
+                <strong>{rep.fileName}</strong>
+                <span className={`badge ${rep.isTruncatedOrCorrupt ? 'badge-danger' : 'badge-ok'}`}>
+                  已處理 {rep.processedPages} / {rep.expectedPages} 頁
+                </span>
+              </div>
+              <div>
+                空白文字／掃描頁：{rep.blankTextPages.length} 頁 ｜ 偵測超連結：{rep.detectedUrls.length} 個 ｜ 失敗頁：{rep.failedPages.length} 頁
+              </div>
+              {rep.warnings.length > 0 && <div className="muted">提醒：{rep.warnings.join(' ')}</div>}
+            </div>
+          ))}
+        </section>
+      )}
+
+      {/* SUBTAB 6: Grant's Dissection Videos & Unified A-J Cross-Material Hub */}
+      {subTab === 'grants_videos' && (
+        <GrantsVideoCenter
+          isOnline={isOnline}
+          specimens={specimens}
+          courseConfigs={courseConfigs}
+          questions={moexQuestions}
+          examPapers={examPapers}
+          attempts={qbankAttempts}
+          labAttempts={attempts}
+          srsStates={qbankSrsStates}
+          onJumpToReaderPage={onJumpToReaderPage}
+          onJumpToSlide={(specId) => {
+            const target = specimens.find((s) => s.id === specId);
+            if (target) {
+              setSelectedCourseId(target.courseId);
+              setActiveSpecimenId(target.id);
+              setSubTab('gallery');
+            }
+          }}
+          onJumpTo3D={onJumpTo3D}
+          onJumpToQbank={onJumpToQbank}
+        />
       )}
     </div>
   );

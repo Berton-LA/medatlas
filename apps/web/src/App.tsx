@@ -608,12 +608,19 @@ export default function App() {
             initialSubTab={labCenterSubTab}
             moexQuestions={questions}
             examPapers={examPapers}
+            qbankAttempts={attempts}
+            qbankSrsStates={srsStates}
             onJumpToReaderPage={(matId, p) => {
               setActiveMaterialId(matId);
               setActivePageNum(Math.max(1, p));
               setActiveStep(2);
               setTab('reader');
             }}
+            onJumpTo3D={(lab) => {
+              setLabInitialTab(lab);
+              setTab('labs');
+            }}
+            onJumpToQbank={() => setTab('qbank')}
             onGoToSync={() => setTab('sync')}
           />
         )}
