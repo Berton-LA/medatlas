@@ -1,0 +1,13 @@
+/home/antigravity/medatlas/apps/windows-sync/MedAtlas.WindowsSync.Core/obj/Debug/net10.0/MedAtlas.WindowsSync.Core.csproj.AssemblyReference.cache
+/home/antigravity/medatlas/apps/windows-sync/MedAtlas.WindowsSync.Core/obj/Debug/net10.0/MedAtlas.WindowsSync.Core.GeneratedMSBuildEditorConfig.editorconfig
+/home/antigravity/medatlas/apps/windows-sync/MedAtlas.WindowsSync.Core/obj/Debug/net10.0/MedAtlas.WindowsSync.Core.AssemblyInfoInputs.cache
+/home/antigravity/medatlas/apps/windows-sync/MedAtlas.WindowsSync.Core/obj/Debug/net10.0/MedAtlas.WindowsSync.Core.AssemblyInfo.cs
+/home/antigravity/medatlas/apps/windows-sync/MedAtlas.WindowsSync.Core/obj/Debug/net10.0/MedAtlas.WindowsSync.Core.csproj.CoreCompileInputs.cache
+/home/antigravity/medatlas/apps/windows-sync/MedAtlas.WindowsSync.Core/obj/Debug/net10.0/MedAtlas.WindowsSync.Core.sourcelink.json
+/home/antigravity/medatlas/apps/windows-sync/MedAtlas.WindowsSync.Core/bin/Debug/net10.0/MedAtlas.WindowsSync.Core.deps.json
+/home/antigravity/medatlas/apps/windows-sync/MedAtlas.WindowsSync.Core/bin/Debug/net10.0/MedAtlas.WindowsSync.Core.dll
+/home/antigravity/medatlas/apps/windows-sync/MedAtlas.WindowsSync.Core/bin/Debug/net10.0/MedAtlas.WindowsSync.Core.pdb
+/home/antigravity/medatlas/apps/windows-sync/MedAtlas.WindowsSync.Core/obj/Debug/net10.0/MedAtlas.WindowsSync.Core.dll
+/home/antigravity/medatlas/apps/windows-sync/MedAtlas.WindowsSync.Core/obj/Debug/net10.0/refint/MedAtlas.WindowsSync.Core.dll
+/home/antigravity/medatlas/apps/windows-sync/MedAtlas.WindowsSync.Core/obj/Debug/net10.0/MedAtlas.WindowsSync.Core.pdb
+/home/antigravity/medatlas/apps/windows-sync/MedAtlas.WindowsSync.Core/obj/Debug/net10.0/ref/MedAtlas.WindowsSync.Core.dll

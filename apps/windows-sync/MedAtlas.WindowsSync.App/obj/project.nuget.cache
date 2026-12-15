@@ -1,0 +1,34 @@
+{
+  "version": 2,
+  "dgSpecHash": "/TjEjjN/oY0=",
+  "success": true,
+  "projectFilePath": "/home/antigravity/medatlas/apps/windows-sync/MedAtlas.WindowsSync.App/MedAtlas.WindowsSync.App.csproj",
+  "expectedPackageFiles": [
+    "/home/antigravity/.nuget/packages/microsoft.data.sqlite/10.0.0/microsoft.data.sqlite.10.0.0.nupkg.sha512",
+    "/home/antigravity/.nuget/packages/microsoft.data.sqlite.core/10.0.0/microsoft.data.sqlite.core.10.0.0.nupkg.sha512",
+    "/home/antigravity/.nuget/packages/microsoft.net.illink.tasks/10.0.15/microsoft.net.illink.tasks.10.0.15.nupkg.sha512",
+    "/home/antigravity/.nuget/packages/sqlitepclraw.bundle_e_sqlite3/2.1.11/sqlitepclraw.bundle_e_sqlite3.2.1.11.nupkg.sha512",
+    "/home/antigravity/.nuget/packages/sqlitepclraw.core/2.1.11/sqlitepclraw.core.2.1.11.nupkg.sha512",
+    "/home/antigravity/.nuget/packages/sqlitepclraw.lib.e_sqlite3/2.1.11/sqlitepclraw.lib.e_sqlite3.2.1.11.nupkg.sha512",
+    "/home/antigravity/.nuget/packages/sqlitepclraw.provider.e_sqlite3/2.1.11/sqlitepclraw.provider.e_sqlite3.2.1.11.nupkg.sha512",
+    "/home/antigravity/.nuget/packages/system.security.cryptography.protecteddata/10.0.0/system.security.cryptography.protecteddata.10.0.0.nupkg.sha512",
+    "/home/antigravity/.nuget/packages/microsoft.netcore.app.runtime.win-x64/10.0.15/microsoft.netcore.app.runtime.win-x64.10.0.15.nupkg.sha512",
+    "/home/antigravity/.nuget/packages/microsoft.aspnetcore.app.runtime.win-x64/10.0.15/microsoft.aspnetcore.app.runtime.win-x64.10.0.15.nupkg.sha512",
+    "/home/antigravity/.nuget/packages/microsoft.netcore.app.host.win-x64/10.0.15/microsoft.netcore.app.host.win-x64.10.0.15.nupkg.sha512"
+  ],
+  "logs": [
+    {
+      "code": "NU1903",
+      "level": "Warning",
+      "message": "Package 'SQLitePCLRaw.lib.e_sqlite3' 2.1.11 has a known high severity vulnerability, https://github.com/advisories/GHSA-2m69-gcr7-jv3q",
+      "projectPath": "/home/antigravity/medatlas/apps/windows-sync/MedAtlas.WindowsSync.App/MedAtlas.WindowsSync.App.csproj",
+      "warningLevel": 1,
+      "filePath": "/home/antigravity/medatlas/apps/windows-sync/MedAtlas.WindowsSync.App/MedAtlas.WindowsSync.App.csproj",
+      "libraryId": "SQLitePCLRaw.lib.e_sqlite3",
+      "targetGraphs": [
+        "net10.0",
+        "net10.0/win-x64"
+      ]
+    }
+  ]
+}

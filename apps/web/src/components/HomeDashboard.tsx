@@ -26,6 +26,8 @@ import type {
 } from '../types/labModels';
 import { computeLabWeaknessAnalytics } from '../engines/labAtlasEngine';
 import { db } from '../db/medatlasDb';
+import { probeWindowsSyncHelper } from '../engines/windowsSyncClient';
+import { googleAuthManager } from '../engines/googleAuthManager';
 
 interface Props {
   settings: AppSettings;
@@ -68,8 +70,16 @@ export const HomeDashboard: React.FC<Props> = ({
   const [labAttempts, setLabAttempts] = useState<LabPracticeAttempt[]>([]);
   const [labVisualSrs, setLabVisualSrs] = useState<LabVisualSrsState[]>([]);
 
+  const [winHelperStatus, setWinHelperStatus] = useState<{ reachable: boolean; reason?: string }>({
+    reachable: false,
+    reason: '本裝置無法查詢助手（可能未安裝、未啟動或位於不同裝置）',
+  });
+
   useEffect(() => {
     let active = true;
+    void probeWindowsSyncHelper().then((res) => {
+      if (active) setWinHelperStatus({ reachable: res.reachable, reason: res.reason });
+    });
     Promise.all([
       db.labSpecimens.toArray(),
       db.labPracticeAttempts.toArray(),
@@ -224,6 +234,72 @@ export const HomeDashboard: React.FC<Props> = ({
               <span className="small muted">{item.desc}</span>
             </button>
           ))}
+        </div>
+      </section>
+
+      {/* Stage 12.5: 3 Concise Daily Action Cards + Separated Device Statuses */}
+      <section className="stack-sm" aria-label="今日學習與同步摘要">
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+          <span className={`badge ${winHelperStatus.reachable ? 'badge-ok' : ''}`}>
+            Windows 助手：{winHelperStatus.reachable ? '已連線 (127.0.0.1:11436)' : '本裝置無法查詢助手'}
+          </span>
+          <span className={`badge ${googleAuthManager.getSnapshot().materials_readonly.everAuthorized ? 'badge-ok' : 'badge-warn'}`}>
+            網頁 Drive：{googleAuthManager.getSnapshot().materials_readonly.everAuthorized ? '已連結' : '尚未連結'}
+          </span>
+          <span className={`badge ${labSpecimens.length > 0 ? 'badge-ok' : ''}`}>
+            目前裝置離線包：{labSpecimens.length} 張切片可離線
+          </span>
+          <span className="badge">
+            Ollama：{settings.localAiBaseUrl ? '本機設定已就緒' : '未設定（不阻擋同步與閱讀）'}
+          </span>
+        </div>
+
+        <div className="grid-3">
+          <button
+            className="card stack-xs"
+            style={{ textAlign: 'left', cursor: 'pointer' }}
+            onClick={() => lastMaterial && onContinueStudy(lastMaterial.id, lastPage, lastStep)}
+          >
+            <div className="row-between">
+              <strong>今天要讀</strong>
+              <span className="badge badge-navy">{dueSrs.length} 個到期考點</span>
+            </div>
+            <div className="small muted">
+              {lastMaterial ? `${lastMaterial.title} · 第 ${lastPage} 頁` : '開啟閱讀器開始今日進度'}
+            </div>
+          </button>
+
+          <button
+            className="card stack-xs"
+            style={{ textAlign: 'left', cursor: 'pointer' }}
+            onClick={() => onOpenLabCenter?.('gallery')}
+          >
+            <div className="row-between">
+              <strong>明日實驗</strong>
+              <span className="badge badge-ok">
+                {labSpecimens.filter((s) => s.verificationStatus === 'mask_confirmed_exam_ready').length} 張可考
+              </span>
+            </div>
+            <div className="small muted">
+              圖庫共 {labSpecimens.length} 張（含待核與明日實驗離線包）
+            </div>
+          </button>
+
+          <button
+            className="card stack-xs"
+            style={{ textAlign: 'left', cursor: 'pointer' }}
+            onClick={() => onOpenLabCenter?.('import_drive')}
+          >
+            <div className="row-between">
+              <strong>教材更新</strong>
+              <span className="badge">{materials.length} 份已索引</span>
+            </div>
+            <div className="small muted">
+              {settings.lastSyncAt
+                ? `最後同步：${settings.lastSyncAt.slice(0, 16).replace('T', ' ')}`
+                : '無例外時不需進入同步頁'}
+            </div>
+          </button>
         </div>
       </section>
 

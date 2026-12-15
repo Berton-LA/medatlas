@@ -1,0 +1,4 @@
+/tmp/medatlas-win-x64/MedAtlasWindowsSync.pdb
+/tmp/medatlas-win-x64/e_sqlite3.dll
+/tmp/medatlas-win-x64/MedAtlas.WindowsSync.Core.pdb
+/tmp/medatlas-win-x64/MedAtlasWindowsSync.exe
