@@ -68,7 +68,7 @@ export function SlideAnalysis({s,image,point,inventory}:Props){
   {block&&<small>{block}</small>}
   {!block&&crop&&!prior&&<div className="stack-xs">
     <img src={'data:image/jpeg;base64,'+crop.jpeg} alt="將送往 Gemini 的裁切圖" style={{maxWidth:'100%',width:285}}/>
-    <small>只送這張裁切圖與箭尖座標至 Google Gemini。免費服務可能用於產品改善及人工審閱，付費專案可能計費。每日最多 10 次，結果只留在本分頁。</small>
+    <small>只送這張裁切圖與箭尖座標至 Google Gemini。免費服務可能用於產品改善及人工審閱，付費專案可能計費。每日上限依 Windows 啟動設定，結果只留在本分頁。</small>
     <small>在此 Windows 啟動 Start-MedAtlas-Gemini.cmd。金鑰只在啟動視窗輸入。</small>
      {!s.driveFileId&&<label>圖片授權 <select value={license} disabled={busy} onChange={e=>{classify(e.target.value);confirm(false)}}>
      <option value="">未確認，僅限本機</option><option value="personal_authored">個人自製</option><option value="open_licensed">公開授權</option>

@@ -1,12 +1,31 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+import { readFileSync } from 'node:fs';
+import JSZip from 'jszip';
 import react from '@vitejs/plugin-react';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 
 const isStandalone = process.env.STANDALONE === '1';
 
+// Publish exactly the two tracked launcher files next to the matching web build.
+function geminiLauncher(): Plugin {
+  return {
+    name: 'medatlas-gemini-launcher',
+    apply: 'build',
+    async generateBundle() {
+      const zip = new JSZip();
+      for (const file of ['Start-MedAtlas-Gemini.cmd', 'medatlas-gemini.mjs']) {
+        const text = readFileSync(new URL('../../scripts/' + file, import.meta.url), 'utf8');
+        zip.file(file, file.endsWith('.cmd') ? text.replace(/\r?\n/g, '\r\n') : text);
+      }
+      this.emitFile({type: 'asset', fileName: 'MedAtlas-Gemini-Windows.zip',
+        source: await zip.generateAsync({type: 'uint8array', compression: 'DEFLATE'})});
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
-  plugins: isStandalone ? [react(), viteSingleFile()] : [react()],
+  plugins: isStandalone ? [react(), viteSingleFile()] : [react(), geminiLauncher()],
   server: {
     proxy: {
       '/local-ollama': {

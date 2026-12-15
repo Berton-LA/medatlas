@@ -38,19 +38,25 @@ export function cropSlide(img:HTMLImageElement,s:Spec,p:Point):Crop{
  return {jpeg:c.toDataURL('image/jpeg',.9).split(',')[1],
    x:Math.round((p.u*w-box.x)*1000/box.side),y:Math.round((p.v*h-box.y)*1000/box.side)}
 }
-export async function requestGemini(crop:Crop,code:string,signal:AbortSignal):Promise<Guess>{
+export async function bridgeCall(path:''|'/session'|'/slide',payload:unknown,code:string,signal:AbortSignal){
+
  if(!/^\d{8}$/.test(code))throw Error('請輸入啟動視窗顯示的 8 位配對碼')
  let response:Response
  try{
-  response=await fetch('http://127.0.0.1:11436/histology',{method:'POST',credentials:'omit',redirect:'error',
+  response=await fetch('http://127.0.0.1:11436/histology'+path,{method:'POST',credentials:'omit',redirect:'error',
    referrerPolicy:'no-referrer',signal,headers:{'Content-Type':'application/json','X-MedAtlas-Pin':code},
-   body:JSON.stringify({jpeg:crop.jpeg,x:crop.x,y:crop.y})})
+   body:JSON.stringify(payload)})
  }catch{throw Error('無法連線，請在同一台 Windows 開啟 Gemini 服務並允許本機連線。')}
  const data=await response.json()
- if(!response.ok)throw Error(response.status===403?'配對碼錯誤，請查看本機啟動視窗。':
+ if(!response.ok)throw Error(response.status===403?'請核對 8 位配對碼，並確認已重新開啟新版 Windows 啟動程式。':
+   response.status===413?'圖片過大，未送至 Google。':
    response.status===409?'上一張仍在分析，請稍後再試。':
-   data.code==='daily'?'今天已達 10 次請求上限。':data.code==='quota'?'Gemini 額度不足或請求過於頻繁。':
+   data.code==='daily'?'今天已達本機每日請求上限（'+(data.limit||10)+' 次）。':data.code==='quota'?'Gemini 額度不足或請求過於頻繁。':
    data.code==='config'?'請核對 AI Studio 金鑰與模型權限。':'未取得完整回覆，請以教材為準。')
+ return data
+}
+export async function requestGemini(crop:Crop,code:string,signal:AbortSignal):Promise<Guess>{
+ const data=await bridgeCall('',{jpeg:crop.jpeg,x:crop.x,y:crop.y},code,signal)
  if(data?.model!==model||!['name','zh','clue','differential'].every(k=>typeof data[k]==='string'&&data[k].length<=300)
    ||!isStructure(data.name)||!hasEvidence(data.clue))throw Error('沒有足夠的形態證據，請以教材為準。')
  return data

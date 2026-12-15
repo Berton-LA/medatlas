@@ -3,6 +3,8 @@ import type {LabSlideSpecimen as Spec,LabOspeQuestion,LabExtendedSpotterPoint} f
 import {keyFor,type Candidate} from '../engines/labReview'
 import {inspectFrame} from '../engines/practiceAudit'
 import {isHeld,type PracticeMask,type AuditIssue} from '../engines/practiceMasks'
+import {StartPractice,GeminiAnswers} from './GeminiAnswers'
+import type {Round} from './geminiRound'
 import {SlideAnalysis} from './SlideAnalysis'
 import {PracticeAnswers} from './PracticeAnswers'
 import type {DriveInventoryReport as Inventory} from '../engines/driveMaterialLibrary'
@@ -34,7 +36,10 @@ export function SlidePractice({points=[],inventory,mode,specimens,questions,answ
   return ()=>{live=false}
  },[pool,ai])
  const filtered=unit?cards.filter(c=>c.s.unitName===unit):cards
- const begin=()=>{
+ const [round,pair]=useState<Round>()
+ const finish=()=>{pair(undefined);start([])}
+ const begin=(session?:Round)=>{
+  pair(session)
   const list=filtered.slice()
   if(random)for(let k=list.length-1;k>0;k--){
    const j=Math.floor(Math.random()*(k+1))
@@ -61,22 +66,25 @@ export function SlidePractice({points=[],inventory,mode,specimens,questions,answ
     <label><input type="checkbox" checked={random} onChange={e=>shuffle(e.target.checked)}/> 隨機順序</label>
    </div>
    {!ai&&<small>{answerSheet?'已讀取 '+answerSheet.name+'，僅同資料夾按題號試配。':'按「查看對照」會先查本機。已登入唯讀教材庫時可直接讀取相符的解答，或當場選擇 DOCX。'}</small>}
-   <button className="btn btn-primary" disabled={loading||!filtered.length||!!error} onClick={begin}>{loading?'準備中…':'開始練習 · '+filtered.length+(ai?' 個候選':' 張圖')}</button>
+   <StartPractice key={unit} pool={filtered.map(c=>c.s)} inventory={inventory} begin={begin}
+    disabled={loading||!filtered.length||!!error} title={loading?'準備中…':'開始練習 · '+filtered.length+(ai?' 個候選':' 張圖')}/>
    {!ai&&<a className="btn" href="?maskAudit=1" target="_blank" rel="noopener noreferrer">檢查全圖庫遮罩</a>}
    {!loading&&!filtered.length&&<p>{error||(ai?'沒有符合條件的新版草稿。可先到切片圖庫分析，或改用自由練習。':'此範圍尚無可讀的切片圖片。')}</p>}
   </div>:i>=deck.length?<div className="stack-sm">
    <strong>本輪結束 · 已走完 {deck.length-skipped} {ai?'個候選':'張圖片'}</strong>
-   <button className="btn" onClick={()=>start([])}>重新設定</button>
+   <button className="btn" onClick={finish}>重新設定</button>
   </div>:<>
    <div className="row-between"><strong>{ai?'候選':'圖片'} {i+1} / {deck.length}</strong>
-    <button className="btn btn-sm" onClick={()=>start([])}>結束本輪</button>
+    <button className="btn btn-sm" onClick={finish}>結束本輪</button>
    </div>
-   <PracticeImage points={points} inventory={inventory} key={i} card={deck[i]} limit={limit} questions={questions} sheet={answerSheet} next={()=>go(i+1)} skipPage={()=>{skip(n=>n+1);go(i+1)}}/>
+   {round&&<div className="row-between"><small>Gemini 自動判讀已啟用 · 本機每日上限 {round.limit} 次</small>
+    <button className="btn btn-sm" onClick={()=>pair(undefined)}>關閉自動判讀</button></div>}
+   <PracticeImage round={round} points={points} inventory={inventory} key={i} card={deck[i]} limit={limit} questions={questions} sheet={answerSheet} next={()=>go(i+1)} skipPage={()=>{skip(n=>n+1);go(i+1)}}/>
   </>}
  </section>
 }
 
-function PracticeImage({points,inventory,card,questions,sheet,next,skipPage,limit}:{points:LabExtendedSpotterPoint[];skipPage:()=>void;inventory?:Inventory|null;card:Card;questions:LabOspeQuestion[];sheet?:SessionKey;next:()=>void;limit:number}){
+function PracticeImage({round,points,inventory,card,questions,sheet,next,skipPage,limit}:{round?:Round;points:LabExtendedSpotterPoint[];skipPage:()=>void;inventory?:Inventory|null;card:Card;questions:LabOspeQuestion[];sheet?:SessionKey;next:()=>void;limit:number}){
  const {s,hint}=card
  const image=useRef<HTMLImageElement>(null)
  const [ready,setReady]=useState(false),[bad,failed]=useState(false)
@@ -158,19 +166,21 @@ function PracticeImage({points,inventory,card,questions,sheet,next,skipPage,limi
     onChange={e=>change(numbers.map((v,k)=>j===k?e.target.value:v))} placeholder="例如 55,56"/></label>}
   </div>)}
   {reveal&&<div className="card-subtle stack-xs" role="status">
+   {round&&(blocked||bad?<small>此圖的遮罩或影像檢查未通過，未傳給 Gemini。</small>:
+    <GeminiAnswers s={s} inventory={inventory} round={round} image={image} targets={targets} masks={autoMasks}/>)}
    {hint?<><strong>AI 候選（待核對） · {hint.name}</strong><div>{hint.clue}</div></>:<>
     {fields.map((tag,j)=>{
      const t=targets[j],num=numbers[j]
      return <div key={j}><strong>{multiple?tag+' · ':''}</strong>
       {t?.answer&&<span>已核對構造 · {t.answer}</span>}
       {num&&!groupNumbers(num).length&&<span>題號格式不符，請更正。</span>}
-      {!t?.answer&&!num&&<span>{t?.kind==='tissue'&&['answer_verified','mask_confirmed_exam_ready'].includes(s.verificationStatus)&&s.tissueType?'原圖組織 · '+s.tissueType:'請以教材核對本圖。'}</span>}
+      {!t?.answer&&!num&&(!round||!!s.tissueType)&&<span>{t?.kind==='tissue'&&['answer_verified','mask_confirmed_exam_ready'].includes(s.verificationStatus)&&s.tissueType?'原圖組織 · '+s.tissueType:'請以教材核對本圖。'}</span>}
      </div>
     })}
     {!!nums.length&&<PracticeAnswers tags={tags} s={s} nums={nums} questions={questions} sheet={sheet} inventory={inventory} manual={reveal}/>}
     {(s.teacherNotes||s.highYieldExamSpots)&&<div>{s.teacherNotes||s.highYieldExamSpots}</div>}
    </>}
-   {target&&!hint&&ready&&!bad&&<div>
+   {!round&&target&&!hint&&ready&&!bad&&<div>
     {multiple&&<strong>目前判讀 {letter(index)}，點選其他字母可切換。</strong>}
     <SlideAnalysis key={index} point={target} image={image} s={s} inventory={inventory}/>
    </div>}

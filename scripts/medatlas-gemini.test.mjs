@@ -45,3 +45,50 @@ test('only paired local clients can send a crop, no client prompt, thought or cr
   assert.equal(sent,1)
  }finally{server.close()}
 })
+
+test('one paired slide request handles reordered labels, rejects missing labels, and never forwards the user response',async()=>{
+ let calls=0,used=0,duplicate=false,whole=false
+ const item={name:'Test structure',zh:'合成範例',clue:'Valid morphology',differential:''}
+ const send=async(_,options)=>{
+  calls++
+  assert.equal(options.body.includes('PRIVATE'),false)
+  const {contents}=JSON.parse(options.body)
+  assert.ok(contents[0].parts[0].text.includes(whole?'"kind":"whole"':'"label":"B"'))
+  const answers=whole?[{...item,label:'A'}]:[{...item,label:'B'},{...item,label:duplicate?'B':'A'}]
+  return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify({answers})}]}}]})
+ }
+ const server=bridge({key:'secret',pin:'12345678',send,port:0,take:()=>++used<=3,limit:528})
+ server.listen(0,'127.0.0.1')
+ await once(server,'listening')
+ try{
+  const post=(route,points,pin='12345678')=>fetch('http://127.0.0.1:'+server.address().port+'/histology/'+route,{
+   method:'POST',headers:{Origin:'https://berton-la.github.io','Content-Type':'application/json','X-MedAtlas-Pin':pin},
+   body:JSON.stringify({jpeg:'/9j/2Q==',points,note:'PRIVATE'})})
+  const points=[{x:100,y:400,kind:'structure',answer:'PRIVATE'},{x:500,y:600,kind:'tissue'}]
+  assert.equal((await post('session',[],'wrong')).status,403)
+  assert.equal((await (await post('session',[])).json()).limit,528)
+  assert.equal((await post('slide',[{x:1001,y:400,kind:'structure'}])).status,400)
+  assert.equal((await post('slide',Array(27).fill(points[0]))).status,400)
+  assert.equal(used,0)
+  const r=await post('slide',points)
+  assert.equal(r.status,200)
+  assert.deepEqual((await r.json()).answers.map(a=>a.label),['A','B'])
+  assert.equal(calls,1)
+  duplicate=true
+  assert.equal((await post('slide',points)).status,422)
+  whole=true
+  assert.equal((await post('slide',[])).status,200)
+  assert.equal((await post('slide',[])).status,429)
+  assert.equal(calls,3)
+ }finally{server.close()}
+})
+test('a custom local ceiling preserves requests already counted that day',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'atlas-test-'))
+ try{
+  assert.equal(reserve(dir,'2026-01-01',1),true)
+  assert.equal(reserve(dir,'2026-01-01',1),false)
+  assert.equal(reserve(dir,'2026-01-01',528),true)
+  assert.equal(reserve(dir,'2026-01-01',2),false)
+  assert.throws(()=>reserve(dir,'2026-01-01',1001))
+ }finally{unlinkSync(join(dir,'usage.json'));rmdirSync(dir)}
+})
