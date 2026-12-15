@@ -1,8 +1,9 @@
 import {useEffect,useMemo,useState,useRef} from 'react'
 import type {LabSlideSpecimen as Spec,LabOspeQuestion} from '../types/labModels'
 import {keyFor,type Candidate} from '../engines/labReview'
-import {findArrows,slideFrame,type SlideArrow} from '../engines/slideMarks'
-import {analyzePractice,isHeld,type PracticeMask,type AuditIssue} from '../engines/practiceMasks'
+import {inspectFrame} from '../engines/practiceAudit'
+import type {SlideArrow} from '../engines/slideMarks'
+import {isHeld,type PracticeMask,type AuditIssue} from '../engines/practiceMasks'
 import {SlideAnalysis} from './SlideAnalysis'
 import {PracticeAnswers} from './PracticeAnswers'
 import type {DriveInventoryReport as Inventory} from '../engines/driveMaterialLibrary'
@@ -117,14 +118,12 @@ function PracticeImage({inventory,card,questions,sheet,next,skipPage,limit}:{ski
   </div>
   {expired&&!reveal&&<strong role="status">時間到，按「查看對照」核對本題。</strong>}
   {!ready&&!bad&&<small role="status">正在檢查圖上文字…</small>}
-  {blocked&&!expose&&<p role="alert">{issue==='overlap'?'遮罩可能蓋到箭尖或針點':issue==='excess'?'遮罩可能蓋住過多組織':'無法可靠遮住圖上文字'}，已隱藏本圖。可跳過或按「查看對照」看原圖。</p>}
+  {blocked&&!expose&&<p role="alert">{issue==='error'?'圖片或遮罩檢查失敗':issue==='overlap'?'遮罩可能蓋到箭尖或針點':issue==='excess'?'遮罩可能蓋住過多組織':'無法可靠遮住圖上文字'}，已隱藏本圖。可跳過或按「查看對照」看原圖。</p>}
   {bad?<p role="alert">圖片無法讀取，請跳過本張。</p>:<div style={{overflow:'auto',maxHeight:'58vh',display:hidden?'none':'block'}}>
    <div style={{width:zoom?'200%':'100%',position:'relative'}}>
     <img ref={image} alt="組織學練習切片" style={{display:'block',width:'100%'}} onError={()=>failed(true)} onLoad={e=>{
      try{
-      const frame=slideFrame(e.currentTarget)
-      const detected=findArrows(frame,!hint&&!s.isReferenceOnly)
-      const result=analyzePractice(s,frame,detected,hint?.pin)
+      const result=inspectFrame(s,e.currentTarget,hint?.pin)
       if(result.issue==='textPage'){
        if(!skippedPage.current){skippedPage.current=true;skipPage()}
        return
@@ -133,7 +132,7 @@ function PracticeImage({inventory,card,questions,sheet,next,skipPage,limit}:{ski
       flag(result.issue);block(unsafe);cover(result.masks)
       const list=unsafe||hint||s.isReferenceOnly?[]:result.arrows
       setArrows(list);change(arrowNumbers(list[0]))
-     }catch{block(true)}
+     }catch{flag('error');block(true)}
      setReady(true)
     }}/>
     {!expose&&autoMasks.map((a,i)=><span key={'mask-'+i} data-practice-mask="" aria-hidden="true"

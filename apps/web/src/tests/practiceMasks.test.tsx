@@ -220,3 +220,49 @@ it('runs the audit page against 528 synthetic browser records and releases every
   await db.labSpecimens.clear()
  }
 })
+
+it('covers missed muted labels even when a conventional label was already found',()=>{
+ const f=makeFrame()
+ f.letters(60,50,5,[10,10,10])
+ f.letters(60,150,5,[118,118,118])
+ f.letters(60,220,5,[22,116,120])
+ const a=analyzePractice(sample,f,[])
+ expect(a.added).toBe(2)
+ expect(a.issue).toBe('check')
+ for(const y of [50,150,220])expect(covered(a.masks,61,y+1)).toBe(true)
+})
+it('recovers an arrow tip under padding without exposing ink or shrinking a manual box',()=>{
+ const f=makeFrame()
+ f.letters(100,100,5,[0,0,0])
+ const p={u:92/600,v:110/360,x:.01,y:.24,w:.04,h:.05,number:1}
+ expect(covered(printedMasks(f,[p]),92,110)).toBe(true)
+ const a=analyzePractice(sample,f,[p])
+ expect(a.trimmed).toBe(1)
+ expect(covered(a.masks,92,110)).toBe(false)
+ expect(covered(a.masks,100,100)).toBe(true)
+ expect(analyzePractice(sample,f,[{...p,u:101/600}]).issue).toBe('overlap')
+ const m={kind:'answer_mask' as const,id:'a',u:.1,v:.25,w:.1,h:.1,color:'black'}
+ const b=analyzePractice({...sample,annotations:[m]},f,[p])
+ expect(b.issue).toBe('overlap')
+ expect(b.masks[0]).toEqual({u:m.u,v:m.v,w:m.w,h:m.h})
+})
+it('tightens crowded rows and still covers the endpoints of every detected word',()=>{
+ const f=makeFrame()
+ for(let y=25;y<315;y+=43)f.letters(40,y,21,[0,0,0])
+ const a=analyzePractice(sample,f,[])
+ expect(a.trimmed).toBe(7)
+ expect(a.coverage).toBeLessThan(a.beforeCoverage!)
+ for(let y=25;y<315;y+=43){
+  expect(covered(a.masks,40,y)).toBe(true)
+  expect(covered(a.masks,516,y+24)).toBe(true)
+ }
+})
+it('reports decode failure without serializing private exception details or a duplicate sequence as complete',async()=>{
+ vi.stubGlobal('URL',class extends URL{static createObjectURL(){return 'blob:local'} static revokeObjectURL(){}})
+ vi.stubGlobal('Image',class{src='';decode(){return Promise.reject(Error('hidden source'))} removeAttribute(){}})
+ const rows:Row[]=[]
+ await scanPractice([sample],new AbortController().signal,row=>rows.push(row))
+ expect(rows[0].failure).toBe('decode')
+ expect(JSON.stringify(rows)).not.toContain('hidden source')
+ expect(summary(2,[rows[0],rows[0]]).complete).toBe(false)
+})

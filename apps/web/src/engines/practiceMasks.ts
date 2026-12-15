@@ -20,9 +20,20 @@ function color(r:number,g:number,b:number){
  return 0
 }
 
-function parts({data,width:w,height:h}:PixelFrame,arrows:SlideArrow[]){
+// A second pass picks up muted labels which do not match the primary inks.
+// Demand several aligned glyphs for these less distinctive colours.
+function secondary(r:number,g:number,b:number){
+ const high=Math.max(r,g,b),low=Math.min(r,g,b)
+ if(high-low<=13&&high>=87&&high<=175)return 9
+ if(r<75&&g>75&&b>66&&Math.abs(g-b)<48&&Math.min(g,b)-r>42)return 10
+ if(r>188&&g>85&&g<166&&b<65&&r-g>63)return 11
+ if(r<82&&b-r>42&&b-g>25&&b>100)return 12
+ return 0
+}
+function parts({data,width:w,height:h}:PixelFrame,arrows:SlideArrow[],second:boolean){
+ const palette=second?secondary:color
  const mask=new Uint8Array(w*h),queue=new Int32Array(w*h)
- for(let i=0;i<mask.length;i++)mask[i]=color(data[4*i],data[4*i+1],data[4*i+2])
+ for(let i=0;i<mask.length;i++)mask[i]=palette(data[4*i],data[4*i+1],data[4*i+2])
  for(const a of arrows){
   for(let y=Math.max(0,Math.floor(h*a.y));y<Math.min(h,Math.ceil(h*(a.y+a.h)));y++)
    mask.fill(0,y*w+Math.floor(w*a.x),y*w+Math.min(w,Math.ceil(w*(a.x+a.w))))
@@ -57,10 +68,10 @@ function parts({data,width:w,height:h}:PixelFrame,arrows:SlideArrow[]){
 
 // Join baseline-aligned glyphs. Include ascenders, detached marks, punctuation
 // and shadows in each cover. Separate rows avoid hiding tissue between labels.
-export function printedMasks(frame:PixelFrame,arrows:SlideArrow[]=[]):PracticeMask[]{
+function regions(frame:PixelFrame,arrows:SlideArrow[],second=false){
  const {width:w,height:h}=frame
  if(w<1||h<1||w*h>1800*1800||frame.data.length!==w*h*4)throw Error('invalid frame')
- const list=parts(frame,arrows).sort((a,b)=>a.x-b.x)
+ const list=parts(frame,arrows,second).sort((a,b)=>a.x-b.x)
  const rows:{box:Part;count:number;size:number}[]=[]
  for(const p of list){
   const d=height(p)
@@ -73,26 +84,41 @@ export function printedMasks(frame:PixelFrame,arrows:SlideArrow[]=[]):PracticeMa
   row.count++;row.size=Math.max(d,row.size)
   a.r=Math.max(p.r,a.r);a.y=Math.min(a.y,p.y);a.b=Math.max(a.b,p.b)
  }
- const out:PracticeMask[]=[]
+ const out:{normal:PracticeMask;tight:PracticeMask}[]=[]
  for(const {box:q,count,size} of rows){
+  if(second&&(count<3||width(q)<size*1.6||height(q)>size*1.35))continue
   if(count<2||width(q)<size*.62||(count===2&&size<Math.max(w,h)*.008))continue
   const pad=Math.max(3,Math.ceil(size*.27))
   const x=Math.max(0,q.x-pad*1.6),y=Math.max(0,q.y-pad)
   const r=Math.min(w,q.r+pad*1.6),b=Math.min(h,q.b+pad)
   // Small detached punctuation (e.g. the colon in a two-letter key)
   // can fall between runs when a diagram is downsampled.
-  const prev=out.find(a=>Math.abs((a.u+a.w)*w-x)<size*.65&&
+  const prev=out.find(({normal:a})=>Math.abs((a.u+a.w)*w-x)<size*.65&&
     Math.abs((a.v+a.h/2)*h-(y+b)/2)<size*.27&&Math.abs(a.h*h-(b-y))<size*.48)
+  const margin=Math.max(2,Math.ceil(size*.12))
+  const tx=Math.max(x,q.x-margin),ty=Math.max(y,q.y-margin)
+  const tight={u:tx/w,v:ty/h,w:(Math.min(r,q.r+margin)-tx)/w,h:(Math.min(b,q.b+margin)-ty)/h}
+  const normal={u:x/w,v:y/h,w:(r-x)/w,h:(b-y)/h}
   if(prev){
-   const top=Math.min(prev.v,y/h),bottom=Math.max(prev.v+prev.h,b/h)
-   prev.w=Math.max(prev.w,r/w-prev.u);prev.v=top;prev.h=bottom-top
-  }else out.push({u:x/w,v:y/h,w:(r-x)/w,h:(b-y)/h})
+   prev.normal=union(prev.normal,normal)
+   prev.tight=union(prev.tight,tight)
+  }else out.push({normal,tight})
  }
  return out
 }
 
+function union(a:PracticeMask,b:PracticeMask){
+ const u=Math.min(a.u,b.u),v=Math.min(a.v,b.v)
+ return {u,v,w:Math.max(a.u+a.w,b.u+b.w)-u,h:Math.max(a.v+a.h,b.v+b.h)-v}
+}
+
+export function printedMasks(frame:PixelFrame,arrows:SlideArrow[]=[]):PracticeMask[]{
+ return regions(frame,arrows).map(r=>r.normal)
+}
+
 export type AuditIssue='textPage'|'missing'|'overlap'|'excess'|'check'|'ok'|'error'
-export type AuditResult={issue:AuditIssue;coverage:number;masks:PracticeMask[];arrows:SlideArrow[];extra:number}
+export type AuditResult={issue:AuditIssue;coverage:number;masks:PracticeMask[];arrows:SlideArrow[];extra:number;
+ beforeCoverage?:number;trimmed?:number;added?:number;retry?:boolean;failure?:'invalidMask'|'decode'|'timeout'|'frame'|'dense'|'analysis'}
 type ImageSource=Pick<import('../types/labModels').LabSlideSpecimen,
  'annotations'|'answerMaskConfirmed'|'hasEmbeddedAnswerText'|'imageAssetRole'|'isReferenceOnly'>
 
@@ -135,7 +161,25 @@ export function analyzePractice(s:ImageSource,frame:PixelFrame,detected:SlideArr
  const manual=s.annotations.filter(m=>m.kind==='answer_mask').map(m=>({u:m.u,v:m.v,w:m.w||0,h:m.h||0}))
  const invalid=manual.some(m=>![m.u,m.v,m.w,m.h].every(Number.isFinite)||m.u<0||m.v<0||
    m.w<=0||m.h<=0||m.u+m.w>1.0001||m.v+m.h>1.0001)
- const masks=printedMasks(frame,detected)
+ const primary=regions(frame,detected)
+ const existing=[...manual,...primary.map(r=>r.normal)]
+ // Check both corners. A label is not covered merely because its centre is.
+ const extraRows=regions(frame,detected,true).filter(({tight:m})=>!existing.some(a=>
+   covers(a,m.u,m.v)&&covers(a,m.u+m.w,m.v+m.h)))
+ const before=surface(frame,existing)
+ const crowded=before.coverage>=32||existing.length>45
+ const protectedPoints=detected.map(a=>[a.u,a.v])
+ if(focus)protectedPoints.push(focus)
+ let trimmed=0
+ const masks=[...primary,...extraRows].map(({normal,tight})=>{
+  const touches=protectedPoints.some(([u,v])=>covers(normal,u,v))
+  if((touches||crowded)&&(tight.w<normal.w||tight.h<normal.h)){
+   // Never trim a manual cover or cut through detected ink to expose a pin.
+   trimmed++
+   return tight
+  }
+  return normal
+ })
  const all=[...manual,...masks]
  const {coverage,mostlyBlank}=surface(frame,all)
  const risky=s.isReferenceOnly||s.hasEmbeddedAnswerText||s.imageAssetRole==='teacher_annotated'||s.imageAssetRole==='handout_figure'
@@ -150,7 +194,8 @@ export function analyzePractice(s:ImageSource,frame:PixelFrame,detected:SlideArr
  else if(collision)issue='overlap'
  else if(coverage>=48||all.length>100)issue='excess'
  else if(risky&&!all.length&&(!s.answerMaskConfirmed||s.hasEmbeddedAnswerText))issue='missing'
- else if(coverage>=32||all.length>45||detected.length!==arrows.length||manual.length&&extra>0)issue='check'
- return {masks:all,coverage,issue,extra,arrows}
+ else if(crowded||extraRows.length||trimmed||coverage>=32||all.length>45||detected.length!==arrows.length||manual.length&&extra>0)issue='check'
+ return {masks:all,coverage,issue,extra,arrows,trimmed,added:extraRows.length,beforeCoverage:before.coverage,
+  ...(invalid?{failure:'invalidMask' as const}:{})}
 }
 export function isHeld(issue:AuditIssue){return issue!=='ok'&&issue!=='check'}

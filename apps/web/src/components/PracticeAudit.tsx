@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react'
 import {db} from '../db/medatlasDb'
 import type {LabSlideSpecimen as Spec} from '../types/labModels'
 import {canPractice} from '../engines/slidePractice'
-import {labels,scanPractice,summary,inspect,type Row} from '../engines/practiceAudit'
+import {failures,labels,scanPractice,summary,inspect,type Row} from '../engines/practiceAudit'
 import type {AuditResult} from '../engines/practiceMasks'
 
 function Preview({s}:{s:Spec}){
@@ -58,6 +58,8 @@ function Run({restart}:{restart:()=>void}){
  },[])
  const report=summary(pool.length,rows)
  const list=rows.filter(r=>filter?r.issue===filter:r.issue!=='ok')
+ const index=list.findIndex(r=>r.n===selection)
+ const selected=list[index]
  function download(){
   const a=document.createElement('a')
   a.download='MedAtlas-mask-audit-'+Date.now()+'.json'
@@ -75,16 +77,27 @@ function Run({restart}:{restart:()=>void}){
    {!!rows.length&&state!=='running'&&<button className="btn btn-primary" onClick={download}>下載{report.complete?'':'部分'}檢查報告</button>}
   </div>
   {!!rows.length&&<>
-   <small>報告只含序號、分類與數量，不含檔名、答案或圖片。序號依本機圖庫順序，與隨機練習順序不同。</small>
+   <small>報告只含序號、分類、遮罩統計和錯誤類型，不含檔名、答案或圖片。序號依本機圖庫順序，與隨機練習順序不同。</small>
    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))',gap:8}}>
     {Object.entries(labels).map(([k,title])=><button className="btn" key={k} aria-pressed={filter===k} onClick={()=>{choose(k);select(0)}}>{title} · {report.counts[k]}</button>)}
    </div>
+   <div>已縮小自動遮罩邊距 {rows.filter(r=>r.trimmed).length} 張 · 第二次偵測補遮 {rows.filter(r=>r.added).length} 張 · 降低解析度重試 {rows.filter(r=>r.retry).length} 張</div>
    <p>每張只計一個主要結果。自由練習會跳過疑似大綱或空白頁，隱藏疑似漏遮、遮到箭尖、遮罩過多及錯誤的圖片。自動檢查仍可能漏判，原圖與手繪遮罩均保留。</p>
+   <div className="row" style={{flexWrap:'wrap',gap:8}}>
+    <button className="btn" onClick={()=>{choose('');select(0)}}>所有需留意的圖片</button>
+    <button className="btn" disabled={index<=0} onClick={()=>select(list[index-1].n)}>上一張</button>
+    <button className="btn" disabled={index+1>=list.length} onClick={()=>select(list[index+1].n)}>{index<0?'開始比對':'下一張'}</button>
+   </div>
    <label>比對原圖與遮罩 <select value={selection} onChange={e=>select(+e.target.value)}>
     <option value={0}>{filter?labels[filter as Row['issue']]:'所有需留意的圖片'} · {list.length} 張</option>
     {list.map(r=><option key={r.n} value={r.n}>第 {r.n} 張 · {labels[r.issue]} · 遮住約 {r.coverage}%</option>)}
    </select></label>
-   {selection>0&&<Preview key={selection} s={pool[selection-1]}/>}
+   {selected&&<>
+    <strong>第 {selection} 張 · {selected.failure?failures[selected.failure]:labels[selected.issue]}</strong>
+    {!selected.failure&&<div>遮罩範圍約 {selected.beforeCoverage}% → {selected.coverage}% · 縮小 {selected.trimmed||0} 個邊框 · 補遮 {selected.added||0} 處 · 偵測到 {selected.arrows} 支箭頭</div>}
+    {selected.retry&&<small>原圖標記太多，改用縮圖檢查，請核對細字。</small>}
+    <Preview key={selection} s={pool[selection-1]}/>
+   </>}
   </>}
  </>
 }
