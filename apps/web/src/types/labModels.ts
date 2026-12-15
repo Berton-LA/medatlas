@@ -1,0 +1,250 @@
+/**
+ * MedAtlas Stage 5 — Medical Lab Center, Real Histology/Pathology Slide Gallery,
+ * Active Recall Image Recognition, OSPE Timed Spotter & Personalized Visual Memory Models.
+ *
+ * STRICT DATA INTEGRITY & PRIVACY RULES:
+ * - Completely separated from test schematic SVGs in InteractiveLabs.
+ * - Optical microscope magnification is strictly separated from digital zoom.
+ * - Images with embedded answer labels CANNOT enter formal OSPE exam until `answerMaskConfirmed === true`.
+ * - Same original image crops share `originImageGroupId` and NEVER count as independent unseen images.
+ */
+
+export type LabCourseId =
+  | 'histology'
+  | 'pathology'
+  | 'immuno_micro'
+  | 'gross_anatomy'
+  | 'neuro_anatomy'
+  | 'physiology';
+
+export type LabCredibilityTier = 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
+
+export interface LabExamScope {
+  id: string;
+  name: string;
+  unitNames: string[];
+  targetDate?: string;
+  notes?: string;
+}
+
+export interface LabDigitalSlidePortal {
+  id: string;
+  label: string;
+  url: string;
+  requiresCampusNetwork: boolean;
+  networkNote: string;
+}
+
+export interface LabCourseConfig {
+  id: LabCourseId;
+  titleZh: string;
+  titleEn: string;
+  driveFolderKeywords: string[];
+  examScopes: LabExamScope[];
+  digitalSlidePortals: LabDigitalSlidePortal[];
+  studyTips: string[];
+  updatedAt: string;
+}
+
+export type LabAnnotationKind =
+  | 'arrow'
+  | 'box'
+  | 'circle'
+  | 'text'
+  | 'answer_mask'
+  | 'freehand';
+
+export interface LabImageAnnotation {
+  id: string;
+  kind: LabAnnotationKind;
+  /** Normalized 0..1 coordinates relative to original image dimensions (zoom/rotation invariant) */
+  u: number;
+  v: number;
+  u2?: number;
+  v2?: number;
+  w?: number;
+  h?: number;
+  points?: Array<{ u: number; v: number }>;
+  label?: string;
+  color: string;
+  /** True for teacher annotations vs personal annotations */
+  isTeacherAnnotation?: boolean;
+  /** For answer_mask: temporarily revealed during study */
+  revealed?: boolean;
+}
+
+export type LabSpecimenSourceType =
+  | 'gdrive_image'
+  | 'gdrive_pdf_page'
+  | 'gdrive_pptx_image'
+  | 'gdrive_docx_image'
+  | 'local_upload';
+
+export type LabSpecimenVerificationStatus =
+  | 'unverified_gallery_only'
+  | 'answer_verified'
+  | 'mask_confirmed_exam_ready';
+
+export interface LabSlideSpecimen {
+  id: string;
+  courseId: LabCourseId;
+  yearOrCohort: string;
+  unitName: string;
+  examScopeId?: string;
+  /** Origin source metadata (NEVER exposed during formal OSPE exam!) */
+  sourceType: LabSpecimenSourceType;
+  driveFileId?: string;
+  driveShortcutId?: string;
+  driveResourceKey?: string;
+  driveVersion?: string;
+  driveModifiedTime?: string;
+  driveWebViewLink?: string;
+  sourceMaterialId?: string;
+  sourceMaterialTitle: string;
+  sourcePageOrSlideNum?: number;
+  sourceFolderPath?: string;
+  /** Deduplication & transfer-learning integrity */
+  sha256: string;
+  dhash64?: string;
+  /** Crops of the same original photo share originImageGroupId so they NEVER count as unseen transfer images */
+  originImageGroupId: string;
+  /** Verified multi-magnification group ID (linked ONLY when source confirms same slide) */
+  multiMagGroupId?: string;
+  /** Real microscope optical magnification (strictly separate from digital zoom!) */
+  opticalMagnification: string; // e.g. '4×', '10×', '40×', '100× (oil)', '未標示'
+  /** Medical taxonomy & study metadata */
+  organ: string;
+  tissueType: string;
+  nameZh: string;
+  nameEn: string;
+  acceptedSynonyms: string[];
+  stainMethod: string; // e.g. H&E, Masson trichrome, PAS, Silver stain, Gram stain
+  keyStructures: string[];
+  teacherNotes: string;
+  personalNotes: string;
+  highYieldExamSpots: string;
+  differentialPoints: string;
+  credibilityTier: LabCredibilityTier;
+  verificationStatus: LabSpecimenVerificationStatus;
+  /** Embedded answer protection */
+  hasEmbeddedAnswerText: boolean;
+  answerMaskConfirmed: boolean;
+  annotations: LabImageAnnotation[];
+  /** Stored image binary inside IndexedDB for offline iPad use */
+  imageBlob?: Blob;
+  mimeType: string;
+  width?: number;
+  height?: number;
+  sizeBytes?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type OspeQuestionType =
+  | 'identify_organ'
+  | 'identify_tissue'
+  | 'identify_cell'
+  | 'identify_arrow_structure'
+  | 'click_target_structure'
+  | 'identify_stain'
+  | 'explain_function'
+  | 'differentiate_similar'
+  | 'identify_pathology'
+  | 'cross_magnification';
+
+export interface OspeSubQuestion {
+  id: string;
+  arrowLabel?: string; // e.g. 'A', 'B', '箭頭 1'
+  promptZh: string;
+  /** Optional target hit-box (normalized 0..1) for click_target_structure */
+  targetBox?: { u: number; v: number; w: number; h: number };
+  acceptedAnswers: string[];
+  explanation: string;
+  verifiedByUser: boolean;
+}
+
+export interface LabOspeQuestion {
+  id: string;
+  courseId: LabCourseId;
+  examScopeId?: string;
+  unitName: string;
+  specimenId: string;
+  questionType: OspeQuestionType;
+  subQuestions: OspeSubQuestion[];
+  yearOrCohort?: string;
+  sourceRef?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type LabPracticeMode =
+  | 'guided'
+  | 'closed_book'
+  | 'unseen_transfer'
+  | 'ospe_practice'
+  | 'ospe_exam';
+
+export type LabAttemptOutcome = 'correct' | 'partial' | 'incorrect' | 'blank' | 'timeout';
+
+export interface LabPracticeAttempt {
+  id: string;
+  specimenId: string;
+  originImageGroupId: string;
+  structureKey: string; // e.g. `${courseId}::${nameEn || nameZh}`
+  questionId?: string;
+  courseId: LabCourseId;
+  unitName: string;
+  mode: LabPracticeMode;
+  /** True when the user had NEVER previously practiced this originImageGroupId */
+  isUnseenImage: boolean;
+  userAnswer: string;
+  expectedAnswer: string;
+  /** Recorded when user confuses structure A with structure B */
+  confusedWithLabel?: string;
+  outcome: LabAttemptOutcome;
+  needsManualReview?: boolean;
+  confidence: 1 | 2 | 3;
+  usedHintsCount: number;
+  durationMs: number;
+  createdAt: string;
+}
+
+export interface LabVisualSrsState {
+  /** Keyed by specimenId or structureKey */
+  id: string;
+  courseId: LabCourseId;
+  specimenId: string;
+  structureKey: string;
+  structureLabel: string;
+  stabilityDays: number;
+  difficulty: number;
+  reps: number;
+  lapses: number;
+  lastReviewedAt?: string;
+  dueAt: string;
+  familiarAttempts: number;
+  familiarCorrect: number;
+  unseenAttempts: number;
+  unseenCorrect: number;
+  avgDurationMs: number;
+  lastConfidence: 1 | 2 | 3;
+  totalHintsUsed: number;
+  confusedWithCounts: Record<string, number>;
+}
+
+export interface LabOfflinePack {
+  id: string;
+  name: string;
+  courseId: LabCourseId;
+  examScopeId?: string;
+  unitNames: string[];
+  specimenIds: string[];
+  questionIds: string[];
+  includeTeachingNotes: boolean;
+  estimatedBytes: number;
+  downloadedBytes: number;
+  failedSpecimenIds: string[];
+  status: 'draft' | 'downloading' | 'ready' | 'incomplete_evicted';
+  lastVerifiedAt?: string;
+  updatedAt: string;
+}

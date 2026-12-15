@@ -11,6 +11,7 @@ import {
   WifiOff,
   Type,
   Library,
+  Microscope,
 } from 'lucide-react';
 import {
   db,
@@ -50,16 +51,19 @@ import { parseAuthorizedVttOrSrt } from './engines/videoBookmarkEngine';
 import { generateEventId } from './engines/syncEngine';
 import { HomeDashboard } from './components/HomeDashboard';
 import { CourseKnowledgeBase } from './components/CourseKnowledgeBase';
+import { MedicalLabCenter } from './components/MedicalLabCenter';
 import { ReaderWorkspace } from './components/ReaderWorkspace';
 import { QuestionBankCenter } from './components/QuestionBankCenter';
 import { InteractiveLabs } from './components/InteractiveLabs';
 import { SyncSettingsCenter } from './components/SyncSettingsCenter';
 
-type NavTab = 'home' | 'courses' | 'reader' | 'qbank' | 'labs' | 'sync';
+type NavTab = 'home' | 'courses' | 'lab_center' | 'reader' | 'qbank' | 'labs' | 'sync';
+type LabCenterSubTab = 'import_drive' | 'gallery' | 'ospe' | 'compare' | 'offline_pack';
 
 export default function App() {
   const [tab, setTab] = useState<NavTab>('home');
   const [labInitialTab, setLabInitialTab] = useState<'mus' | 'int' | 'immuno'>('mus');
+  const [labCenterSubTab, setLabCenterSubTab] = useState<LabCenterSubTab>('import_drive');
   const [qbankInitialMode, setQbankInitialMode] = useState<
     'study' | 'mock_exam' | 'wrong_review' | 'analytics'
   >('study');
@@ -475,6 +479,13 @@ export default function App() {
             <Library size={16} /> 課程知識庫
           </button>
           <button
+            id="nav-tab-lab-center"
+            className={`nav-tab ${tab === 'lab_center' ? 'active' : ''}`}
+            onClick={() => setTab('lab_center')}
+          >
+            <Microscope size={16} /> 實驗與跑台
+          </button>
+          <button
             id="nav-tab-reader"
             className={`nav-tab ${tab === 'reader' ? 'active' : ''}`}
             onClick={() => setTab('reader')}
@@ -554,6 +565,10 @@ export default function App() {
               setLabInitialTab(sub);
               setTab('labs');
             }}
+            onOpenLabCenter={(sub) => {
+              setLabCenterSubTab(sub);
+              setTab('lab_center');
+            }}
             onUpdateSettings={handleUpdateSettings}
           />
         )}
@@ -582,6 +597,20 @@ export default function App() {
             onOpen3dLab={(sub) => {
               setLabInitialTab(sub);
               setTab('labs');
+            }}
+            onGoToSync={() => setTab('sync')}
+          />
+        )}
+
+        {tab === 'lab_center' && (
+          <MedicalLabCenter
+            isOnline={isOnline}
+            initialSubTab={labCenterSubTab}
+            onJumpToReaderPage={(matId, p) => {
+              setActiveMaterialId(matId);
+              setActivePageNum(Math.max(1, p));
+              setActiveStep(2);
+              setTab('reader');
             }}
             onGoToSync={() => setTab('sync')}
           />

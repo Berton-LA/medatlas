@@ -9,6 +9,8 @@ import {
   CheckCircle2,
   WifiOff,
   FileWarning,
+  Microscope,
+  Timer,
 } from 'lucide-react';
 import type {
   AppSettings,
@@ -17,6 +19,13 @@ import type {
   Material,
   SrsState,
 } from '../types/models';
+import type {
+  LabPracticeAttempt,
+  LabSlideSpecimen,
+  LabVisualSrsState,
+} from '../types/labModels';
+import { computeLabWeaknessAnalytics } from '../engines/labAtlasEngine';
+import { db } from '../db/medatlasDb';
 
 interface Props {
   settings: AppSettings;
@@ -28,6 +37,7 @@ interface Props {
   onContinueStudy: (materialId: string, pageNum: number, step: 1 | 2 | 3 | 4 | 5) => void;
   onStartFatigueDrill: () => void;
   onOpenLab: (tab: 'mus' | 'int' | 'immuno') => void;
+  onOpenLabCenter?: (subTab: 'import_drive' | 'gallery' | 'ospe' | 'compare' | 'offline_pack') => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
 }
 
@@ -49,10 +59,33 @@ export const HomeDashboard: React.FC<Props> = ({
   onContinueStudy,
   onStartFatigueDrill,
   onOpenLab,
+  onOpenLabCenter,
   onUpdateSettings,
 }) => {
   const [elapsedSec, setElapsedSec] = useState(0);
   const [timerRunning, setTimerRunning] = useState(false);
+  const [labSpecimens, setLabSpecimens] = useState<LabSlideSpecimen[]>([]);
+  const [labAttempts, setLabAttempts] = useState<LabPracticeAttempt[]>([]);
+  const [labVisualSrs, setLabVisualSrs] = useState<LabVisualSrsState[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      db.labSpecimens.toArray(),
+      db.labPracticeAttempts.toArray(),
+      db.labVisualSrs.toArray(),
+    ])
+      .then(([specs, atts, srs]) => {
+        if (!active) return;
+        setLabSpecimens(specs);
+        setLabAttempts(atts);
+        setLabVisualSrs(srs);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!timerRunning) return;
@@ -251,6 +284,116 @@ export const HomeDashboard: React.FC<Props> = ({
           </span>
         </div>
       </section>
+
+      {/* Stage 5: Lab Visual Memory & OSPE Quick Training Dashboard */}
+      {(() => {
+        const labAnalytics = computeLabWeaknessAnalytics(labSpecimens, labAttempts, labVisualSrs);
+        const dueLabSlides = labVisualSrs.filter((s) => new Date(s.dueAt).getTime() <= nowMs).length;
+        const soonToForgetCount = labVisualSrs.filter((s) => {
+          const diff = new Date(s.dueAt).getTime() - nowMs;
+          return diff > 0 && diff <= 24 * 60 * 60 * 1000;
+        }).length;
+        const yesterdayStart = nowMs - 48 * 60 * 60 * 1000;
+        const yesterdayWrongs = labAttempts.filter(
+          (a) =>
+            a.outcome !== 'correct' &&
+            new Date(a.createdAt).getTime() >= yesterdayStart
+        ).length;
+        const attemptedSpecIds = new Set(labAttempts.map((a) => a.specimenId));
+        const unseenImagesCount = labSpecimens.filter((s) => !attemptedSpecIds.has(s.id)).length;
+        const topWeak = labAnalytics.weaknessRanking.slice(0, 3);
+
+        return (
+          <section id="home-lab-visual-dashboard" className="card stack-md">
+            <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <h2 className="section-title" style={{ margin: 0 }}>
+                <Microscope size={18} />
+                實驗課切片複習與視覺記憶訓練（FSRS 個人化排程）
+              </h2>
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                <span className="small muted">快速訓練：</span>
+                {[5, 10, 15, 25].map((mins) => (
+                  <button
+                    key={mins}
+                    className="btn btn-sm"
+                    onClick={() => onOpenLabCenter?.(mins <= 10 ? 'gallery' : 'ospe')}
+                  >
+                    <Timer size={13} /> {mins} 分鐘
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))' }}>
+              <button
+                className="card-subtle stack-xs"
+                style={{ textAlign: 'left', cursor: 'pointer' }}
+                onClick={() => onOpenLabCenter?.('gallery')}
+              >
+                <span className="small muted">今日切片複習</span>
+                <strong style={{ fontSize: '1.25rem' }}>{dueLabSlides} 張</strong>
+                <span className="small muted">到期需主動回想辨識</span>
+              </button>
+              <button
+                className="card-subtle stack-xs"
+                style={{ textAlign: 'left', cursor: 'pointer' }}
+                onClick={() => onOpenLabCenter?.('ospe')}
+              >
+                <span className="small muted">今日限時跑台</span>
+                <strong style={{ fontSize: '1.25rem' }}>{labSpecimens.length} 張圖庫</strong>
+                <span className="small muted">OSPE 15–90s 計時自動換站</span>
+              </button>
+              <button
+                className="card-subtle stack-xs"
+                style={{ textAlign: 'left', cursor: 'pointer' }}
+                onClick={() => onOpenLabCenter?.('compare')}
+              >
+                <span className="small muted">昨日錯題 / 高信心錯題</span>
+                <strong style={{ fontSize: '1.25rem', color: labAnalytics.highConfidenceWrongs.length > 0 ? 'var(--med-danger)' : undefined }}>
+                  {yesterdayWrongs} / {labAnalytics.highConfidenceWrongs.length}
+                </strong>
+                <span className="small muted">自動組並排比較弱點練習</span>
+              </button>
+              <button
+                className="card-subtle stack-xs"
+                style={{ textAlign: 'left', cursor: 'pointer' }}
+                onClick={() => onOpenLabCenter?.('gallery')}
+              >
+                <span className="small muted">即將遺忘 / 尚未看過</span>
+                <strong style={{ fontSize: '1.25rem' }}>
+                  {soonToForgetCount} / {unseenImagesCount}
+                </strong>
+                <span className="small muted">24h 內到期與未練真實切片</span>
+              </button>
+            </div>
+
+            <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                <strong className="small">考前弱點排行：</strong>
+                {topWeak.length === 0 ? (
+                  <span className="small muted">
+                    尚無跑台作答紀錄（請先至「實驗與跑台」匯入真實切片並作答，絕不以測試資料冒充）
+                  </span>
+                ) : (
+                  topWeak.map((w) => (
+                    <span key={w.specimenId} className="badge badge-warn">
+                      {w.label}（弱點分 {w.score}）
+                    </span>
+                  ))
+                )}
+              </div>
+              <div className="row" style={{ gap: 6 }}>
+                <button className="btn btn-sm btn-primary" onClick={() => onOpenLabCenter?.('import_drive')}>
+                  進入實驗與跑台中心
+                </button>
+                <button className="btn btn-sm" onClick={() => onOpenLabCenter?.('offline_pack')}>
+                  明日實驗課離線包
+                </button>
+              </div>
+            </div>
+          </section>
+        );
+      })()}
 
       {/* First-version 3-Subject Entry (INT, 微免, MUS) */}
       <section className="card stack-md">

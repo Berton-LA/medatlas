@@ -61,6 +61,15 @@ export interface ManualUnitOverrideRecord {
   updatedAt: string;
 }
 
+import type {
+  LabCourseConfig,
+  LabOfflinePack,
+  LabOspeQuestion,
+  LabPracticeAttempt,
+  LabSlideSpecimen,
+  LabVisualSrsState,
+} from '../types/labModels';
+
 export class MedAtlasDatabase extends Dexie {
   knowledgePoints!: Table<KnowledgePoint, string>;
   materials!: Table<Material, string>;
@@ -82,6 +91,13 @@ export class MedAtlasDatabase extends Dexie {
   driveInventories!: Table<StoredDriveInventoryRecord, string>;
   materialKnowledgeIndices!: Table<MaterialKnowledgeIndexRecord, string>;
   manualUnitOverrides!: Table<ManualUnitOverrideRecord, string>;
+  // Stage 5: Medical Lab Center & Real Slide Gallery / OSPE Tables
+  labCourseConfigs!: Table<LabCourseConfig, string>;
+  labSpecimens!: Table<LabSlideSpecimen, string>;
+  labOspeQuestions!: Table<LabOspeQuestion, string>;
+  labPracticeAttempts!: Table<LabPracticeAttempt, string>;
+  labVisualSrs!: Table<LabVisualSrsState, string>;
+  labOfflinePacks!: Table<LabOfflinePack, string>;
 
   constructor(dbName = 'MedAtlasV2DB') {
     super(dbName);
@@ -112,6 +128,14 @@ export class MedAtlasDatabase extends Dexie {
       driveInventories: 'id, updatedAt',
       materialKnowledgeIndices: 'fileId, materialId, courseBucket, category, indexedAt, status',
       manualUnitOverrides: 'id, unitId, stage, updatedAt',
+    });
+    this.version(5).stores({
+      labCourseConfigs: 'id, updatedAt',
+      labSpecimens: 'id, courseId, unitName, examScopeId, sha256, originImageGroupId, multiMagGroupId, driveFileId, verificationStatus, updatedAt',
+      labOspeQuestions: 'id, courseId, examScopeId, unitName, specimenId, questionType',
+      labPracticeAttempts: 'id, specimenId, originImageGroupId, structureKey, courseId, mode, outcome, createdAt',
+      labVisualSrs: 'id, courseId, specimenId, structureKey, dueAt',
+      labOfflinePacks: 'id, courseId, status, updatedAt',
     });
   }
 }

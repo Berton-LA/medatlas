@@ -211,11 +211,11 @@ export const MATERIAL_LINK_STATUS_META: Record<
 // ============================================================================
 
 export const MEDICAL_SYNONYM_GROUPS: string[][] = [
-  ['mhc', 'major histocompatibility complex', 'hla', '主要組織相容性複合體'],
   ['mhc class i', 'mhc i', 'mhc-i', 'class i mhc', 'β2-microglobulin', 'b2m', 'beta-2-microglobulin'],
   ['mhc class ii', 'mhc ii', 'mhc-ii', 'class ii mhc'],
-  ['tap', 'tap1', 'tap2', 'tap1/2', 'tap 1/2', 'transporter associated with antigen processing'],
-  ['ii', 'cd74', 'invariant chain', '不變鏈'],
+  ['major histocompatibility complex', 'hla', '主要組織相容性複合體'],
+  ['tap1/2', 'tap1', 'tap2', 'tap 1/2', 'transporter associated with antigen processing'],
+  ['cd74', 'invariant chain', '不變鏈'],
   ['clip', 'class ii-associated invariant chain peptide'],
   ['hla-dm', 'hladm', 'hla dm'],
   ['antigen presentation', 'antigen processing', '抗原呈現', '抗原提呈', '抗原處理'],
@@ -231,26 +231,115 @@ export const MEDICAL_SYNONYM_GROUPS: string[][] = [
   ['forearm', '前臂', 'hand', '手掌', '腕隧道', 'carpal tunnel', 'guyon'],
 ];
 
-export function expandMedicalQueryTerms(rawQuery: string): string[] {
-  const baseTokens = rawQuery
-    .toLowerCase()
-    .split(/[\s,，、/；;|()（）]+/)
-    .map((t) => t.trim())
-    .filter((t) => t.length >= 2);
+function escapeRegexLiteral(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
-  const expanded = new Set<string>(baseTokens);
-  const fullLower = rawQuery.toLowerCase();
+/**
+ * Exact boundary-aware medical term matcher:
+ * 1. Prevents "MHC Class I" / "MHC I" / "MHC-I" from falsely matching "MHC Class II" / "MHC II".
+ * 2. Prevents short tokens like "Ii" from matching inside unrelated words (e.g. "radii", "ASCII")
+ *    or Roman numeral "II" (requires exact case-sensitive `\bIi\b` for "ii").
+ * 3. Enforces ASCII word boundaries for any short (<=4 char) alphanumeric abbreviation.
+ */
+export function matchMedicalTermPrecisely(rawText: string, rawTerm: string): number {
+  const term = rawTerm.trim();
+  if (!term) return -1;
+  const lowerTerm = term.toLowerCase();
+
+  // Case A: "Ii" (Invariant chain) MUST match exact case-sensitive token `Ii` (NOT Roman numeral `II`, NOT inside words)
+  if (lowerTerm === 'ii') {
+    const m = rawText.match(/(?<![A-Za-z0-9])Ii(?![A-Za-z0-9])/);
+    return m?.index ?? -1;
+  }
+
+  // Case B: Roman numeral "I" terms (MHC Class I / MHC I / MHC-I / Type I) must NOT match "II" / "III" / "IV"
+  if (/(?:class|mhc|type)[\s-]+i$/i.test(lowerTerm) || lowerTerm === 'class i mhc') {
+    const pattern = escapeRegexLiteral(lowerTerm).replace(/\\ /g, '[\\s-]+');
+    const rx = new RegExp(`(?<![A-Za-z0-9])${pattern}(?![IiVv0-9A-Za-z])`, 'i');
+    const m = rawText.match(rx);
+    return m?.index ?? -1;
+  }
+
+  // Case C: Pure ASCII alphanumeric/hyphen/slash terms -> enforce word boundaries so short terms never substring-match unrelated words
+  if (/^[a-z0-9/.\-\s]+$/i.test(lowerTerm)) {
+    const pattern = escapeRegexLiteral(lowerTerm);
+    const rx = new RegExp(`(?<![A-Za-z0-9])${pattern}(?![A-Za-z0-9])`, 'i');
+    const m = rawText.match(rx);
+    return m?.index ?? -1;
+  }
+
+  // Case D: CJK or mixed CJK terms -> direct case-insensitive substring match
+  return rawText.toLowerCase().indexOf(lowerTerm);
+}
+
+export function expandMedicalQueryTerms(rawQuery: string): string[] {
+  const fullTrimmed = rawQuery.trim();
+  if (!fullTrimmed) return [];
+  const fullLower = fullTrimmed.toLowerCase();
+
+  // Preserve multi-word medical phrases BEFORE splitting on whitespace!
+  const phrases: string[] = [];
+  const phraseMatchers = [
+    /mhc[\s-]+class[\s-]+ii(?![i\w])/gi,
+    /mhc[\s-]+class[\s-]+i(?![iv\w])/gi,
+    /mhc[\s-]+ii(?![i\w])/gi,
+    /mhc[\s-]+i(?![iv\w])/gi,
+    /type[\s-]+iv[\s-]+collagen/gi,
+    /type[\s-]+iii[\s-]+collagen/gi,
+    /type[\s-]+ii[\s-]+collagen/gi,
+    /type[\s-]+i[\s-]+collagen/gi,
+    /invariant[\s-]+chain/gi,
+    /antigen[\s-]+presentation/gi,
+    /connective[\s-]+tissue/gi,
+    /dorsal[\s-]+interossei/gi,
+    /palmar[\s-]+interossei/gi,
+  ];
+
+  let remainder = fullLower;
+  for (const rx of phraseMatchers) {
+    const matches = remainder.match(rx);
+    if (matches) {
+      for (const m of matches) {
+        phrases.push(m.replace(/\s+/g, ' ').trim());
+      }
+      remainder = remainder.replace(rx, ' ');
+    }
+  }
+
+  const baseTokens = remainder
+    .split(/[\s,，、；;|()（）]+/)
+    .map((t) => t.trim())
+    .filter((t) => {
+      if (t.length < 2) return false;
+      // Avoid generic filler words from polluting search
+      if (['and', 'the', 'for', 'with', 'class', 'type', 'of', 'in', 'to'].includes(t)) return false;
+      return true;
+    });
+
+  const expanded = new Set<string>([...phrases, ...baseTokens]);
 
   for (const group of MEDICAL_SYNONYM_GROUPS) {
-    const groupHit = group.some(
-      (syn) => fullLower.includes(syn.toLowerCase()) || baseTokens.includes(syn.toLowerCase())
-    );
+    const groupHit = group.some((syn) => {
+      const s = syn.toLowerCase();
+      if (expanded.has(s)) return true;
+      // Only match multi-word phrase inside fullQuery with exact boundary check (so "MHC Class I" never triggers "MHC Class II"!)
+      return matchMedicalTermPrecisely(fullTrimmed, s) !== -1;
+    });
     if (groupHit) {
       for (const syn of group) {
         expanded.add(syn.toLowerCase());
       }
     }
   }
+
+  // Special case: if user explicitly queried "Ii", add CD74 & Invariant chain synonyms as well
+  if (expanded.has('ii')) {
+    expanded.add('cd74');
+    expanded.add('invariant chain');
+    expanded.add('不變鏈');
+  }
+
   return [...expanded];
 }
 
@@ -290,16 +379,14 @@ export function searchMaterialKnowledgeIndices(params: {
 
     for (const entry of Object.values(idx.pageTextIndex ?? {})) {
       if (!entry.text || entry.charCount === 0) continue;
-      const lower = entry.text.toLowerCase();
       const matchedTerms: string[] = [];
       let score = 0;
       let firstPos = -1;
 
       for (const term of terms) {
-        const pos = lower.indexOf(term);
+        const pos = matchMedicalTermPrecisely(entry.text, term);
         if (pos !== -1) {
           matchedTerms.push(term);
-          // Give slightly higher weight to specific longer medical terms
           score += term.length >= 5 ? 3 : 2;
           if (firstPos === -1 || pos < firstPos) firstPos = pos;
         }

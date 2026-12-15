@@ -1172,6 +1172,16 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
       {!isScanning && busyMsg && <div className="notice-banner small">⏳ {busyMsg}</div>}
       {statusNote && <div className="notice-banner small">{statusNote}</div>}
       {errorMsg && <div className="notice-banner notice-warn small">⚠ {errorMsg}</div>}
+      {!isScanning && (inventory?.isTruncatedByLimit || inventory?.isPartial) && (
+        <div
+          id="drive-inventory-truncated-banner"
+          className="notice-banner notice-warn small"
+        >
+          ⚠ <strong>目前為部分清冊（尚未完整掃描完畢）</strong>：
+          {inventory.truncatedWarning ||
+            `已索引 ${inventory.totalItems} 筆教材，仍有 ${inventory.resumeQueue?.length ?? 0} 個資料夾待續掃。系統不會將此清冊標示為完整教材庫，請點擊「繼續中斷的掃描」補齊。`}
+        </div>
+      )}
 
       {/* Failed Folders List with Retry */}
       {!isScanning && inventory?.failedFolders && inventory.failedFolders.length > 0 && (

@@ -46,10 +46,12 @@ import {
   googleAuthManager,
   type AuthChannelSnapshot,
 } from '../engines/googleAuthManager';
+import { ensureGisLoaded, getConfiguredGoogleClientId } from '../engines/googleDriveSync';
 import {
   MATERIAL_LINK_STATUS_META,
   createBatchIndexingController,
   indexPdfBytesToKnowledgeStore,
+  isKnowledgeIndexUpToDate,
   loadUnifiedDriveInventory,
   resolveDynamicUnitGraph,
   runBatchKnowledgeIndexing,
@@ -145,11 +147,59 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
   const [searchQuery, setSearchQuery] = useState('TAP1/2 Ii CD74 CLIP HLA-DM');
   const [searchAllCourses, setSearchAllCourses] = useState(false);
 
-  // Manual override editor state (`${unitId}::${stage}`)
-  const [editingNodeKey, setEditingNodeKey] = useState<string | null>(null);
+  // Manual override modal state (`${unitId}::${stage}`)
+  const [editingTarget, setEditingTarget] = useState<{ unitId: string; node: ResolvedDynamicUnitNode } | null>(null);
+  const [overrideSearch, setOverrideSearch] = useState('');
   const [overrideFileId, setOverrideFileId] = useState('');
   const [overridePageNum, setOverridePageNum] = useState('1');
   const [overrideNote, setOverrideNote] = useState('');
+
+  // Per-card inline operation feedback & Token-expired inline "Reconnect & Retry"
+  type NodeOpStage = 'downloading' | 'parsing' | 'indexing' | 'done' | 'auth_expired' | 'error';
+  interface NodeOpFeedback {
+    stage: NodeOpStage;
+    message: string;
+    retryAction?: () => Promise<void>;
+  }
+  const [nodeOpStates, setNodeOpStates] = useState<Record<string, NodeOpFeedback>>({});
+  const singleOpCancelledRef = useRef<Record<string, boolean>>({});
+  const clientId = getConfiguredGoogleClientId();
+
+  const setCardOp = (cardKey: string, fb: NodeOpFeedback | null) => {
+    setNodeOpStates((prev) => {
+      if (!fb) {
+        const copy = { ...prev };
+        delete copy[cardKey];
+        return copy;
+      }
+      return { ...prev, [cardKey]: fb };
+    });
+  };
+
+  /** In-place reconnect for drive.readonly (in-memory token ONLY, never localStorage/IndexedDB) and retry single file op! */
+  const handleReconnectAndRetry = async (cardKey: string, retryAction?: () => Promise<void>) => {
+    setCardOp(cardKey, { stage: 'downloading', message: '正在恢復 Google Drive 教材庫連線（不重掃整個教材庫）...' });
+    try {
+      await ensureGisLoaded();
+      await googleAuthManager.acquireAccessToken({
+        channel: 'materials_readonly',
+        clientId,
+        forceConsent: false,
+        forceRefresh: true,
+      });
+      if (retryAction) {
+        await retryAction();
+      } else {
+        setCardOp(cardKey, { stage: 'done', message: '連線已恢復，可繼續操作。' });
+      }
+    } catch (err) {
+      setCardOp(cardKey, {
+        stage: 'auth_expired',
+        message: `恢復連線未完成：${err instanceof Error ? err.message : String(err)}`,
+        retryAction,
+      });
+    }
+  };
 
   // Background batch knowledge indexing controls
   const batchControllerRef = useRef<BatchIndexingController | null>(null);
@@ -201,7 +251,7 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
     ankiCards,
   ]);
 
-  // Real-only personal learning progress (never mixes test fixtures into production metrics!)
+  // Real-only personal learning progress (consistent across unit header & top summary bar)
   const courseProgress = useMemo(() => {
     const isSubj = selectedCourse === 'INT' || selectedCourse === 'MUS' || selectedCourse === 'IMMUNO_MICRO';
     const driveItemsForCourse = (inventoryReport?.items ?? []).filter((i) => i.courseBucket === selectedCourse);
@@ -256,39 +306,59 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
     });
   }, [knowledgeIndices, searchQuery, searchAllCourses, selectedCourse]);
 
-  // Open a real Drive item (or already-cached material) directly at a verified page number
-  const handleOpenDriveItemAtPage = async (item: DriveInventoryItem, pageNum = 1) => {
+  // Open a real Drive item (or already-cached same-version material) directly at a verified page number
+  const handleOpenDriveItemAtPage = async (item: DriveInventoryItem, pageNum = 1, cardKey = `file_${item.id}`) => {
     setErrorMsg(null);
+    singleOpCancelledRef.current[cardKey] = false;
     const matId = `mat_gdrive_${item.id}`;
     const existingMat = materials.find((m) => m.id === matId && !m.isTestFixture);
-    const existingVer = versions.find((v) => v.materialId === matId && v.localBlob);
+    const existingVer = versions.find(
+      (v) =>
+        v.materialId === matId &&
+        Boolean(v.localBlob) &&
+        (!item.modifiedTime || !v.discoveredAt || v.discoveredAt >= item.modifiedTime)
+    );
+    // Dedupe: reuse cached same-version PDF without re-downloading!
     if (existingMat && existingVer) {
+      setCardOp(cardKey, { stage: 'done', message: `使用本機同版本快取直接開啟 p.${pageNum}` });
       onOpenMaterial(matId, pageNum);
       return;
     }
 
     if (item.viewOnlyRestricted || !item.canDownload) {
       if (item.webViewLink) window.open(item.webViewLink, '_blank', 'noopener,noreferrer');
-      setStatusMsg('此檔案設為僅供檢視（canDownload=false），已開啟官方 Google Drive 原頁。');
+      setCardOp(cardKey, { stage: 'done', message: '此檔案為僅供檢視（canDownload=false），已開啟官方原頁。' });
       return;
     }
 
     const token = googleAuthManager.getValidToken('materials_readonly');
     if (!token) {
-      setErrorMsg('本機尚未快取此 PDF，請先至「同步與獨立啟用」恢復 Google Drive 教材庫連線後再開啟。');
+      setCardOp(cardKey, {
+        stage: 'auth_expired',
+        message: 'Google Drive 教材 Token 已失效或尚未連線，請原地恢復連線後自動接續開啟此檔。',
+        retryAction: () => handleOpenDriveItemAtPage(item, pageNum, cardKey),
+      });
       return;
     }
 
-    setStatusMsg(`正在從 Google Drive 唯讀讀取「${item.name}」並跳轉第 ${pageNum} 頁...`);
+    setCardOp(cardKey, { stage: 'downloading', message: `下載中：「${item.name}」...` });
     try {
       const fetched = await fetchAuthorizedDriveMaterialContent({ accessToken: token, item });
+      if (singleOpCancelledRef.current[cardKey]) {
+        setCardOp(cardKey, null);
+        return;
+      }
       if (fetched.mode === 'view_only_external_link' || fetched.mode === 'external_link') {
-        setStatusMsg(fetched.notice);
+        setCardOp(cardKey, { stage: 'done', message: fetched.notice });
         if (fetched.webViewLink) window.open(fetched.webViewLink, '_blank', 'noopener,noreferrer');
         return;
       }
       if (!fetched.bytes) {
-        setErrorMsg('未取得可顯示的 PDF 內容。');
+        setCardOp(cardKey, {
+          stage: 'error',
+          message: '未取得可顯示的 PDF 內容。',
+          retryAction: () => handleOpenDriveItemAtPage(item, pageNum, cardKey),
+        });
         return;
       }
 
@@ -298,7 +368,6 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
           ? item.courseBucket
           : 'INT';
 
-      // Also build & persist real PDF.js text index immediately!
       let pageTextIndex: Record<number, import('../types/models').PageTextEntry> | undefined = fetched.extractedText
         ? {
             1: {
@@ -313,29 +382,46 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
       let pageCount = 1;
 
       if (fetched.mimeType === 'application/pdf') {
-        try {
-          const idxRec = await indexPdfBytesToKnowledgeStore({
-            fileId: item.id,
-            materialId: matId,
-            name: item.name,
-            folderPath: item.folderPath,
-            courseBucket: item.courseBucket,
-            cohortYear: item.cohortYear,
-            instructorHint: item.instructorHint,
-            chapterHint: item.chapterHint,
-            category: item.category,
-            modifiedTime: fetched.modifiedTime ?? item.modifiedTime,
-            version: fetched.version ?? item.version,
-            md5Checksum: fetched.md5Checksum ?? item.md5Checksum,
-            contentSha256: fetched.contentSha256,
-            pdfBytes: fetched.bytes,
-          });
-          pageTextIndex = idxRec.pageTextIndex;
-          pageCount = idxRec.pageCount;
-          await reloadKnowledgeDb();
-        } catch {
-          // Reader will still open PDF even if eager indexing had partial issues
+        const existingIdx = await db.materialKnowledgeIndices.get(item.id);
+        if (isKnowledgeIndexUpToDate(existingIdx, item)) {
+          pageTextIndex = existingIdx!.pageTextIndex;
+          pageCount = existingIdx!.pageCount;
+        } else {
+          setCardOp(cardKey, { stage: 'parsing', message: `PDF.js 解析與建立逐頁索引中：「${item.name}」...` });
+          try {
+            const idxRec = await indexPdfBytesToKnowledgeStore({
+              fileId: item.id,
+              materialId: matId,
+              name: item.name,
+              folderPath: item.folderPath,
+              courseBucket: item.courseBucket,
+              cohortYear: item.cohortYear,
+              instructorHint: item.instructorHint,
+              chapterHint: item.chapterHint,
+              category: item.category,
+              modifiedTime: fetched.modifiedTime ?? item.modifiedTime,
+              version: fetched.version ?? item.version,
+              md5Checksum: fetched.md5Checksum ?? item.md5Checksum,
+              contentSha256: fetched.contentSha256,
+              pdfBytes: fetched.bytes,
+              onPageProgress: (done, total) => {
+                if (!singleOpCancelledRef.current[cardKey]) {
+                  setCardOp(cardKey, { stage: 'indexing', message: `建立索引中（${done}/${total} 頁）...` });
+                }
+              },
+            });
+            pageTextIndex = idxRec.pageTextIndex;
+            pageCount = idxRec.pageCount;
+            await reloadKnowledgeDb();
+          } catch {
+            // Reader still opens PDF even if eager indexing had partial issues
+          }
         }
+      }
+
+      if (singleOpCancelledRef.current[cardKey]) {
+        setCardOp(cardKey, null);
+        return;
       }
 
       const prevVersions = versions.filter((v) => v.materialId === matId);
@@ -376,14 +462,96 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
         isTestFixture: false,
       };
 
+      setCardOp(cardKey, { stage: 'done', message: `已完成，正在跳轉第 ${pageNum} 頁...` });
       await onOpenFetchedMaterial(mat, ver, true, pageNum);
-      setStatusMsg(null);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.includes('AUTH_EXPIRED_401')) {
         googleAuthManager.markTokenExpired('materials_readonly', msg);
+        setCardOp(cardKey, {
+          stage: 'auth_expired',
+          message: 'Google Drive Token 已過期（HTTP 401），請點擊「恢復連線並重試」直接接續開啟此檔。',
+          retryAction: () => handleOpenDriveItemAtPage(item, pageNum, cardKey),
+        });
+      } else {
+        setCardOp(cardKey, {
+          stage: 'error',
+          message: msg,
+          retryAction: () => handleOpenDriveItemAtPage(item, pageNum, cardKey),
+        });
       }
-      setErrorMsg(msg);
+    }
+  };
+
+  /** Single-file index with inline progress, dedupe skip, cancel, and in-place reconnect+retry */
+  const handleIndexSingleDriveItem = async (item: DriveInventoryItem, cardKey: string) => {
+    singleOpCancelledRef.current[cardKey] = false;
+    const existingIdx = await db.materialKnowledgeIndices.get(item.id);
+    if (isKnowledgeIndexUpToDate(existingIdx, item)) {
+      setCardOp(cardKey, { stage: 'done', message: `此版本已完成索引（共 ${existingIdx!.pageCount} 頁），已自動略過不重複建立。` });
+      return;
+    }
+    const token = googleAuthManager.getValidToken('materials_readonly');
+    if (!token) {
+      setCardOp(cardKey, {
+        stage: 'auth_expired',
+        message: 'Google Drive 教材 Token 已失效或尚未連線，請點擊「恢復連線並重試」直接建立本檔索引。',
+        retryAction: () => handleIndexSingleDriveItem(item, cardKey),
+      });
+      return;
+    }
+    setCardOp(cardKey, { stage: 'downloading', message: `下載中：「${item.name}」...` });
+    try {
+      const ctrl = createBatchIndexingController();
+      const res = await runBatchKnowledgeIndexing({
+        accessToken: token,
+        items: [item],
+        enableOcrForScannedPages: enableOcrDuringBatch,
+        controller: ctrl,
+        onProgress: (p) => {
+          if (singleOpCancelledRef.current[cardKey]) {
+            ctrl.cancel();
+            return;
+          }
+          setCardOp(cardKey, {
+            stage: p.totalPages > 0 ? 'indexing' : 'parsing',
+            message: p.totalPages > 0 ? `建立索引中（${p.currentPage}/${p.totalPages} 頁）...` : p.message,
+          });
+        },
+      });
+      await reloadKnowledgeDb();
+      if (singleOpCancelledRef.current[cardKey]) {
+        setCardOp(cardKey, null);
+        return;
+      }
+      if (res.failedItems.length > 0) {
+        setCardOp(cardKey, {
+          stage: 'error',
+          message: '此檔索引建立失敗，請重試。',
+          retryAction: () => handleIndexSingleDriveItem(item, cardKey),
+        });
+      } else {
+        setCardOp(cardKey, {
+          stage: 'done',
+          message: res.skippedUnchanged > 0 ? '同版本已索引，無需重複建立。' : '已完成逐頁文字索引並更新原文證據。',
+        });
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('AUTH_EXPIRED_401')) {
+        googleAuthManager.markTokenExpired('materials_readonly', msg);
+        setCardOp(cardKey, {
+          stage: 'auth_expired',
+          message: 'Google Drive Token 已失效（HTTP 401），請點擊「恢復連線並重試」直接接續索引本檔。',
+          retryAction: () => handleIndexSingleDriveItem(item, cardKey),
+        });
+      } else {
+        setCardOp(cardKey, {
+          stage: 'error',
+          message: msg,
+          retryAction: () => handleIndexSingleDriveItem(item, cardKey),
+        });
+      }
     }
   };
 
@@ -455,14 +623,14 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
     };
     await db.manualUnitOverrides.put(rec);
     await reloadKnowledgeDb();
-    setEditingNodeKey(null);
+    setEditingTarget(null);
     setStatusMsg(`已保存手動配對修正（${node.stageLabel} → ${chosenDrive?.name ?? '自訂'} p.${parsedPage}）。`);
   };
 
   const handleClearManualOverride = async (unitId: string, stage: string) => {
     await db.manualUnitOverrides.delete(`${unitId}::${stage}`);
     await reloadKnowledgeDb();
-    setEditingNodeKey(null);
+    setEditingTarget(null);
     setStatusMsg('已還原為系統自動動態匹配。');
   };
 
@@ -508,8 +676,25 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
               {authSnap.hasValidToken ? <ShieldCheck size={12} /> : <ShieldAlert size={12} />}
               Drive 教材授權：{AUTH_STATE_LABELS[authSnap.state]}
             </span>
-            <span className={`badge ${inventoryReport && inventoryReport.totalItems > 0 ? 'badge-ok' : 'badge-warn'}`}>
-              統一清冊：{inventoryReport ? `${inventoryReport.totalItems} 份（${inventoryReport.rootFolderLabel}）` : '尚未掃描'}
+            <span
+              className={`badge ${
+                !inventoryReport || inventoryReport.totalItems === 0
+                  ? 'badge-warn'
+                  : inventoryReport.isPartial || inventoryReport.isTruncatedByLimit
+                    ? 'badge-warn'
+                    : 'badge-ok'
+              }`}
+            >
+              統一清冊：
+              {inventoryReport
+                ? `${inventoryReport.totalItems} 份（${inventoryReport.rootFolderLabel}）${
+                    inventoryReport.isTruncatedByLimit
+                      ? ' · ⚠ 達掃描上限未完整'
+                      : inventoryReport.isPartial
+                        ? ' · ⚠ 掃描未完成'
+                        : ''
+                  }`
+                : '尚未掃描'}
             </span>
             <span className="badge badge-navy">
               已完成逐頁文字索引：{knowledgeIndices.filter((k) => k.status === 'indexed').length} 份
@@ -681,7 +866,11 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
                   {nodes.map((node, idx) => {
                     const stMeta = MATERIAL_LINK_STATUS_META[node.status];
                     const nodeKey = `${unit.unitId}::${node.stage}`;
-                    const isEditing = editingNodeKey === nodeKey;
+                    const cardOp = nodeOpStates[nodeKey];
+                    const cardBusy =
+                      cardOp?.stage === 'downloading' ||
+                      cardOp?.stage === 'parsing' ||
+                      cardOp?.stage === 'indexing';
                     const canManualMap =
                       node.stage !== 'ai_variant' && node.stage !== 'active_recall_srs';
 
@@ -737,9 +926,10 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
                                   </span>
                                   <button
                                     className="btn btn-sm btn-primary"
+                                    disabled={cardBusy}
                                     onClick={() => {
                                       if (node.selectedDriveItem) {
-                                        void handleOpenDriveItemAtPage(node.selectedDriveItem, hit.pageNum);
+                                        void handleOpenDriveItemAtPage(node.selectedDriveItem, hit.pageNum, nodeKey);
                                       } else if (node.selectedMaterialId) {
                                         onOpenMaterial(node.selectedMaterialId, hit.pageNum);
                                       }
@@ -776,17 +966,17 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
                             <>
                               <button
                                 className="btn btn-sm btn-primary"
-                                disabled={indexingBusy}
+                                disabled={indexingBusy || cardBusy}
                                 onClick={() =>
-                                  void handleOpenDriveItemAtPage(node.selectedDriveItem!, node.bestPageNum ?? 1)
+                                  void handleOpenDriveItemAtPage(node.selectedDriveItem!, node.bestPageNum ?? 1, nodeKey)
                                 }
                               >
                                 <BookOpen size={13} /> 開啟閱讀{node.bestPageNum ? ` (p.${node.bestPageNum})` : ''}
                               </button>
                               <button
                                 className="btn btn-sm"
-                                disabled={indexingBusy}
-                                onClick={() => void handleRunBatchIndexing([node.selectedDriveItem!])}
+                                disabled={indexingBusy || cardBusy}
+                                onClick={() => void handleIndexSingleDriveItem(node.selectedDriveItem!, nodeKey)}
                               >
                                 <RefreshCw size={12} /> 索引本檔核對頁碼
                               </button>
@@ -804,14 +994,11 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
                             <button
                               className="btn btn-sm"
                               onClick={() => {
-                                if (isEditing) {
-                                  setEditingNodeKey(null);
-                                } else {
-                                  setEditingNodeKey(nodeKey);
-                                  setOverrideFileId(node.selectedDriveItem?.id ?? '');
-                                  setOverridePageNum(String(node.bestPageNum ?? 1));
-                                  setOverrideNote('');
-                                }
+                                setEditingTarget({ unitId: unit.unitId, node });
+                                setOverrideSearch('');
+                                setOverrideFileId(node.selectedDriveItem?.id ?? '');
+                                setOverridePageNum(String(node.bestPageNum ?? 1));
+                                setOverrideNote('');
                               }}
                             >
                               <Edit3 size={12} /> 手動修改配對
@@ -819,57 +1006,52 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
                           )}
                         </div>
 
-                        {/* Manual Pairing Override Drawer */}
-                        {isEditing && (
-                          <div className="card stack-xs" style={{ padding: 8 }}>
-                            <strong className="small">手動指定此階段對應之真實 Drive 教材與頁碼：</strong>
-                            <select
-                              className="input"
-                              value={overrideFileId}
-                              onChange={(e) => setOverrideFileId(e.target.value)}
-                            >
-                              <option value="">-- 請選擇 Drive 清冊內的真實教材 --</option>
-                              {(inventoryItemsForCourse.length > 0
-                                ? inventoryItemsForCourse
-                                : inventoryReport?.items ?? []
-                              )
-                                .slice(0, 150)
-                                .map((it) => (
-                                  <option key={it.id} value={it.id}>
-                                    [{MATERIAL_CATEGORY_LABELS[it.category]}] {it.name} ({it.folderPath})
-                                  </option>
-                                ))}
-                            </select>
-                            <div className="row" style={{ gap: 6 }}>
-                              <input
-                                className="input"
-                                type="number"
-                                min={1}
-                                style={{ width: 90 }}
-                                value={overridePageNum}
-                                onChange={(e) => setOverridePageNum(e.target.value)}
-                                placeholder="頁碼"
-                              />
-                              <input
-                                className="input"
-                                value={overrideNote}
-                                onChange={(e) => setOverrideNote(e.target.value)}
-                                placeholder="選填：核對備註（例如 TAP1/2 p.28）"
-                              />
-                            </div>
-                            <div className="row" style={{ gap: 6 }}>
-                              <button
-                                className="btn btn-sm btn-primary"
-                                onClick={() => void handleSaveManualOverride(unit.unitId, node)}
-                              >
-                                儲存手動配對
-                              </button>
-                              <button
-                                className="btn btn-sm"
-                                onClick={() => void handleClearManualOverride(unit.unitId, node.stage)}
-                              >
-                                還原自動配對
-                              </button>
+                        {/* Inline Per-Card Visual Progress / Auth-Expired Reconnect & Retry / Error */}
+                        {cardOp && (
+                          <div
+                            className={`notice-banner small stack-xs ${
+                              cardOp.stage === 'auth_expired' || cardOp.stage === 'error' ? 'notice-warn' : ''
+                            }`}
+                            style={{ marginTop: 4 }}
+                          >
+                            <div className="row-between" style={{ gap: 6, flexWrap: 'wrap' }}>
+                              <span>
+                                {cardOp.stage === 'downloading' && '⬇️ '}
+                                {cardOp.stage === 'parsing' && '📄 '}
+                                {cardOp.stage === 'indexing' && '🔎 '}
+                                {cardOp.stage === 'done' && '✅ '}
+                                {(cardOp.stage === 'auth_expired' || cardOp.stage === 'error') && '⚠️ '}
+                                {cardOp.message}
+                              </span>
+                              <div className="row" style={{ gap: 4 }}>
+                                {cardBusy && (
+                                  <button
+                                    className="btn btn-sm"
+                                    onClick={() => {
+                                      singleOpCancelledRef.current[nodeKey] = true;
+                                      setCardOp(nodeKey, null);
+                                    }}
+                                  >
+                                    取消
+                                  </button>
+                                )}
+                                {cardOp.stage === 'auth_expired' && (
+                                  <button
+                                    className="btn btn-sm btn-primary"
+                                    onClick={() => void handleReconnectAndRetry(nodeKey, cardOp.retryAction)}
+                                  >
+                                    恢復連線並重試
+                                  </button>
+                                )}
+                                {cardOp.stage === 'error' && cardOp.retryAction && (
+                                  <button
+                                    className="btn btn-sm btn-primary"
+                                    onClick={() => void cardOp.retryAction!()}
+                                  >
+                                    重試
+                                  </button>
+                                )}
+                              </div>
                             </div>
                           </div>
                         )}
@@ -1164,6 +1346,107 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
             </div>
           </div>
         </section>
+      )}
+
+      {/* Visible Modal Dialog for Manual Pairing Override */}
+      {editingTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="手動修改教材配對"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+            padding: 16,
+          }}
+        >
+          <div className="card stack-md" style={{ width: '100%', maxWidth: 640, maxHeight: '85vh', overflowY: 'auto' }}>
+            <div className="row-between">
+              <strong style={{ fontSize: 16 }}>
+                手動修改教材配對 — {editingTarget.node.stageLabel}
+              </strong>
+              <button className="btn btn-sm" onClick={() => setEditingTarget(null)}>
+                ✕ 關閉
+              </button>
+            </div>
+            <div className="small muted">
+              搜尋並指定 Google Drive 統一清冊中實際對應的檔案與頁碼，系統將永久保存此配對且不影響其他單元。
+            </div>
+            <input
+              className="input"
+              placeholder="搜尋檔名、屆別（如 M123、M120）、路徑或關鍵字..."
+              value={overrideSearch}
+              onChange={(e) => setOverrideSearch(e.target.value)}
+            />
+            <select
+              className="input"
+              size={8}
+              style={{ height: 210 }}
+              value={overrideFileId}
+              onChange={(e) => setOverrideFileId(e.target.value)}
+            >
+              {(inventoryReport?.items ?? [])
+                .filter((it) => {
+                  const q = overrideSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return `${it.name} ${it.folderPath} ${it.cohortYear ?? ''} ${it.courseBucket}`
+                    .toLowerCase()
+                    .includes(q);
+                })
+                .slice(0, 200)
+                .map((it) => (
+                  <option key={it.id} value={it.id}>
+                    [{it.courseBucket} · {MATERIAL_CATEGORY_LABELS[it.category]}] {it.name} — {it.folderPath}
+                  </option>
+                ))}
+            </select>
+            <div className="row" style={{ gap: 8 }}>
+              <label className="small">
+                核對頁碼：
+                <input
+                  className="input"
+                  type="number"
+                  min={1}
+                  style={{ width: 90, marginLeft: 6 }}
+                  value={overridePageNum}
+                  onChange={(e) => setOverridePageNum(e.target.value)}
+                />
+              </label>
+              <input
+                className="input"
+                style={{ flex: 1 }}
+                value={overrideNote}
+                onChange={(e) => setOverrideNote(e.target.value)}
+                placeholder="選填：核對備註（例：TAP1/2 p.28、Ii/CD74/CLIP p.36）"
+              />
+            </div>
+            <div className="row-between" style={{ gap: 8 }}>
+              <button
+                className="btn btn-sm"
+                onClick={() => void handleClearManualOverride(editingTarget.unitId, editingTarget.node.stage)}
+              >
+                還原自動配對
+              </button>
+              <div className="row" style={{ gap: 6 }}>
+                <button className="btn btn-sm" onClick={() => setEditingTarget(null)}>
+                  取消
+                </button>
+                <button
+                  className="btn btn-sm btn-primary"
+                  disabled={!overrideFileId}
+                  onClick={() => void handleSaveManualOverride(editingTarget.unitId, editingTarget.node)}
+                >
+                  儲存手動配對
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

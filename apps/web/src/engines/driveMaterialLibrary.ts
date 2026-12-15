@@ -283,6 +283,10 @@ export interface DriveInventoryReport {
   resumeQueue?: DriveScanQueueEntry[];
   /** True if scan stopped early due to pause/cancel/error */
   isPartial?: boolean;
+  /** True when scan hit maxFiles safety cap — NEVER display truncated inventory as complete! */
+  isTruncatedByLimit?: boolean;
+  maxFilesLimit?: number;
+  truncatedWarning?: string;
   /** Latest shortcutId -> targetFolderId mapping for change detection */
   observedShortcutTargets?: Record<string, string>;
 }
@@ -995,7 +999,7 @@ export async function scanDriveFolderRecursive(
   params: ScanDriveFolderParams
 ): Promise<DriveInventoryReport> {
   const maxDepth = params.maxDepth ?? 8;
-  const maxFiles = params.maxFiles ?? 3000;
+  const maxFiles = params.maxFiles ?? 10000;
   const concurrency = Math.max(1, Math.min(params.concurrency ?? 3, 5));
   const whitelistedSet = new Set(params.whitelistedExternalFolderIds ?? []);
   const prevShortcutTargets: Record<string, string> = {
@@ -1608,6 +1612,14 @@ export async function scanDriveFolderRecursive(
 
   const updatedCount = items.filter((i) => i.indexStatus === 'updated').length;
 
+  const isTruncatedByLimit = itemsByTargetId.size >= maxFiles;
+  const truncatedWarning = isTruncatedByLimit
+    ? `清冊掃描達到單次安全上限（${maxFiles} 份），尚有未掃描完畢的檔案或 ${queue.length} 個待續掃資料夾，目前並非完整教材庫；請點「繼續中斷的掃描」接續完成。`
+    : undefined;
+  if (truncatedWarning) {
+    gapsAndWarnings.push(truncatedWarning);
+  }
+
   return summarizeInventoryReport({
     rootFolderId: params.rootFolderId,
     rootFolderLabel: params.rootFolderLabel ?? '考古共筆彙整',
@@ -1626,7 +1638,10 @@ export async function scanDriveFolderRecursive(
     knownInternalFolderIds: [...knownInternalFolderIds],
     failedFolders: [...failedFoldersMap.values()],
     resumeQueue: queue.length > 0 ? [...queue] : [],
-    isPartial: abortedEarly || queue.length > 0,
+    isPartial: abortedEarly || queue.length > 0 || isTruncatedByLimit,
+    isTruncatedByLimit,
+    maxFilesLimit: maxFiles,
+    truncatedWarning,
     observedShortcutTargets,
   });
 }
@@ -1931,6 +1946,9 @@ function summarizeInventoryReport(params: {
   failedFolders?: FailedScanFolder[];
   resumeQueue?: DriveScanQueueEntry[];
   isPartial?: boolean;
+  isTruncatedByLimit?: boolean;
+  maxFilesLimit?: number;
+  truncatedWarning?: string;
   observedShortcutTargets?: Record<string, string>;
 }): DriveInventoryReport {
   const byCourse: Record<DriveCourseBucket, number> = {
@@ -1989,6 +2007,9 @@ function summarizeInventoryReport(params: {
     failedFolders: params.failedFolders ?? [],
     resumeQueue: params.resumeQueue ?? [],
     isPartial: params.isPartial ?? false,
+    isTruncatedByLimit: params.isTruncatedByLimit ?? false,
+    maxFilesLimit: params.maxFilesLimit,
+    truncatedWarning: params.truncatedWarning,
     observedShortcutTargets: params.observedShortcutTargets ?? {},
   };
 }

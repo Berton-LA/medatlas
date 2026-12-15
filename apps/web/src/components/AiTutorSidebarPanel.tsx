@@ -499,6 +499,38 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
             {getClassificationLabel(matCls)}
           </span>
         </div>
+
+        {/* 5-Capability Explicit Separation (PDF / OCR / Vision / Source / Verified Answers) */}
+        <div
+          id="ai-tutor-5-capabilities"
+          className="stack-xs small"
+          style={{
+            paddingTop: 6,
+            borderTop: '1px dashed var(--border-subtle)',
+          }}
+        >
+          <div className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
+            <span className={`badge ${hasExtractedPdfText ? 'badge-ok' : ''}`}>
+              1. PDF 文字理解：{hasExtractedPdfText ? '已就緒' : '待讀取頁面'}
+            </span>
+            <span className="badge">2. OCR 文字辨識：本機 Tesseract 備援</span>
+            <span className={`badge ${activeModelInfo?.supportsVision ? 'badge-ok' : 'badge-warn'}`}>
+              3. 圖片視覺分析：
+              {activeModelInfo
+                ? activeModelInfo.supportsVision
+                  ? `${activeModelInfo.name} 支援視覺`
+                  : `${activeModelInfo.name} 僅支援純文字（不可直接看切片圖）`
+                : '尚未偵測到本機視覺模型'}
+            </span>
+            <span className="badge badge-navy">4. 教材來源檢索：逐頁頁碼引用</span>
+            <span className="badge badge-ok">5. 已驗證答案：僅以原檔核對為準</span>
+          </div>
+          {activeModelInfo && !activeModelInfo.supportsVision && (
+            <div className="small muted">
+              ⚠ 目前模型 <code>{activeModelInfo.name}</code> 不支援視覺輸入，系統不會假裝其能辨識切片圖片。若需本機免費視覺分析，請在確認硬體 VRAM 後自行執行 <code>ollama pull qwen2.5vl:7b</code> 或 <code>ollama pull llama3.2-vision</code>（系統絕不自動下載）。所有 AI 判讀一律標記為「候選解釋（非正式醫學答案）」。
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Collapsible Ollama + Zero-Cost Cloud Free-Tier Settings */}
