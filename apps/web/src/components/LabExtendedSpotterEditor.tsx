@@ -254,6 +254,8 @@ export const LabExtendedSpotterEditor: React.FC<Props> = ({
       await onUpdateSpecimen({
         ...specimen,
         hasEmbeddedAnswerText: true,
+        answerMaskConfirmed:false,
+        verificationStatus:specimen.verificationStatus==='mask_confirmed_exam_ready'?'answer_verified':specimen.verificationStatus,
         annotations: [...specimen.annotations, newMask],
         updatedAt: new Date().toISOString(),
       });

@@ -1,3 +1,4 @@
+import { LabReview } from './LabReview'
 import { importTopicIndex, parseTopicIndex } from '../engines/topicIndex';
 import { HISTO_TOPICS } from '../engines/ospeScope';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -51,7 +52,7 @@ import { googleAuthManager } from '../engines/googleAuthManager';
 import { ensureGisLoaded, getConfiguredGoogleClientId } from '../engines/googleDriveSync';
 import { db } from '../db/medatlasDb';
 import { LabMicroscopeViewer } from './LabMicroscopeViewer';
-import { LabOspeSimulator } from './LabOspeSimulator';
+import { LabOspeSimulator, WrongReview } from './LabOspeSimulator';
 import { LabDriveFolderImporter } from './LabDriveFolderImporter';
 import { LabExtendedSpotterEditor } from './LabExtendedSpotterEditor';
 import { GrantsVideoCenter } from './GrantsVideoCenter';
@@ -611,7 +612,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
               [
                 ['import_drive', '1. Drive 與多格式匯入'],
                 ['gallery', `2. 真實切片圖庫 (${courseSpecimens.length})`],
-                ['ospe', `3. OSPE 模擬跑台 (${courseQuestions.length})`],
+            ['ospe', `3. OSPE 模擬跑台（原題 ${courseQuestions.length} · 已核對延伸點 ${extendedPoints.filter(p=>p.courseId===selectedCourseId&&p.verificationStatus==='verified').length}）`],
                 ['compare', '4. 易混淆比較與錯題矩陣'],
                 ['offline_pack', `5. 明日實驗課離線包 (${offlinePacks.length})`],
                 ['grants_videos', '6. 大體解剖影片與跨教材串聯'],
@@ -914,7 +915,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
               {/* Batch Unit Assignment Bar */}
               <div className="card-subtle row-between small" style={{ flexWrap: 'wrap', gap: 8 }}>
                 <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                  <strong>批次單元分類（已勾選 {galleryBatchIds.length} 張）：</strong>
+                  <strong>批次分類或分析（已勾選 {galleryBatchIds.length} 張）：</strong>
                   <button
                     className="btn btn-sm"
                     onClick={() => setGalleryBatchIds(filteredCourseSpecimens.map((s) => s.id))}
@@ -942,6 +943,10 @@ export const MedicalLabCenter: React.FC<Props> = ({
                   </button>
                 </div>
               </div>
+
+                {selectedCourseId==='histology'&&activeSpecimen&&<LabReview specimen={activeSpecimen}
+                  queue={filteredCourseSpecimens.filter(s=>galleryBatchIds.includes(s.id))} extendedPoints={extendedPoints}
+                  onSelect={setActiveSpecimenId} onRefresh={reloadLabDb}/>}
 
               {/* Thumbnail Strip */}
               <div className="row" style={{ gap: 8, overflowX: 'auto', paddingBottom: 4 }}>
@@ -1005,7 +1010,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
                             else setGalleryBatchIds(galleryBatchIds.filter((id) => id !== s.id));
                           }}
                         />
-                        勾選批次改單元
+                        勾選批次處理
                       </label>
                       <label
                         className="row"
@@ -1146,7 +1151,8 @@ export const MedicalLabCenter: React.FC<Props> = ({
                                   ? 'mask_confirmed_exam_ready'
                                   : 'answer_verified',
                               updatedAt: new Date().toISOString(),
-                            })
+                            }).then(()=>setStatusMsg(activeSpecimen.hasEmbeddedAnswerText&&!activeSpecimen.answerMaskConfirmed?
+                              '已核對原圖答案，仍需確認遮罩。':'原圖答案核對已儲存。請另確認延伸針點。')).catch(()=>setStatusMsg('原圖核對儲存失敗，請檢查本機空間'))
                           }
                         >
                           <CheckCircle2 size={13} /> 標記完成答案核對
@@ -1258,7 +1264,8 @@ export const MedicalLabCenter: React.FC<Props> = ({
             )}
           </div>
 
-          {/* Personal Confusion Matrix & Weakness Analytics */}
+          <WrongReview attempts={courseAttempts} specimens={courseSpecimens}/>
+              {/* Personal Confusion Matrix & Weakness Analytics */}
           <div className="grid-2 small">
             <div className="card stack-sm">
               <strong>個人辨識混淆矩陣（最常互相誤認配對）</strong>

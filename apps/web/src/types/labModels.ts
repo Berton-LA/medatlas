@@ -290,7 +290,18 @@ export type LabAssessmentKind =
   | 'formal_ospe'
   | 'self_eval';
 
+export interface OspeReviewSnapshot {
+  sha: string
+  pins: Array<{u:number;v:number}>
+  click?: {u:number;v:number}
+  explanation: string
+  regions: OspeAcceptedRegion[]
+  target?: OspeSubQuestion['targetBox']
+  prompt: string
+}
+
 export interface LabPracticeAttempt {
+  reviewSnapshot?: OspeReviewSnapshot
   id: string;
   specimenId: string;
   originImageGroupId: string;

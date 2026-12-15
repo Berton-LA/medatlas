@@ -275,6 +275,7 @@ export const LabMicroscopeViewer: React.FC<Props> = ({
       if (valid) {
         void onSaveSpecimen({
           ...specimen,
+          ...(draftAnn.kind==='answer_mask'?{hasEmbeddedAnswerText:true,answerMaskConfirmed:false,verificationStatus:specimen.verificationStatus==='mask_confirmed_exam_ready'?'answer_verified' as const:specimen.verificationStatus}:{}),
           annotations: [...specimen.annotations, draftAnn],
           updatedAt: new Date().toISOString(),
         });
@@ -288,6 +289,7 @@ export const LabMicroscopeViewer: React.FC<Props> = ({
     if (specimen.annotations.length === 0) return;
     void onSaveSpecimen({
       ...specimen,
+      ...(specimen.annotations.at(-1)?.kind==='answer_mask'?{hasEmbeddedAnswerText:true,answerMaskConfirmed:false,verificationStatus:specimen.verificationStatus==='mask_confirmed_exam_ready'?'answer_verified' as const:specimen.verificationStatus}:{}),
       annotations: specimen.annotations.slice(0, -1),
       updatedAt: new Date().toISOString(),
     });
@@ -637,6 +639,7 @@ export const LabMicroscopeViewer: React.FC<Props> = ({
           <label className="row" style={{ gap: 6, cursor: 'pointer' }}>
             <input
               type="checkbox"
+              disabled={!specimen.annotations.some(a=>a.kind==='answer_mask'&&a.w&&a.h)}
               checked={specimen.answerMaskConfirmed}
               onChange={(e) =>
                 void onSaveSpecimen({

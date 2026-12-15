@@ -1,0 +1,195 @@
+import {useEffect,useRef,useState} from 'react'
+import Dexie from 'dexie'
+import type { LabSlideSpecimen as Spec, LabExtendedSpotterPoint as Point } from '../types/labModels'
+import { db } from '../db/medatlasDb'
+import { readHints,inspectVision,type Sheet } from './labVision'
+import { HISTO_TOPICS } from '../engines/ospeScope'
+import { allowedImage,keyFor,mergeCandidates,proposeMasks,reviewPlan,type Pack,type Review,type Candidate } from '../engines/labReview'
+
+const local=new Dexie('MedAtlasHistologyDrafts9')
+local.version(1).stores({drafts:'key'})
+const drafts=local.table<Pack,string>('drafts')
+const note=(e:unknown)=>e instanceof Error?e.message:String(e)
+const toggle=<T,>(a:T[],v:T)=>a.includes(v)?a.filter(x=>x!==v):[...a,v]
+type Props={specimen:Spec;extendedPoints:Point[];queue:Spec[];onRefresh:()=>Promise<void>;onSelect:(id:string)=>void}
+
+export async function confirmReview(r:Review,store=db){
+ await store.transaction('rw',[store.labSpecimens,store.labExtendedSpotterPoints,store.labOspeQuestions],async()=>{
+  const id=r.snapshot.id
+  const s=await store.labSpecimens.get(id)
+  if(!s)throw Error('找不到原圖')
+  const points=await store.labExtendedSpotterPoints.where('specimenId').equals(id).toArray()
+  const questions=await store.labOspeQuestions.where('specimenId').equals(id).toArray()
+  const {updated,changed}=reviewPlan(r,s,points,questions,new Date().toISOString())
+  if(changed.length)await store.labExtendedSpotterPoints.bulkPut(changed)
+  await store.labSpecimens.put(updated)
+ })
+}
+
+export function LabReview(props:Props){
+ const {specimen:s,queue}=props
+ const [sheets,load]=useState<Sheet[]>([])
+ const [version,bump]=useState(0)
+ const [msg,report]=useState('')
+ const [busy,setBusy]=useState(false)
+ const [paused,pause]=useState(false)
+ const [errors,fail]=useState<string[]>([])
+ const [pack,setPack]=useState<Pack>()
+ const [saved,status]=useState('')
+ const gate=useRef(false),ctrl=useRef<AbortController|null>(null)
+ const key=keyFor(s)
+ useEffect(()=>()=>{ctrl.current?.abort()},[])
+ useEffect(()=>{
+  let live=true
+  setPack(undefined)
+  void drafts.get(key).then(p=>{if(live)setPack(p)}).catch(()=>{if(live)report('無法載入本機草稿，可改用標籤檔')})
+  return ()=>{live=false}
+ },[key,version])
+ const run=async(list:Spec[])=>{
+  if(ctrl.current||!list.length)return
+  const batch=new AbortController()
+  ctrl.current=batch
+  gate.current=false;pause(false);setBusy(true);fail([])
+  let ok=0,skips=0,reason=''
+  const failed:string[]=[]
+  try{
+   for(const item of list){
+    while(gate.current&&!batch.signal.aborted)await new Promise(resolve=>setTimeout(resolve,250))
+    if(batch.signal.aborted)break
+    if(!allowedImage(item)){skips++;continue}
+    const request=new AbortController()
+    const cancel=()=>request.abort()
+    batch.signal.addEventListener('abort',cancel)
+    const timer=window.setTimeout(cancel,180000)
+    const url=URL.createObjectURL(item.imageBlob!)
+    try{
+     report('本機分析 '+(ok+skips+failed.length+1)+' / '+list.length+' · '+item.sourceMaterialTitle)
+     const image=new Image()
+     image.src=url
+     await image.decode()
+     request.signal.throwIfAborted()
+     const result=await inspectVision(image,request.signal)
+     request.signal.throwIfAborted()
+     await drafts.put({...result,key:keyFor(item),sha:item.sha256})
+     ok++
+    }catch(e){
+     if(batch.signal.aborted)break
+     failed.push(item.id)
+     reason=request.signal.aborted?'單張逾時':note(e)
+     if(reason==='未確認本機看圖能力'||reason.startsWith('尚未安裝')||failed.length>=3&&ok===0)break
+    }finally{
+     URL.revokeObjectURL(url)
+     clearTimeout(timer)
+     batch.signal.removeEventListener('abort',cancel)
+    }
+   }
+  }finally{
+   ctrl.current=null;setBusy(false);pause(false);fail(failed);bump(n=>n+1)
+   report((batch.signal.aborted||list.length>ok+skips+failed.length?'已停止':'完成')+' · 成功 '+ok+'，略過 '+skips+'，失敗 '+failed.length+'，未處理 '+(list.length-ok-skips-failed.length)+' '+reason)
+  }
+ }
+ const sheet=sheets.find(h=>h.sha===s.sha256)
+ const points=props.extendedPoints.filter(p=>p.specimenId===s.id)
+ const current=pack?.key===key?pack:undefined
+ const {pins,labels}=mergeCandidates(s,points,sheet,current)
+ const pending=points.filter(p=>p.verificationStatus==='pending')
+ const retry=queue.filter(a=>errors.includes(a.id))
+ return <details className="card-subtle stack-sm">
+  <summary style={{cursor:'pointer'}}><strong>一站式核對 · 自動遮罩與延伸針點</strong> ｜ 原有待核對 {pending.length} · 新候選 {pins.length} · 已選 {queue.length} 張</summary>
+  <p>可只載入本機標籤檔。若要找未標示構造，在下方勾選圖片後啟動分析。僅送至本機 11435，結果留在此瀏覽器。重做分析或換圖會重設未儲存的勾選。</p>
+  <div className="row" style={{flexWrap:'wrap',gap:8}}>
+   <label>載入標籤 JSON <input type="file" accept=".json" disabled={busy} onChange={async e=>{
+    const f=e.currentTarget.files?.[0]
+    if(!f)return
+    try{load(readHints(await f.text()));report('已載入本機標籤')}
+    catch(err){load([]);report(note(err))}
+   }}/></label>
+   <button className="btn btn-primary" disabled={busy||!queue.length} onClick={()=>void run(queue)}>只送本機 AI 分析已選 {queue.length} 張</button>
+   {busy&&<><button className="btn" onClick={()=>{gate.current=!gate.current;pause(gate.current)}}>{paused?'繼續':'本張完成後暫停'}</button>
+    <button className="btn" onClick={()=>ctrl.current?.abort()}>取消分析</button></>}
+   {!busy&&!!retry.length&&<button className="btn" onClick={()=>void run(retry)}>重試已選失敗項目 ({retry.length})</button>}
+  </div>
+  <div role="status">{msg} {saved}</div>
+  {!!queue.length&&<div style={{maxHeight:110,overflow:'auto'}}>{queue.map(q=><button key={q.id} className="btn btn-sm" onClick={()=>props.onSelect(q.id)}>{errors.includes(q.id)?'失敗 · ':''}{q.sourceMaterialTitle} {q.sourcePageOrSlideNum}</button>)}</div>}
+  <div>{s.sourceMaterialTitle} {s.sourcePageOrSlideNum} ｜ {sheet?'已配對標籤':sheets.length?'本圖無相符索引':'未載入索引'} ｜ {current?'有本機模型草稿':'尚無本機模型草稿'}</div>
+  {allowedImage(s)?<Check key={JSON.stringify([key,s.updatedAt,points.map(p=>[p.id,p.updatedAt]),labels,pins])}
+   s={s} points={points} pins={pins} masks={proposeMasks(s,labels)} busy={busy}
+   save={async r=>{status('');await confirmReview(r);status('已儲存核對 · '+s.sourceMaterialTitle+' '+(s.sourcePageOrSlideNum||''));await props.onRefresh()}}/>:<p>參考圖、答案表、缺檔或無版本資訊的圖不可核對。</p>}
+ </details>
+}
+
+function Check({s,points,pins,masks,busy,save}:{s:Spec;points:Point[];pins:Candidate[];masks:Review['masks'];busy:boolean;save:(r:Review)=>Promise<void>}){
+ const [url,setUrl]=useState('')
+ const [loaded,ready]=useState(false)
+ const [topic,setTopic]=useState(s.unitName)
+ const [picked,pick]=useState<string[]>([])
+ const [added,add]=useState<number[]>([])
+ const [options,edit]=useState(pins)
+ const [moving,move]=useState(-1)
+ const [hidden,hide]=useState<number[]>([])
+ const [preview,show]=useState(true)
+ const [zoom,scale]=useState(false)
+ const [inspected,confirm]=useState(false)
+ const [noText,none]=useState(false)
+ const [error,report]=useState('')
+ const [saving,setSaving]=useState(false)
+ useEffect(()=>{
+  if(!s.imageBlob)return
+  const u=URL.createObjectURL(s.imageBlob);setUrl(u)
+  return ()=>URL.revokeObjectURL(u)
+ },[s.id,s.sha256])
+ const selected=masks.filter((_,i)=>!hidden.includes(i))
+ const all=[...s.annotations.filter(a=>a.kind==='answer_mask'),...selected]
+ const markers=[
+  ...points.filter(p=>p.verificationStatus!=='revoked').flatMap((p,i)=>p.points.map(v=>({...v,k:'P'+(i+1)}))),
+  ...options.map((h,i)=>({u:h.pin![0],v:h.pin![1],k:'N'+(i+1)}))
+ ]
+ const reset=()=>{confirm(false);report('')}
+ return <fieldset disabled={busy||saving} style={{minWidth:0,border:0,padding:0}} onChangeCapture={reset}>
+  <div className="row" style={{flexWrap:'wrap',gap:8}}>
+   <button className="btn" onClick={()=>{reset();show(!preview)}}>{preview?'對照原圖':'遮罩預覽'}</button>
+   <button className="btn" onClick={()=>scale(!zoom)}>{zoom?'適合視窗':'放大兩倍'}</button>
+   <label>新考點單元 <input list="lab9-units" value={topic} onChange={e=>setTopic(e.target.value)}/></label>
+   <datalist id="lab9-units">{HISTO_TOPICS.map(t=><option key={t}>{t}</option>)}</datalist>
+  </div>
+  <p>自動遮罩 {selected.length} / {masks.length} 個，另保留原有 {all.length-selected.length} 個。點橘框可排除或復原，缺漏請在原編輯器補畫。{moving>=0?' 點圖移動 N'+(moving+1):''}</p>
+  <div style={{overflow:'auto',maxHeight:'58vh'}}>
+   <div style={{position:'relative',width:zoom?'200%':'100%'}}>
+    {url&&<img src={url} alt="原圖核對" style={{display:'block',width:'100%',height:'auto'}} onLoad={()=>ready(true)} onError={()=>{ready(false);report('原圖讀取失敗')}}
+     onClick={e=>{
+      if(moving<0)return
+      const b=e.currentTarget.getBoundingClientRect()
+      edit(options.map((h,i)=>i!==moving?h:{...h,pin:[(e.clientX-b.left)/b.width,(e.clientY-b.top)/b.height] as [number,number]}))
+      reset();move(-1)
+     }}/>}
+    {preview&&[...s.annotations.filter(a=>a.kind==='answer_mask'),...masks].map(a=>{
+     const i=masks.indexOf(a)
+     return <button type="button" aria-label={i<0?'既有遮罩':'切換候選遮罩 '+(i+1)} key={a.id} disabled={i<0} onClick={()=>{reset();hide(toggle(hidden,i))}}
+      style={{position:'absolute',left:a.u*100+'%',top:a.v*100+'%',width:(a.w||0)*100+'%',height:(a.h||0)*100+'%',opacity:1,border:0,padding:0,borderRadius:0,background:hidden.includes(i)?'transparent':'#0f172a',outline:i<0?'none':'2px solid orange'}}/>
+    })}
+    {markers.map((p,i)=><span key={i} style={{pointerEvents:'none',position:'absolute',left:p.u*100+'%',top:p.v*100+'%',transform:'translate(-50%,-50%)',borderRadius:'100%',border:'2px solid white',width:12,height:12,background:p.k.startsWith('P')?'teal':'crimson'}}><b style={{position:'absolute',left:12,background:'#101828',color:'white'}}>{p.k}</b></span>)}
+   </div>
+  </div>
+  {points.filter(p=>p.verificationStatus!=='revoked').map((p,i)=><label key={p.id} style={{display:'block'}}>
+   <input type="checkbox" disabled={p.verificationStatus!=='pending'||p.imageVersionHash!==s.sha256}
+    checked={p.verificationStatus==='verified'||picked.includes(p.id)} onChange={()=>pick(toggle(picked,p.id))}/>
+   P{i+1} · {p.nameZh} {p.nameEn} ｜ {p.topic||topic} ｜ {p.imageVersionHash!==s.sha256?'版本變更':p.verificationStatus==='verified'?'已核對':'待核對'}
+  </label>)}
+  {options.map((h,i)=><div key={i} className="row" style={{flexWrap:'wrap',gap:6}}>
+   <label><input type="checkbox" checked={added.includes(i)} onChange={()=>add(toggle(added,i))}/> N{i+1} · {h.extra?'可能未標示':'位置候選'}</label>
+   <input aria-label={'候選名稱 '+(i+1)} value={h.name} onChange={e=>edit(options.map((a,n)=>n===i?{...a,name:e.target.value,zh:undefined,clue:undefined}:a))}/>
+   <button className="btn btn-sm" onClick={()=>{reset();move(moving===i?-1:i)}}>{moving===i?'取消移動':'移動針點'}</button>
+   <small>{h.clue}</small>
+  </div>)}
+  {!all.length&&!s.hasEmbeddedAnswerText&&<label><input type="checkbox" checked={noText} onChange={e=>none(e.target.checked)}/>原圖確無答案文字</label>}
+  <p>遮罩與延伸構造皆為候選。只勾選自己已辨認的構造，儲存會同時核對本張原圖。</p>
+  <label><input type="checkbox" disabled={!preview||!loaded||moving>=0} checked={inspected} onChange={e=>confirm(e.target.checked)}/>本人已核對所選答案、單元、針尖與全部遮罩</label>
+  <button className="btn btn-primary" disabled={!inspected||!preview||!loaded||moving>=0} onClick={async()=>{
+   setSaving(true)
+   try{await save({snapshot:s,points,picked,added:added.map(i=>options[i]),masks:selected,topic,inspected,noText})}
+   catch(e){report(note(e))}
+   finally{setSaving(false);confirm(false)}
+  }}>儲存核對（新增或通過 {picked.length+added.length} 點）</button>
+  <div role="alert">{error}</div>
+ </fieldset>
+}

@@ -26,7 +26,7 @@ export const SPOTTER_ORIGIN_LABELS: Record<LabSpotterOrigin, string> = {
   teacher_original: '教師原題',
   past_exam: '歷屆考古題',
   textbook_extension: '教材延伸題',
-  ai_suggested: 'AI 建議題（未核對僅候選）',
+  ai_suggested: 'AI 建議題',
 };
 
 /**
