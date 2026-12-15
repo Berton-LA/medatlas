@@ -1,17 +1,13 @@
 import {findArrows,slideFrame,type SlideArrow} from '../engines/slideMarks'
-import {references,groupNumbers,arrowNumbers,type SessionKey} from '../engines/slidePractice'
+import {drafts,references,groupNumbers,arrowNumbers,type SessionKey} from '../engines/slidePractice'
 import type {LabOspeQuestion} from '../types/labModels'
 import {useEffect,useRef,useState} from 'react'
-import Dexie from 'dexie'
 import type { LabSlideSpecimen as Spec, LabExtendedSpotterPoint as Point } from '../types/labModels'
 import { db } from '../db/medatlasDb'
 import { readHints,inspectVision,localModels,type LocalModel,type Sheet } from './labVision'
 import { HISTO_TOPICS } from '../engines/ospeScope'
 import { allowedImage,keyFor,mergeCandidates,proposeMasks,reviewPlan,type Pack,type Review,type Candidate } from '../engines/labReview'
 
-const local=new Dexie('MedAtlasHistologyDrafts9')
-local.version(1).stores({drafts:'key'})
-export const drafts=local.table<Pack,string>('drafts')
 const note=(e:unknown)=>e instanceof Error?e.message:String(e)
 const toggle=<T,>(a:T[],v:T)=>a.includes(v)?a.filter(x=>x!==v):[...a,v]
 type Props={questions?:LabOspeQuestion[];practiceKey?:SessionKey;specimen:Spec;extendedPoints:Point[];queue:Spec[];onRefresh:()=>Promise<void>;onSelect:(id:string)=>void}
@@ -46,7 +42,6 @@ export function LabReview(props:Props){
  useEffect(()=>()=>{ctrl.current?.abort()},[])
  useEffect(()=>{
   let live=true
-  setPack(undefined)
   void drafts.get(key).then(p=>{if(live)setPack(p)}).catch(()=>{if(live)report('無法載入本機草稿，可改用標籤檔')})
   return ()=>{live=false}
  },[key,version])
@@ -200,7 +195,7 @@ function Check({s,points,pins,masks,busy,save,questions,sheet,model,setFocusing}
   if(!s.imageBlob)return
   const u=URL.createObjectURL(s.imageBlob);setUrl(u)
   return ()=>URL.revokeObjectURL(u)
- },[s.id,s.sha256])
+ },[s.id,s.sha256,s.imageBlob])
  const selected=masks.filter((_,i)=>!hidden.includes(i))
  const all=[...s.annotations.filter(a=>a.kind==='answer_mask'),...selected]
  const markers=[

@@ -1,28 +1,30 @@
-import {useEffect,useMemo,useState} from 'react'
+import {useEffect,useMemo,useState,useRef} from 'react'
 import type {LabSlideSpecimen as Spec,LabOspeQuestion} from '../types/labModels'
 import {keyFor,type Candidate} from '../engines/labReview'
 import {findArrows,slideFrame,type SlideArrow} from '../engines/slideMarks'
 import {arrowNumbers,canPractice,groupNumbers,references,usableDraft,type SessionKey} from '../engines/slidePractice'
-import {drafts} from './LabReview'
+import {drafts} from '../engines/slidePractice'
 
 type Props={mode:'free'|'ai';specimens:Spec[];questions:LabOspeQuestion[];answerSheet?:SessionKey;exit:()=>void}
 type Card={s:Spec;hint?:Candidate}
 export function SlidePractice({mode,specimens,questions,answerSheet,exit}:Props){
  const pool=useMemo(()=>specimens.filter(canPractice),[specimens])
- const [cards,setCards]=useState<Card[]>([])
- const [loading,wait]=useState(true),[error,fail]=useState('')
+ const [prepared,setPrepared]=useState<{pool:Spec[];cards:Card[];error:string}>()
+ const loading=prepared?.pool!==pool
+ const cards=loading?[]:prepared.cards
+ const error=loading?'':prepared.error
  const [deck,start]=useState<Card[]>([]),[i,go]=useState(0)
  const [limit,setLimit]=useState(30),[unit,setUnit]=useState(''),[random,shuffle]=useState(true)
  const ai=mode==='ai'
  useEffect(()=>{
   let live=true
-  wait(true);fail('')
   async function prepare(){
    if(!ai)return pool.map(s=>({s}))
    const rows=await drafts.bulkGet(pool.map(keyFor))
    return pool.flatMap((s,i)=>usableDraft(s,rows[i]).map(hint=>({s,hint})))
   }
-  void prepare().then(list=>{if(live)setCards(list)}).catch(()=>{if(live)fail('本機草稿讀取失敗，仍可使用自由練習。')}).finally(()=>{if(live)wait(false)})
+  void prepare().then(list=>{if(live)setPrepared({pool,cards:list,error:''})})
+   .catch(()=>{if(live)setPrepared({pool,cards:[],error:'本機草稿讀取失敗，仍可使用自由練習。'})})
   return ()=>{live=false}
  },[pool,ai])
  const filtered=unit?cards.filter(c=>c.s.unitName===unit):cards
@@ -68,19 +70,20 @@ export function SlidePractice({mode,specimens,questions,answerSheet,exit}:Props)
 
 function PracticeImage({card,questions,sheet,next,limit}:{card:Card;questions:LabOspeQuestion[];sheet?:SessionKey;next:()=>void;limit:number}){
  const {s,hint}=card
- const [url,setUrl]=useState(''),[ready,setReady]=useState(false),[bad,failed]=useState(false)
+ const image=useRef<HTMLImageElement>(null)
+ const [ready,setReady]=useState(false),[bad,failed]=useState(false)
  const [arrows,setArrows]=useState<SlideArrow[]>([]),[index,select]=useState(0)
- const [zoom,enlarge]=useState(false),[reveal,show]=useState(false),[answer,write]=useState('')
+ const [zoom,enlarge]=useState(false),[revealed,show]=useState(false),[answer,write]=useState('')
  const [numbers,change]=useState(''),[left,tick]=useState(limit)
+ const reveal=revealed||(limit>0&&left<=0)
  const [paused,pause]=useState(false)
  useEffect(()=>{
   const u=URL.createObjectURL(s.imageBlob!)
-  setUrl(u)
+  if(image.current)image.current.src=u
   return ()=>URL.revokeObjectURL(u)
  },[s])
  useEffect(()=>{
   if(!ready||reveal||!limit||paused)return
-  if(left<=0){show(true);return}
   const timer=window.setTimeout(()=>tick(t=>t-1),1000)
   return ()=>clearTimeout(timer)
  },[left,ready,reveal,paused,limit])
@@ -101,12 +104,12 @@ function PracticeImage({card,questions,sheet,next,limit}:{card:Card;questions:La
   </div>
   {bad?<p role="alert">圖片無法讀取，請跳過本張。</p>:<div style={{overflow:'auto',maxHeight:'58vh'}}>
    <div style={{width:zoom?'200%':'100%',position:'relative'}}>
-    {url&&<img alt="組織學練習切片" style={{display:'block',width:'100%'}} src={url} onError={()=>failed(true)} onLoad={e=>{
+    <img ref={image} alt="組織學練習切片" style={{display:'block',width:'100%'}} onError={()=>failed(true)} onLoad={e=>{
      if(!hint&&!s.isReferenceOnly){
       try{const list=findArrows(slideFrame(e.currentTarget));setArrows(list);change(arrowNumbers(list[0]))}catch{/* a raw image remains usable */}
      }
      setReady(true)
-    }}/>}
+    }}/>
     {s.annotations.filter(a=>a.kind==='answer_mask').map(a=><span key={a.id} style={{position:'absolute',background:'#152130',left:a.u*100+'%',top:a.v*100+'%',width:(a.w||0)*100+'%',height:(a.h||0)*100+'%'}}/>)}
     {!hint&&!reveal&&arrows.map((a,j)=>j===index?null:<span key={j} style={{position:'absolute',background:'#425164',borderRadius:4,left:a.x*100+'%',top:a.y*100+'%',width:a.w*100+'%',height:a.h*100+'%'}}/>)}
     {pin&&<span aria-label="本題針點" style={{position:'absolute',left:pin[0]*100+'%',top:pin[1]*100+'%',transform:'translate(-50%,-50%)',border:'3px solid #007d88',boxShadow:'0 0 0 2px white',width:25,height:25,borderRadius:'50%'}}/>}

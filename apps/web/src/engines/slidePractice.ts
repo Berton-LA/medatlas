@@ -1,13 +1,17 @@
 import type {LabSlideSpecimen as Spec,LabOspeQuestion} from '../types/labModels'
 import {isStructure,hasEvidence,type SlideArrow} from './slideMarks'
 import {keyFor,mergeCandidates,maskBlocks,type Pack} from './labReview'
+import Dexie from 'dexie'
+const local=new Dexie('MedAtlasHistologyDrafts9')
+local.version(1).stores({drafts:'key'})
+export const drafts=local.table<Pack,string>('drafts')
 
 export type SessionKey={folder:string;name:string;version:string;answers:Map<number,string>}
 export const folderId=(s='')=>s.split('/').map(x=>x.trim()).filter(Boolean).join('/')
 export function answerKey(folder:string,name:string,version:string,rows:{questionNumber:number;rawAnswerText:string}[],lines:string[]):SessionKey{
  const answers=new Map<number,string>(),seen=new Set<number>(),duplicate=new Set<number>()
  for(const line of lines){
-  const m=line.match(/^(?:第\s*)?(\d{1,3})\s*(?:題)?\s*[.、:：)\]\|]\s*(.+)$/)
+  const m=line.match(/^(?:第\s*)?(\d{1,3})\s*(?:題)?\s*[.、:：)\]|]\s*(.+)$/)
   if(m){const n=Number(m[1]);if(seen.has(n))duplicate.add(n);seen.add(n)}
  }
  for(const {questionNumber:n,rawAnswerText:t} of rows){
