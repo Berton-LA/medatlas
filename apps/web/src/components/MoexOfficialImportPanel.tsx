@@ -15,6 +15,7 @@ import {
   MOEX_MIN_ROC_YEAR,
   MOEX_OFFICIAL_SEARCH_URL,
   buildMoexPhysicianStage1Catalog,
+  computeMoexCompletenessSummary,
   computeMoexCoverageReport,
   getCurrentTaipeiRocYear,
   importOfficialMoexPaper,
@@ -82,15 +83,14 @@ export const MoexOfficialImportPanel: React.FC<Props> = ({
     [questions]
   );
 
-  const totalImportedQuestions = useMemo(
-    () => moexOfficialQuestions.filter((q) => q.reviewStatus === 'approved').length,
-    [moexOfficialQuestions]
+  const completenessSummary = useMemo(
+    () => computeMoexCompletenessSummary(questions),
+    [questions]
   );
+  const completeness = completenessSummary.entries;
 
-  const totalPendingQuestions = useMemo(
-    () => moexOfficialQuestions.filter((q) => q.reviewStatus !== 'approved').length,
-    [moexOfficialQuestions]
-  );
+  const totalImportedQuestions = completenessSummary.totalReady;
+  const totalPendingQuestions = completenessSummary.totalHeld;
 
   const kpMatchedQuestions = useMemo(
     () => moexOfficialQuestions.filter((q) => q.reviewStatus === 'approved' && q.knowledgePointIds.length > 0).length,
@@ -267,21 +267,6 @@ export const MoexOfficialImportPanel: React.FC<Props> = ({
     }
   };
 
-  const completeness = useMemo(() => {
-    const grouped = new Map<string, Set<number>>();
-    for (const q of questions) {
-      if (q.sourceCategory !== 'moex_official' || q.isTestFixture || q.reviewStatus !== 'approved' ||
-          !Number.isInteger(q.originalNumber) || q.originalNumber < 1 || q.originalNumber > 100) continue;
-      const set = grouped.get(q.examInstanceId) ?? new Set<number>();
-      set.add(q.originalNumber);
-      grouped.set(q.examInstanceId, set);
-    }
-    return buildMoexPhysicianStage1Catalog().map(e => {
-      const id = 'moex_' + e.rocYear + '_s' + e.sitting + (e.subject === '醫學(一)' ? '_med1' : '_med2');
-      return {...e, ready:grouped.get(id)?.size ?? 0};
-    });
-  }, [questions]);
-
   const filteredRows = useMemo(() => {
     return coverage.byYear.filter((row) => {
       if (statusFilter === 'imported') {
@@ -367,18 +352,12 @@ export const MoexOfficialImportPanel: React.FC<Props> = ({
       <details className="small" ref={pendingDetailsRef} open={showPendingReasons} onToggle={(e) => setShowPendingReasons(e.currentTarget.open)}>
         <summary>逐卷核查與待核原因（題號 1–100，每卷有題不代表收齊）</summary>
         <p>依考選部民國 {coverage.startRocYear}–{coverage.endRocYear} 年一階試卷檢查。若後續題數有變，以最新公告為準。未配對知識點的題目仍可按年份練習。</p>
-        {buildMoexPhysicianStage1Catalog().map(entry => {
-          const id = 'moex_' + entry.rocYear + '_s' + entry.sitting + (entry.subject === '醫學(一)' ? '_med1' : '_med2');
-          const matches = questions.filter(q => q.examInstanceId === id && !q.isTestFixture && q.sourceCategory === 'moex_official');
-          const valid = new Set(matches.filter(q => q.reviewStatus === 'approved').map(q => q.originalNumber));
-          const all = new Set(matches.map(q => q.originalNumber));
-          const range = Array.from({length:100}, (_,n) => n+1);
-          const absent = range.filter(n => !all.has(n));
-          const hold = range.filter(n => all.has(n) && !valid.has(n));
+        {completeness.map(entry => {
+          const { absent, hold, pending } = entry;
           return <details key={entry.id}>
             <summary>{entry.rocYear} 年第 {entry.sitting} 次 {entry.subject} · 可練 {100-absent.length-hold.length} · 待核 {hold.length} · 缺 {absent.length}</summary>
             <div>待核題號 {hold.join('、') || '無'}　缺漏題號 {absent.join('、') || '無'}</div>
-            {matches.filter(q => q.reviewStatus !== 'approved').map(q => <p key={q.id}>第 {q.originalNumber} 題　{q.options[0]?.explanation || '請對照原卷核對選項'}</p>)}
+            {pending.map(q => <p key={q.id}>第 {q.originalNumber} 題　{q.options[0]?.explanation || '請對照原卷核對選項'}</p>)}
             <a href={catalogRecords.find(e => e.id === entry.id)?.officialSearchUrl?.startsWith('https://wwwq.moex.gov.tw/') ? catalogRecords.find(e => e.id === entry.id)?.officialSearchUrl : entry.officialSearchUrl} target="_blank" rel="noreferrer">考選部原卷與更正</a>
           </details>;
         })}
@@ -558,12 +537,22 @@ export const MoexOfficialImportPanel: React.FC<Props> = ({
           onChange={(e) => setStatusFilter(e.target.value as 'ALL' | 'missing' | 'imported')}
         >
           <option value="ALL">全部狀態</option>
-          <option value="missing">未滿 100 題的年度</option>
+          <option value="missing">有科卷未滿 100 題可練的年度</option>
           <option value="imported">已有題可練的年度</option>
         </select>
       </div>
 
       {/* Per-Year & Per-Subject Coverage Table */}
+      <p className="small muted">每卷有一題可練就算已收。待核題已有紀錄，缺題則沒有紀錄。展開上方「逐卷核查與待核原因」可查看題號。</p>
+      {(completenessSummary.totalDuplicateNumbers > 0 || completenessSummary.outOfRangeCount > 0) && (
+        <div className="notice-banner notice-warn small">
+          <AlertTriangle size={14} style={{ verticalAlign: 'middle' }} />{' '}
+          偵測到資料異常：
+          {completenessSummary.totalDuplicateNumbers > 0 && `同卷重號 ${completenessSummary.totalDuplicateNumbers} 處（已以核准優先去重）`}
+          {completenessSummary.totalDuplicateNumbers > 0 && completenessSummary.outOfRangeCount > 0 && '；'}
+          {completenessSummary.outOfRangeCount > 0 && `越界題號（非 1–100）${completenessSummary.outOfRangeCount} 筆（已排除於正式題數外）`}。
+        </div>
+      )}
       <div className="table-wrap">
         <table>
           <thead>
@@ -571,8 +560,8 @@ export const MoexOfficialImportPanel: React.FC<Props> = ({
               <th>民國／西元年度</th>
               <th>醫學(一) 已收／缺卷</th>
               <th>醫學(二) 已收／缺卷</th>
-              <th>待核對／失敗</th>
-              <th>狀態</th>
+              <th>整卷待核／失敗</th>
+              <th>全年題數（兩科合計）</th>
             </tr>
           </thead>
           <tbody>
@@ -581,9 +570,12 @@ export const MoexOfficialImportPanel: React.FC<Props> = ({
               const totalMissing = row.med1Missing + row.med2Missing;
               const totalPendingFail = row.med1Pending + row.med2Pending + row.med1Failed + row.med2Failed;
               const annual = completeness.filter(e => e.rocYear === row.rocYear);
-              const allDone = totalImported > 0 && totalMissing === 0 && totalPendingFail === 0 &&
-                annual.length > 0 && annual.every(e => e.ready === 100);
-              const partial = totalImported > 0 && !allDone;
+              const ready = annual.reduce((n, e) => n + e.ready, 0);
+              const held = annual.reduce((n, e) => n + e.hold.length, 0);
+              const absent = annual.reduce((n, e) => n + e.absent.length, 0);
+              const allDone = annual.length > 0 && totalImported === annual.length &&
+                totalMissing === 0 && totalPendingFail === 0 && held === 0 && absent === 0;
+              const outOfSync = totalImported !== annual.filter(e => e.ready > 0).length;
               return (
                 <tr key={row.rocYear}>
                   <td>
@@ -599,14 +591,14 @@ export const MoexOfficialImportPanel: React.FC<Props> = ({
                   </td>
                   <td>{totalPendingFail} 份</td>
                   <td>
-                    {allDone ? (
-                      <span className="badge badge-ok">
-                        <CheckCircle2 size={12} /> 各卷滿 100 題可練
-                      </span>
-                    ) : partial ? (
-                      <span className="badge badge-warn">部分收錄（尚缺）</span>
-                    ) : (
-                      <span className="badge">尚未匯入</span>
+                    {annual.length === 0 ? <span>未建立年度清冊</span> : (
+                      <>
+                        <div className={allDone ? 'badge badge-ok' : 'badge'}>
+                          {allDone && <CheckCircle2 size={12} />} 可練 {ready} / {annual.length * 100} 題
+                        </div>
+                        <div className="small">待核 {held} 題 · 缺 {absent} 題</div>
+                        {outOfSync && <div className="small">卷數與題庫不一致，請檢查缺卷與更新清冊</div>}
+                      </>
                     )}
                   </td>
                 </tr>

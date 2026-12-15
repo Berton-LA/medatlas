@@ -5126,5 +5126,13 @@
       "technical_status": "converted_ok",
       "anatomical_verification_status": "verified_against_official_bp3d_fma_and_spatial_bounds"
     }
-  ]
+  ],
+  "whole_body_catalog_url": "./anatomy/atlas-catalog.json",
+  "whole_body_stats": {
+    "region_count": 8,
+    "unique_structure_count": 211,
+    "total_unique_glb_bytes": 51051108,
+    "total_unique_face_count": 2363855,
+    "missing_structure_count": 14
+  }
 }

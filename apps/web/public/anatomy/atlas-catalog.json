@@ -1,0 +1,256 @@
+{
+  "catalog_version": "stage12-v1",
+  "generated_at": "2026-12-15T10:24:18.581322+00:00",
+  "license_and_source": {
+    "source_name": "BodyParts3D 4.0 (DBCLS / NBDC LSDB Archive)",
+    "download_page": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
+    "license_url": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html",
+    "license_update_notice": "https://dbarchive.biosciencedbc.jp/update_histories/180",
+    "license": "CC Attribution 4.0 International (CC BY 4.0)",
+    "attribution": "BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International.",
+    "downloaded_at": "2026-12-14T15:56:58.359113+00:00",
+    "modifications": "Official BodyParts3D 4.0 OBJ files were converted to GLB using trimesh with a single unified rigid-body coordinate transform (mm Z-up -> meters Y-up, det=+1) preserving original relative anatomical positions; system-coded vertex/face colors were assigned for clinical legibility."
+  },
+  "coordinate_system": {
+    "source_frame": "BodyParts3D 4.0 (mm, +X=Patient Left, -Y=Anterior, +Z=Superior)",
+    "target_frame": "Three.js Right-Handed Meters (+X=Patient Left, +Y=Superior, +Z=Anterior, det=+1)",
+    "formula": "(x/1000, z/1000, -y/1000)",
+    "per_mesh_centering": false
+  },
+  "global_stats": {
+    "region_count": 8,
+    "unique_structure_count": 211,
+    "total_unique_glb_bytes": 51051108,
+    "total_unique_face_count": 2363855,
+    "missing_structure_count": 14
+  },
+  "regions": [
+    {
+      "region_id": "upper_limb",
+      "name_zh": "上肢",
+      "name_en": "Upper Limb",
+      "manifest_url": "./anatomy/regions/upper_limb.json",
+      "structure_count": 88,
+      "shared_count": 0,
+      "total_glb_bytes": 7357180,
+      "total_face_count": 309266,
+      "missing_count": 6,
+      "pre_reviewed_count": 88,
+      "systems": {
+        "Skeletal System": 16,
+        "Muscular System": 64,
+        "Cardiovascular System": 8
+      },
+      "bounds_min_m": [
+        -0.32391,
+        0.65307,
+        -0.00508
+      ],
+      "bounds_max_m": [
+        0.32394,
+        1.35544,
+        0.19543
+      ]
+    },
+    {
+      "region_id": "lower_limb",
+      "name_zh": "下肢",
+      "name_en": "Lower Limb",
+      "manifest_url": "./anatomy/regions/lower_limb.json",
+      "structure_count": 36,
+      "shared_count": 2,
+      "total_glb_bytes": 3713884,
+      "total_face_count": 172028,
+      "missing_count": 2,
+      "pre_reviewed_count": 0,
+      "systems": {
+        "Skeletal System": 10,
+        "Muscular System": 22,
+        "Cardiovascular System": 4
+      },
+      "bounds_min_m": [
+        -0.15963,
+        -0.03881,
+        -0.01987
+      ],
+      "bounds_max_m": [
+        0.15963,
+        0.95859,
+        0.20038
+      ]
+    },
+    {
+      "region_id": "thorax",
+      "name_zh": "胸腔",
+      "name_en": "Thorax",
+      "manifest_url": "./anatomy/regions/thorax.json",
+      "structure_count": 17,
+      "shared_count": 4,
+      "total_glb_bytes": 11091576,
+      "total_face_count": 531096,
+      "missing_count": 0,
+      "pre_reviewed_count": 0,
+      "systems": {
+        "Skeletal System": 4,
+        "Cardiovascular System": 5,
+        "Respiratory System": 3,
+        "Venous System": 2,
+        "Muscular System": 1,
+        "Digestive System": 1,
+        "Lymphatic & Immune System": 1
+      },
+      "bounds_min_m": [
+        -0.13709,
+        0.94678,
+        -2e-05
+      ],
+      "bounds_max_m": [
+        0.13578,
+        1.39544,
+        0.21383
+      ]
+    },
+    {
+      "region_id": "abdomen",
+      "name_zh": "腹腔",
+      "name_en": "Abdomen",
+      "manifest_url": "./anatomy/regions/abdomen.json",
+      "structure_count": 25,
+      "shared_count": 3,
+      "total_glb_bytes": 8418156,
+      "total_face_count": 397093,
+      "missing_count": 1,
+      "pre_reviewed_count": 0,
+      "systems": {
+        "Muscular System": 1,
+        "Digestive System": 12,
+        "Lymphatic & Immune System": 1,
+        "Urinary & Endocrine System": 4,
+        "Cardiovascular System": 4,
+        "Venous System": 2,
+        "Skeletal System": 1
+      },
+      "bounds_min_m": [
+        -0.12678,
+        0.80529,
+        0.01825
+      ],
+      "bounds_max_m": [
+        0.12086,
+        1.19258,
+        0.20532
+      ]
+    },
+    {
+      "region_id": "head_neck",
+      "name_zh": "頭頸",
+      "name_en": "Head and Neck",
+      "manifest_url": "./anatomy/regions/head_neck.json",
+      "structure_count": 25,
+      "shared_count": 5,
+      "total_glb_bytes": 10058248,
+      "total_face_count": 467900,
+      "missing_count": 1,
+      "pre_reviewed_count": 0,
+      "systems": {
+        "Respiratory System": 2,
+        "Skeletal System": 12,
+        "Muscular System": 4,
+        "Digestive System": 2,
+        "Cardiovascular System": 2,
+        "Venous System": 2,
+        "Nervous System": 1
+      },
+      "bounds_min_m": [
+        -0.16324,
+        1.05401,
+        -0.02455
+      ],
+      "bounds_max_m": [
+        0.16324,
+        1.63627,
+        0.18548
+      ]
+    },
+    {
+      "region_id": "neuroanatomy",
+      "name_zh": "神經解剖",
+      "name_en": "Neuroanatomy",
+      "manifest_url": "./anatomy/regions/neuroanatomy.json",
+      "structure_count": 15,
+      "shared_count": 2,
+      "total_glb_bytes": 7779228,
+      "total_face_count": 372742,
+      "missing_count": 0,
+      "pre_reviewed_count": 0,
+      "systems": {
+        "Nervous System": 15
+      },
+      "bounds_min_m": [
+        -0.06994,
+        1.4586,
+        -0.01033
+      ],
+      "bounds_max_m": [
+        0.06889,
+        1.63046,
+        0.18548
+      ]
+    },
+    {
+      "region_id": "pelvis_perineum",
+      "name_zh": "骨盆與會陰",
+      "name_en": "Pelvis and Perineum",
+      "manifest_url": "./anatomy/regions/pelvis_perineum.json",
+      "structure_count": 10,
+      "shared_count": 3,
+      "total_glb_bytes": 3331184,
+      "total_face_count": 164946,
+      "missing_count": 2,
+      "pre_reviewed_count": 0,
+      "systems": {
+        "Skeletal System": 3,
+        "Urinary & Endocrine System": 2,
+        "Digestive System": 1,
+        "Cardiovascular System": 4
+      },
+      "bounds_min_m": [
+        -0.14487,
+        -0.06282,
+        -0.00725
+      ],
+      "bounds_max_m": [
+        0.14475,
+        1.03045,
+        0.20038
+      ]
+    },
+    {
+      "region_id": "back_spine",
+      "name_zh": "背部與脊柱",
+      "name_en": "Back and Spine",
+      "manifest_url": "./anatomy/regions/back_spine.json",
+      "structure_count": 8,
+      "shared_count": 7,
+      "total_glb_bytes": 4025508,
+      "total_face_count": 169144,
+      "missing_count": 2,
+      "pre_reviewed_count": 0,
+      "systems": {
+        "Nervous System": 1,
+        "Skeletal System": 5,
+        "Muscular System": 2
+      },
+      "bounds_min_m": [
+        -0.16324,
+        0.78284,
+        -0.02455
+      ],
+      "bounds_max_m": [
+        0.16324,
+        1.50624,
+        0.11599
+      ]
+    }
+  ]
+}

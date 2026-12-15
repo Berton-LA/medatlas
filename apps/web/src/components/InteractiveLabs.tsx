@@ -120,7 +120,7 @@ export const InteractiveLabs: React.FC<Props> = ({
             className={`btn btn-sm ${labTab === 'mus' ? 'btn-primary' : ''}`}
             onClick={() => setLabTab('mus')}
           >
-            <Box size={15} /> MUS｜真實 3D 上肢解剖圖譜（BodyParts3D）
+            <Box size={15} /> 3D 解剖圖譜｜全身八區真實模型（BodyParts3D 4.0）
           </button>
           <button
             className={`btn btn-sm ${labTab === 'int' ? 'btn-primary' : ''}`}
@@ -135,7 +135,7 @@ export const InteractiveLabs: React.FC<Props> = ({
             <ShieldCheck size={15} /> 微免｜MHC I / II 互動預測機轉
           </button>
         </div>
-        <span className="badge">後續擴充預留：全身解剖 · INF · PUL · 病理</span>
+        <span className="badge">後續擴充預留：INF · PUL · 病理</span>
       </div>
 
       {/* ================= REAL 3D MUS LAB ================= */}

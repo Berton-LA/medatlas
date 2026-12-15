@@ -743,3 +743,98 @@ export function previewMoexImportPayloads(
   };
 }
 
+export interface MoexPaperCompletenessEntry extends MoexCatalogRecord {
+  ready: number;
+  absent: number[];
+  hold: number[];
+  pending: Question[];
+  duplicateNumbers: number[];
+}
+
+export interface MoexCompletenessSummary {
+  entries: MoexPaperCompletenessEntry[];
+  totalReady: number;
+  totalHeld: number;
+  totalAbsent: number;
+  totalDuplicateNumbers: number;
+  outOfRangeCount: number;
+  full100Papers: number;
+}
+
+/**
+ * Deduplicates official MOEX questions per (examInstanceId, originalNumber in 1..100).
+ * Approved takes priority over pending on duplicate question numbers; test fixtures & out-of-range numbers are excluded.
+ */
+export function computeMoexCompletenessSummary(
+  questions: readonly Question[],
+  now: Date = new Date()
+): MoexCompletenessSummary {
+  const grouped = new Map<string, Question[]>();
+  let outOfRangeCount = 0;
+
+  for (const q of questions) {
+    if (q.sourceCategory !== 'moex_official' || q.isTestFixture) continue;
+    if (!Number.isInteger(q.originalNumber) || q.originalNumber < 1 || q.originalNumber > 100) {
+      outOfRangeCount += 1;
+      continue;
+    }
+    const list = grouped.get(q.examInstanceId) ?? [];
+    list.push(q);
+    grouped.set(q.examInstanceId, list);
+  }
+
+  const range = Array.from({ length: 100 }, (_, n) => n + 1);
+  const catalog = buildMoexPhysicianStage1Catalog({ now });
+  let totalReady = 0;
+  let totalHeld = 0;
+  let totalAbsent = 0;
+  let totalDuplicateNumbers = 0;
+  let full100Papers = 0;
+
+  const entries: MoexPaperCompletenessEntry[] = catalog.map((e) => {
+    const id = `moex_${e.rocYear}_s${e.sitting}${e.subject === '醫學(一)' ? '_med1' : '_med2'}`;
+    const matches = grouped.get(id) ?? [];
+    const seenCounts = new Map<number, number>();
+    for (const q of matches) {
+      seenCounts.set(q.originalNumber, (seenCounts.get(q.originalNumber) ?? 0) + 1);
+    }
+    const duplicateNumbers = [...seenCounts.entries()]
+      .filter(([, count]) => count > 1)
+      .map(([num]) => num)
+      .sort((a, b) => a - b);
+
+    const valid = new Set(matches.filter((q) => q.reviewStatus === 'approved').map((q) => q.originalNumber));
+    const all = new Set(matches.map((q) => q.originalNumber));
+    const absent = range.filter((n) => !all.has(n));
+    const hold = range.filter((n) => all.has(n) && !valid.has(n));
+    const holdSet = new Set(hold);
+    const seenHold = new Set<number>();
+    const pending: Question[] = [];
+    for (const q of matches) {
+      if (holdSet.has(q.originalNumber) && !seenHold.has(q.originalNumber)) {
+        seenHold.add(q.originalNumber);
+        pending.push(q);
+      }
+    }
+
+    totalReady += valid.size;
+    totalHeld += hold.length;
+    totalAbsent += absent.length;
+    totalDuplicateNumbers += duplicateNumbers.length;
+    if (valid.size === 100) full100Papers += 1;
+
+    return { ...e, ready: valid.size, absent, hold, pending, duplicateNumbers };
+  });
+
+  return {
+    entries,
+    totalReady,
+    totalHeld,
+    totalAbsent,
+    totalDuplicateNumbers,
+    outOfRangeCount,
+    full100Papers,
+  };
+}
+
+

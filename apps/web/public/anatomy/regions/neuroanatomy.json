@@ -1,0 +1,904 @@
+{
+  "manifest_version": "stage12-v1",
+  "generated_at": "2026-12-15T10:24:18.581322+00:00",
+  "region_id": "neuroanatomy",
+  "name_zh": "神經解剖",
+  "name_en": "Neuroanatomy",
+  "license_and_source": {
+    "source_name": "BodyParts3D 4.0 (DBCLS / NBDC LSDB Archive)",
+    "download_page": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
+    "license_url": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html",
+    "license_update_notice": "https://dbarchive.biosciencedbc.jp/update_histories/180",
+    "license": "CC Attribution 4.0 International (CC BY 4.0)",
+    "attribution": "BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International.",
+    "downloaded_at": "2026-12-14T15:56:58.359113+00:00",
+    "modifications": "Official BodyParts3D 4.0 OBJ files were converted to GLB using trimesh with a single unified rigid-body coordinate transform (mm Z-up -> meters Y-up, det=+1) preserving original relative anatomical positions; system-coded vertex/face colors were assigned for clinical legibility."
+  },
+  "bounds_min_m": [
+    -0.06994,
+    1.4586,
+    -0.01033
+  ],
+  "bounds_max_m": [
+    0.06889,
+    1.63046,
+    0.18548
+  ],
+  "stats": {
+    "structure_count": 15,
+    "total_glb_bytes": 7779228,
+    "total_face_count": 372742,
+    "missing_count": 0,
+    "systems": {
+      "Nervous System": 15
+    }
+  },
+  "structures": [
+    {
+      "structure_id": "right_cerebral_hemisphere",
+      "group_id": "cerebral_hemisphere",
+      "name_en": "Right Cerebral Hemisphere",
+      "name_zh": "右側大腦半球",
+      "laterality": "right",
+      "system": "Nervous System",
+      "region": "Neuroanatomy",
+      "region_id": "neuroanatomy",
+      "shared_regions": [
+        "neuroanatomy"
+      ],
+      "fma_ids": [
+        "FMA67292"
+      ],
+      "official_fma_names": [
+        "right cerebral hemisphere"
+      ],
+      "source_obj_files": [
+        "FJ1733.obj",
+        "FJ1740.obj",
+        "FJ1745.obj",
+        "FJ1747.obj",
+        "FJ1749.obj",
+        "FJ1751.obj",
+        "FJ1784.obj",
+        "FJ1786.obj",
+        "FJ1788.obj",
+        "FJ1790.obj",
+        "FJ1792.obj",
+        "FJ1798.obj",
+        "FJ1801.obj",
+        "FJ1806.obj",
+        "FJ1807.obj",
+        "FJ1814.obj",
+        "FJ1834.obj",
+        "FJ1836.obj",
+        "FJ1842.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/neuroanatomy/right_cerebral_hemisphere.glb",
+      "glb_bytes": 2217700,
+      "glb_sha256": "97c11f710f968ecd332cf179c314cd882bfec7e69881a3a2df48bbb540824a7a",
+      "vertex_count": 59118,
+      "face_count": 105900,
+      "bounds_min_m": [
+        -0.06994,
+        1.51355,
+        -0.01026
+      ],
+      "bounds_max_m": [
+        -0.00085,
+        1.63042,
+        0.16967
+      ],
+      "centroid_m": [
+        -0.02948,
+        1.57223,
+        0.07237
+      ],
+      "simplified": false,
+      "education": {
+        "category": "nerve",
+        "clinical_correlation": "負責對側感覺運動控制，常為空間視覺與非語言注意力優勢半球。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_cerebral_hemisphere",
+      "group_id": "cerebral_hemisphere",
+      "name_en": "Left Cerebral Hemisphere",
+      "name_zh": "左側大腦半球",
+      "laterality": "left",
+      "system": "Nervous System",
+      "region": "Neuroanatomy",
+      "region_id": "neuroanatomy",
+      "shared_regions": [
+        "neuroanatomy"
+      ],
+      "fma_ids": [
+        "FMA61819"
+      ],
+      "official_fma_names": [
+        "left cerebral hemisphere"
+      ],
+      "source_obj_files": [
+        "FJ1732.obj",
+        "FJ1739.obj",
+        "FJ1744.obj",
+        "FJ1746.obj",
+        "FJ1748.obj",
+        "FJ1750.obj",
+        "FJ1758.obj",
+        "FJ1759.obj",
+        "FJ1767.obj",
+        "FJ1783.obj",
+        "FJ1785.obj",
+        "FJ1787.obj",
+        "FJ1789.obj",
+        "FJ1791.obj",
+        "FJ1797.obj",
+        "FJ1800.obj",
+        "FJ1833.obj",
+        "FJ1835.obj",
+        "FJ1841.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/neuroanatomy/left_cerebral_hemisphere.glb",
+      "glb_bytes": 2183092,
+      "glb_sha256": "3aebcb23047bfa22ab1a4aa1a9e18023d6c8e3f10e1d4e3ce6a8eb26918dfc21",
+      "vertex_count": 58143,
+      "face_count": 104316,
+      "bounds_min_m": [
+        -0.00045,
+        1.5135,
+        -0.01033
+      ],
+      "bounds_max_m": [
+        0.06889,
+        1.63046,
+        0.16968
+      ],
+      "centroid_m": [
+        0.02817,
+        1.57223,
+        0.07235
+      ],
+      "simplified": false,
+      "education": {
+        "category": "nerve",
+        "clinical_correlation": "多數右利者之語言優勢半球（Broca / Wernicke 區）。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_cerebellum",
+      "group_id": "cerebellum",
+      "name_en": "Cerebellum",
+      "name_zh": "小腦",
+      "laterality": "midline",
+      "system": "Nervous System",
+      "region": "Neuroanatomy",
+      "region_id": "neuroanatomy",
+      "shared_regions": [
+        "neuroanatomy"
+      ],
+      "fma_ids": [
+        "FMA67944"
+      ],
+      "official_fma_names": [
+        "cerebellum"
+      ],
+      "source_obj_files": [
+        "FJ1781.obj",
+        "FJ1830.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/neuroanatomy/midline_cerebellum.glb",
+      "glb_bytes": 962576,
+      "glb_sha256": "7a901f0221fbc11901e7593a7ce6dab7798eff57634a0fa16b72e9efbbda6e55",
+      "vertex_count": 24324,
+      "face_count": 47700,
+      "bounds_min_m": [
+        -0.05393,
+        1.48724,
+        0.01217
+      ],
+      "bounds_max_m": [
+        0.05261,
+        1.54051,
+        0.06847
+      ],
+      "centroid_m": [
+        -0.00066,
+        1.51148,
+        0.04212
+      ],
+      "simplified": false,
+      "education": {
+        "category": "nerve",
+        "clinical_correlation": "位於後顱窩天幕下方，協調同側精細動作、平衡與肌張力。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_midbrain",
+      "group_id": "midbrain",
+      "name_en": "Midbrain",
+      "name_zh": "中腦",
+      "laterality": "midline",
+      "system": "Nervous System",
+      "region": "Neuroanatomy",
+      "region_id": "neuroanatomy",
+      "shared_regions": [
+        "neuroanatomy"
+      ],
+      "fma_ids": [
+        "FMA61993"
+      ],
+      "official_fma_names": [
+        "midbrain"
+      ],
+      "source_obj_files": [
+        "FJ1738.obj",
+        "FJ1762.obj",
+        "FJ1770.obj",
+        "FJ1779.obj",
+        "FJ1810.obj",
+        "FJ1817.obj",
+        "FJ1826.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/neuroanatomy/midline_midbrain.glb",
+      "glb_bytes": 312864,
+      "glb_sha256": "9a078503feea16fa9404b9e482b700773ae83d12f0bce2b865c239caa8c655dd",
+      "vertex_count": 8886,
+      "face_count": 14142,
+      "bounds_min_m": [
+        -0.01532,
+        1.52849,
+        0.06658
+      ],
+      "bounds_max_m": [
+        0.01401,
+        1.54636,
+        0.09595
+      ],
+      "centroid_m": [
+        -0.00066,
+        1.53721,
+        0.07927
+      ],
+      "simplified": false,
+      "education": {
+        "category": "nerve",
+        "clinical_correlation": "含大腦腳、黑質、紅核、四疊體與 CN III/IV 神經核。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_pons",
+      "group_id": "pons",
+      "name_en": "Pons",
+      "name_zh": "橋腦",
+      "laterality": "midline",
+      "system": "Nervous System",
+      "region": "Neuroanatomy",
+      "region_id": "neuroanatomy",
+      "shared_regions": [
+        "neuroanatomy"
+      ],
+      "fma_ids": [
+        "FMA67943"
+      ],
+      "official_fma_names": [
+        "pons"
+      ],
+      "source_obj_files": [
+        "FJ1775.obj",
+        "FJ1822.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/neuroanatomy/midline_pons.glb",
+      "glb_bytes": 439868,
+      "glb_sha256": "d567ef41ffebb4b1fa11c0ab2c8affe8a5eddb2936a0c72f2378814ad2464a51",
+      "vertex_count": 11943,
+      "face_count": 20650,
+      "bounds_min_m": [
+        -0.02175,
+        1.50207,
+        0.06258
+      ],
+      "bounds_max_m": [
+        0.02045,
+        1.53069,
+        0.09699
+      ],
+      "centroid_m": [
+        -0.00066,
+        1.51739,
+        0.0783
+      ],
+      "simplified": false,
+      "education": {
+        "category": "nerve",
+        "clinical_correlation": "連接大腦、小腦與延腦，含 CN V–VIII 神經核。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_medulla_oblongata",
+      "group_id": "medulla_oblongata",
+      "name_en": "Medulla Oblongata",
+      "name_zh": "延腦",
+      "laterality": "midline",
+      "system": "Nervous System",
+      "region": "Neuroanatomy",
+      "region_id": "neuroanatomy",
+      "shared_regions": [
+        "neuroanatomy"
+      ],
+      "fma_ids": [
+        "FMA62004"
+      ],
+      "official_fma_names": [
+        "medulla oblongata"
+      ],
+      "source_obj_files": [
+        "FJ1769.obj",
+        "FJ1831.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/neuroanatomy/midline_medulla_oblongata.glb",
+      "glb_bytes": 249788,
+      "glb_sha256": "5b155ca7eea1280bb59131dfc9237ce1c173b6bc56d6069ce2877c6695c8d53e",
+      "vertex_count": 6477,
+      "face_count": 12096,
+      "bounds_min_m": [
+        -0.01402,
+        1.4645,
+        0.05124
+      ],
+      "bounds_max_m": [
+        0.01271,
+        1.50578,
+        0.08444
+      ],
+      "centroid_m": [
+        -0.00065,
+        1.4879,
+        0.06662
+      ],
+      "simplified": false,
+      "education": {
+        "category": "nerve",
+        "clinical_correlation": "呼吸與心血管生命中樞，含錐體交叉與 CN IX–XII 神經核。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_thalamus",
+      "group_id": "thalamus",
+      "name_en": "Right Thalamus",
+      "name_zh": "右側視丘",
+      "laterality": "right",
+      "system": "Nervous System",
+      "region": "Neuroanatomy",
+      "region_id": "neuroanatomy",
+      "shared_regions": [
+        "neuroanatomy"
+      ],
+      "fma_ids": [
+        "FMA258714"
+      ],
+      "official_fma_names": [
+        "right thalamus"
+      ],
+      "source_obj_files": [
+        "FJ1827.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/neuroanatomy/right_thalamus.glb",
+      "glb_bytes": 16160,
+      "glb_sha256": "87de86c6c8de649cb032dcd4c0b05146b40420714f60d4ffabdc3276731e408c",
+      "vertex_count": 381,
+      "face_count": 758,
+      "bounds_min_m": [
+        -0.02461,
+        1.54213,
+        0.06187
+      ],
+      "bounds_max_m": [
+        -0.00125,
+        1.56572,
+        0.09837
+      ],
+      "centroid_m": [
+        -0.01274,
+        1.55352,
+        0.07882
+      ],
+      "simplified": false,
+      "education": {
+        "category": "nerve",
+        "clinical_correlation": "除嗅覺外幾乎所有感覺訊息上行至大腦皮質之中繼站。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_thalamus",
+      "group_id": "thalamus",
+      "name_en": "Left Thalamus",
+      "name_zh": "左側視丘",
+      "laterality": "left",
+      "system": "Nervous System",
+      "region": "Neuroanatomy",
+      "region_id": "neuroanatomy",
+      "shared_regions": [
+        "neuroanatomy"
+      ],
+      "fma_ids": [
+        "FMA258716"
+      ],
+      "official_fma_names": [
+        "left thalamus"
+      ],
+      "source_obj_files": [
+        "FJ1782.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/neuroanatomy/left_thalamus.glb",
+      "glb_bytes": 35040,
+      "glb_sha256": "31ae648ccd5824176a69f50eab434703b45c3c9b849280391c1f07ce09c0f886",
+      "vertex_count": 853,
+      "face_count": 1702,
+      "bounds_min_m": [
+        -9e-05,
+        1.54207,
+        0.06181
+      ],
+      "bounds_max_m": [
+        0.02337,
+        1.56575,
+        0.0984
+      ],
+      "centroid_m": [
+        0.01144,
+        1.55352,
+        0.07882
+      ],
+      "simplified": false,
+      "education": {
+        "category": "nerve",
+        "clinical_correlation": "除嗅覺外幾乎所有感覺訊息上行至大腦皮質之中繼站。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_hippocampus",
+      "group_id": "hippocampus",
+      "name_en": "Right Hippocampus",
+      "name_zh": "右側海馬迴",
+      "laterality": "right",
+      "system": "Nervous System",
+      "region": "Neuroanatomy",
+      "region_id": "neuroanatomy",
+      "shared_regions": [
+        "neuroanatomy"
+      ],
+      "fma_ids": [
+        "FMA72713"
+      ],
+      "official_fma_names": [
+        "right hippocampus"
+      ],
+      "source_obj_files": [
+        "FJ1807.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/neuroanatomy/right_hippocampus.glb",
+      "glb_bytes": 21456,
+      "glb_sha256": "d60f01ebbb61fdef7d179ef1f49cf02a934d1b065f58b0642f7a548245a5e340",
+      "vertex_count": 515,
+      "face_count": 1020,
+      "bounds_min_m": [
+        -0.03791,
+        1.52927,
+        0.05952
+      ],
+      "bounds_max_m": [
+        -0.01791,
+        1.55124,
+        0.10237
+      ],
+      "centroid_m": [
+        -0.02874,
+        1.53709,
+        0.08105
+      ],
+      "simplified": false,
+      "education": {
+        "category": "nerve",
+        "clinical_correlation": "邊緣系統核心構造，負責陳述性記憶固化與空間導航。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_hippocampus",
+      "group_id": "hippocampus",
+      "name_en": "Left Hippocampus",
+      "name_zh": "左側海馬迴",
+      "laterality": "left",
+      "system": "Nervous System",
+      "region": "Neuroanatomy",
+      "region_id": "neuroanatomy",
+      "shared_regions": [
+        "neuroanatomy"
+      ],
+      "fma_ids": [
+        "FMA72714"
+      ],
+      "official_fma_names": [
+        "left hippocampus"
+      ],
+      "source_obj_files": [
+        "FJ1759.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/neuroanatomy/left_hippocampus.glb",
+      "glb_bytes": 20604,
+      "glb_sha256": "ab61a3ebdfbf88a61554e050262b53c82b4dcce05a5940264e532cd35d73ddef",
+      "vertex_count": 492,
+      "face_count": 980,
+      "bounds_min_m": [
+        0.01664,
+        1.52925,
+        0.05945
+      ],
+      "bounds_max_m": [
+        0.0366,
+        1.55124,
+        0.10234
+      ],
+      "centroid_m": [
+        0.02742,
+        1.53711,
+        0.08105
+      ],
+      "simplified": false,
+      "education": {
+        "category": "nerve",
+        "clinical_correlation": "邊緣系統核心構造，雙側受損會導致順向失憶症。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_corpus_callosum",
+      "group_id": "corpus_callosum",
+      "name_en": "Corpus Callosum",
+      "name_zh": "胼胝體",
+      "laterality": "midline",
+      "system": "Nervous System",
+      "region": "Neuroanatomy",
+      "region_id": "neuroanatomy",
+      "shared_regions": [
+        "neuroanatomy"
+      ],
+      "fma_ids": [
+        "FMA86464"
+      ],
+      "official_fma_names": [
+        "corpus callosum"
+      ],
+      "source_obj_files": [
+        "FJ1742.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/neuroanatomy/midline_corpus_callosum.glb",
+      "glb_bytes": 631240,
+      "glb_sha256": "01ea0172c0ad08521c2e426aa08b8d7fd4d47d58e8ade61cd657a171de4e9694",
+      "vertex_count": 16716,
+      "face_count": 30232,
+      "bounds_min_m": [
+        -0.02656,
+        1.54441,
+        0.03943
+      ],
+      "bounds_max_m": [
+        0.02524,
+        1.58326,
+        0.13106
+      ],
+      "centroid_m": [
+        -0.00065,
+        1.56717,
+        0.0838
+      ],
+      "simplified": false,
+      "education": {
+        "category": "nerve",
+        "clinical_correlation": "最大連合神經纖維束，連結左、右大腦半球皮質。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_spinal_cord",
+      "group_id": "spinal_cord",
+      "name_en": "Spinal Cord",
+      "name_zh": "脊髓",
+      "laterality": "midline",
+      "system": "Nervous System",
+      "region": "Neuroanatomy",
+      "region_id": "neuroanatomy",
+      "shared_regions": [
+        "neuroanatomy",
+        "back_spine"
+      ],
+      "fma_ids": [
+        "FMA7647"
+      ],
+      "official_fma_names": [
+        "spinal cord"
+      ],
+      "source_obj_files": [
+        "FJ1737.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/neuroanatomy/midline_spinal_cord.glb",
+      "glb_bytes": 16548,
+      "glb_sha256": "5c1fed4e4a88719ff14d2abb8fd8e64e955352c6aa4c24104ea3147b4e613f32",
+      "vertex_count": 427,
+      "face_count": 728,
+      "bounds_min_m": [
+        -0.00176,
+        1.4586,
+        0.05187
+      ],
+      "bounds_max_m": [
+        0.00046,
+        1.49419,
+        0.065
+      ],
+      "centroid_m": [
+        -0.00063,
+        1.4794,
+        0.05813
+      ],
+      "simplified": false,
+      "education": {
+        "category": "nerve",
+        "clinical_correlation": "位於椎管內，成人脊髓圓錐（conus medullaris）約終止於 L1–L2。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_optic_nerve",
+      "group_id": "optic_nerve",
+      "name_en": "Right Optic Nerve (CN II)",
+      "name_zh": "右側視神經（CN II）",
+      "laterality": "right",
+      "system": "Nervous System",
+      "region": "Neuroanatomy",
+      "region_id": "neuroanatomy",
+      "shared_regions": [
+        "neuroanatomy"
+      ],
+      "fma_ids": [
+        "FMA50875"
+      ],
+      "official_fma_names": [
+        "right optic nerve"
+      ],
+      "source_obj_files": [
+        "FJ1364.obj",
+        "FJ1819.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/neuroanatomy/right_optic_nerve.glb",
+      "glb_bytes": 88340,
+      "glb_sha256": "7921b58aea59732757b4b52ee2ca93bf4324781efb17d93c670e84ddbc58febe",
+      "vertex_count": 2283,
+      "face_count": 4236,
+      "bounds_min_m": [
+        -0.03331,
+        1.51829,
+        0.10215
+      ],
+      "bounds_max_m": [
+        -0.00129,
+        1.54231,
+        0.15175
+      ],
+      "centroid_m": [
+        -0.01564,
+        1.52973,
+        0.12239
+      ],
+      "simplified": false,
+      "education": {
+        "category": "nerve",
+        "clinical_correlation": "由寡突膠質細胞髓鞘化，實為間腦延伸之白質徑。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_optic_nerve",
+      "group_id": "optic_nerve",
+      "name_en": "Left Optic Nerve (CN II)",
+      "name_zh": "左側視神經（CN II）",
+      "laterality": "left",
+      "system": "Nervous System",
+      "region": "Neuroanatomy",
+      "region_id": "neuroanatomy",
+      "shared_regions": [
+        "neuroanatomy"
+      ],
+      "fma_ids": [
+        "FMA50878"
+      ],
+      "official_fma_names": [
+        "left optic nerve"
+      ],
+      "source_obj_files": [
+        "FJ1313.obj",
+        "FJ1772.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/neuroanatomy/left_optic_nerve.glb",
+      "glb_bytes": 88256,
+      "glb_sha256": "bb6a3134a39c8a2efa4a8c96b95e8c5d025aed8307aa9913122caf8979c17c1b",
+      "vertex_count": 2278,
+      "face_count": 4236,
+      "bounds_min_m": [
+        -0.0,
+        1.51828,
+        0.10214
+      ],
+      "bounds_max_m": [
+        0.032,
+        1.54231,
+        0.15174
+      ],
+      "centroid_m": [
+        0.01434,
+        1.52973,
+        0.12239
+      ],
+      "simplified": false,
+      "education": {
+        "category": "nerve",
+        "clinical_correlation": "於視交叉處鼻側纖維交叉至對側。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "both_trigeminal_nerve_branches",
+      "group_id": "trigeminal_nerve_branches",
+      "name_en": "Branches of Trigeminal Nerve (CN V)",
+      "name_zh": "三叉神經分支（CN V）",
+      "laterality": "both",
+      "system": "Nervous System",
+      "region": "Neuroanatomy",
+      "region_id": "neuroanatomy",
+      "shared_regions": [
+        "neuroanatomy",
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA52607"
+      ],
+      "official_fma_names": [
+        "branch of trigeminal nerve"
+      ],
+      "source_obj_files": [
+        "FJ1283.obj",
+        "FJ1290.obj",
+        "FJ1296.obj",
+        "FJ1300.obj",
+        "FJ1310.obj",
+        "FJ1311.obj",
+        "FJ1312.obj",
+        "FJ1315.obj",
+        "FJ1318.obj",
+        "FJ1325.obj",
+        "FJ1326.obj",
+        "FJ1333.obj",
+        "FJ1341.obj",
+        "FJ1347.obj",
+        "FJ1351.obj",
+        "FJ1361.obj",
+        "FJ1362.obj",
+        "FJ1363.obj",
+        "FJ1366.obj",
+        "FJ1369.obj",
+        "FJ1376.obj",
+        "FJ1377.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/neuroanatomy/both_trigeminal_nerve_branches.glb",
+      "glb_bytes": 495696,
+      "glb_sha256": "38e9a227d0c3ef09473a99733f2005941b66f4905d14909ee623c98bb9e8ca67",
+      "vertex_count": 12883,
+      "face_count": 24046,
+      "bounds_min_m": [
+        -0.04413,
+        1.51502,
+        0.09449
+      ],
+      "bounds_max_m": [
+        0.04282,
+        1.56055,
+        0.18548
+      ],
+      "centroid_m": [
+        -0.00068,
+        1.53424,
+        0.14582
+      ],
+      "simplified": false,
+      "education": {
+        "category": "nerve",
+        "clinical_correlation": "跨雙側單體資產：負責顏面感覺（V1/V2/V3）與咀嚼肌運動（V3）。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    }
+  ],
+  "missing_structures": []
+}

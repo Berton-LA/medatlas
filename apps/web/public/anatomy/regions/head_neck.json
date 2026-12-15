@@ -1,0 +1,1474 @@
+{
+  "manifest_version": "stage12-v1",
+  "generated_at": "2026-12-15T10:24:18.581322+00:00",
+  "region_id": "head_neck",
+  "name_zh": "頭頸",
+  "name_en": "Head and Neck",
+  "license_and_source": {
+    "source_name": "BodyParts3D 4.0 (DBCLS / NBDC LSDB Archive)",
+    "download_page": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
+    "license_url": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html",
+    "license_update_notice": "https://dbarchive.biosciencedbc.jp/update_histories/180",
+    "license": "CC Attribution 4.0 International (CC BY 4.0)",
+    "attribution": "BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International.",
+    "downloaded_at": "2026-12-14T15:56:58.359113+00:00",
+    "modifications": "Official BodyParts3D 4.0 OBJ files were converted to GLB using trimesh with a single unified rigid-body coordinate transform (mm Z-up -> meters Y-up, det=+1) preserving original relative anatomical positions; system-coded vertex/face colors were assigned for clinical legibility."
+  },
+  "bounds_min_m": [
+    -0.16324,
+    1.05401,
+    -0.02455
+  ],
+  "bounds_max_m": [
+    0.16324,
+    1.63627,
+    0.18548
+  ],
+  "stats": {
+    "structure_count": 25,
+    "total_glb_bytes": 10058248,
+    "total_face_count": 467900,
+    "missing_count": 1,
+    "systems": {
+      "Respiratory System": 2,
+      "Skeletal System": 12,
+      "Muscular System": 4,
+      "Digestive System": 2,
+      "Cardiovascular System": 2,
+      "Venous System": 2,
+      "Nervous System": 1
+    }
+  },
+  "structures": [
+    {
+      "structure_id": "midline_trachea",
+      "group_id": "trachea",
+      "name_en": "Trachea",
+      "name_zh": "氣管",
+      "laterality": "midline",
+      "system": "Respiratory System",
+      "region": "Thorax",
+      "region_id": "thorax",
+      "shared_regions": [
+        "thorax",
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA7394"
+      ],
+      "official_fma_names": [
+        "trachea"
+      ],
+      "source_obj_files": [
+        "FJ2541.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/thorax/midline_trachea.glb",
+      "glb_bytes": 102644,
+      "glb_sha256": "a05e43c27d0859894b5fbf7e65bece9f898b729f15eae916de4e59fbaabf7531",
+      "vertex_count": 2607,
+      "face_count": 4996,
+      "bounds_min_m": [
+        -0.01312,
+        1.28509,
+        0.07737
+      ],
+      "bounds_max_m": [
+        0.01281,
+        1.39544,
+        0.11013
+      ],
+      "centroid_m": [
+        -0.00063,
+        1.34107,
+        0.09354
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "起自 C6 環狀軟骨下緣，於胸骨角（T4/T5）氣管隆突分叉為左、右主支氣管。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_frontal_bone",
+      "group_id": "frontal_bone",
+      "name_en": "Frontal Bone",
+      "name_zh": "額骨",
+      "laterality": "midline",
+      "system": "Skeletal System",
+      "region": "Head and Neck",
+      "region_id": "head_neck",
+      "shared_regions": [
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA52734"
+      ],
+      "official_fma_names": [
+        "frontal bone"
+      ],
+      "source_obj_files": [
+        "FJ3200.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/head_neck/midline_frontal_bone.glb",
+      "glb_bytes": 310664,
+      "glb_sha256": "1060886716066cd350cd18cd730478bc19dc8136589eb3d449b9def532f7b01f",
+      "vertex_count": 8472,
+      "face_count": 14510,
+      "bounds_min_m": [
+        -0.0633,
+        1.52089,
+        0.10664
+      ],
+      "bounds_max_m": [
+        0.06199,
+        1.62994,
+        0.17739
+      ],
+      "centroid_m": [
+        -0.00045,
+        1.57324,
+        0.14708
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "構成前額、眼眶上緣與前顱窩底，內含額竇。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_parietal_bone",
+      "group_id": "parietal_bone",
+      "name_en": "Right Parietal Bone",
+      "name_zh": "右側頂骨",
+      "laterality": "right",
+      "system": "Skeletal System",
+      "region": "Head and Neck",
+      "region_id": "head_neck",
+      "shared_regions": [
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA52788"
+      ],
+      "official_fma_names": [
+        "right parietal bone"
+      ],
+      "source_obj_files": [
+        "FJ3380.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/head_neck/right_parietal_bone.glb",
+      "glb_bytes": 285464,
+      "glb_sha256": "d02d9ba3547fd31a6582243be4dd4160b7d9f14d0e327c4a245eb02d9ccf3a9c",
+      "vertex_count": 8028,
+      "face_count": 13002,
+      "bounds_min_m": [
+        -0.07619,
+        1.51788,
+        -0.01483
+      ],
+      "bounds_max_m": [
+        0.005,
+        1.63627,
+        0.12789
+      ],
+      "centroid_m": [
+        -0.04609,
+        1.58899,
+        0.05237
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "構成顱蓋兩側與頂部，翼點（pterion）深處行經中腦膜動脈。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_parietal_bone",
+      "group_id": "parietal_bone",
+      "name_en": "Left Parietal Bone",
+      "name_zh": "左側頂骨",
+      "laterality": "left",
+      "system": "Skeletal System",
+      "region": "Head and Neck",
+      "region_id": "head_neck",
+      "shared_regions": [
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA52789"
+      ],
+      "official_fma_names": [
+        "left parietal bone"
+      ],
+      "source_obj_files": [
+        "FJ3274.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/head_neck/left_parietal_bone.glb",
+      "glb_bytes": 293384,
+      "glb_sha256": "d6df95574a2cc547d40f2e3036df73414abc3d3b80ece513160b5a47dafe6fd5",
+      "vertex_count": 8367,
+      "face_count": 13210,
+      "bounds_min_m": [
+        -0.00787,
+        1.5178,
+        -0.01495
+      ],
+      "bounds_max_m": [
+        0.07486,
+        1.63627,
+        0.13169
+      ],
+      "centroid_m": [
+        0.04405,
+        1.58941,
+        0.05293
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "構成顱蓋兩側與頂部。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_temporal_bone",
+      "group_id": "temporal_bone",
+      "name_en": "Right Temporal Bone",
+      "name_zh": "右側顳骨",
+      "laterality": "right",
+      "system": "Skeletal System",
+      "region": "Head and Neck",
+      "region_id": "head_neck",
+      "shared_regions": [
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA52738"
+      ],
+      "official_fma_names": [
+        "right temporal bone"
+      ],
+      "source_obj_files": [
+        "FJ3386.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/head_neck/right_temporal_bone.glb",
+      "glb_bytes": 109756,
+      "glb_sha256": "d40e320d78bf08cb98c659259d53aec32cbc1f8a21eafbb755ea80fdc0d06229",
+      "vertex_count": 3102,
+      "face_count": 4928,
+      "bounds_min_m": [
+        -0.07399,
+        1.47557,
+        0.03501
+      ],
+      "bounds_max_m": [
+        -0.0127,
+        1.55153,
+        0.13374
+      ],
+      "centroid_m": [
+        -0.05255,
+        1.51338,
+        0.08264
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "內含中耳與內耳構造及顏面神經管。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_temporal_bone",
+      "group_id": "temporal_bone",
+      "name_en": "Left Temporal Bone",
+      "name_zh": "左側顳骨",
+      "laterality": "left",
+      "system": "Skeletal System",
+      "region": "Head and Neck",
+      "region_id": "head_neck",
+      "shared_regions": [
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA52739"
+      ],
+      "official_fma_names": [
+        "left temporal bone"
+      ],
+      "source_obj_files": [
+        "FJ3281.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/head_neck/left_temporal_bone.glb",
+      "glb_bytes": 108428,
+      "glb_sha256": "45f5860bfe711f4b12e02f743869d9149155e16277222dc34ee79961b8d43960",
+      "vertex_count": 3013,
+      "face_count": 4936,
+      "bounds_min_m": [
+        0.01162,
+        1.47548,
+        0.03507
+      ],
+      "bounds_max_m": [
+        0.07259,
+        1.55146,
+        0.13357
+      ],
+      "centroid_m": [
+        0.05122,
+        1.51337,
+        0.08259
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "內含中耳與內耳構造及顏面神經管。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_occipital_bone",
+      "group_id": "occipital_bone",
+      "name_en": "Occipital Bone",
+      "name_zh": "枕骨",
+      "laterality": "midline",
+      "system": "Skeletal System",
+      "region": "Head and Neck",
+      "region_id": "head_neck",
+      "shared_regions": [
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA52735"
+      ],
+      "official_fma_names": [
+        "occipital bone"
+      ],
+      "source_obj_files": [
+        "FJ3309.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/head_neck/midline_occipital_bone.glb",
+      "glb_bytes": 262320,
+      "glb_sha256": "12139169f686d549591379aaa83ec4cf28792e39c21603cb2483d471aab30daf",
+      "vertex_count": 6995,
+      "face_count": 12450,
+      "bounds_min_m": [
+        -0.06196,
+        1.47777,
+        -0.018
+      ],
+      "bounds_max_m": [
+        0.06071,
+        1.58451,
+        0.10096
+      ],
+      "centroid_m": [
+        -0.00066,
+        1.5129,
+        0.02273
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "具枕骨大孔（foramen magnum）與枕骨髁。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_sphenoid_bone",
+      "group_id": "sphenoid_bone",
+      "name_en": "Sphenoid Bone",
+      "name_zh": "蝶骨",
+      "laterality": "midline",
+      "system": "Skeletal System",
+      "region": "Head and Neck",
+      "region_id": "head_neck",
+      "shared_regions": [
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA52736"
+      ],
+      "official_fma_names": [
+        "sphenoid bone"
+      ],
+      "source_obj_files": [
+        "FJ3394.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/head_neck/midline_sphenoid_bone.glb",
+      "glb_bytes": 178152,
+      "glb_sha256": "a52e3b998b72e23380d681b443011bb7fda001a3247d226f124aecbf1dad033f",
+      "vertex_count": 4957,
+      "face_count": 8154,
+      "bounds_min_m": [
+        -0.05632,
+        1.47891,
+        0.09041
+      ],
+      "bounds_max_m": [
+        0.05503,
+        1.54846,
+        0.14502
+      ],
+      "centroid_m": [
+        -0.0005,
+        1.51748,
+        0.11809
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "顱底核心骨，具蝶鞍（腦下垂體窩）、視神經管與圓/卵圓/棘孔。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_maxilla",
+      "group_id": "maxilla",
+      "name_en": "Right Maxilla",
+      "name_zh": "右側上頜骨",
+      "laterality": "right",
+      "system": "Skeletal System",
+      "region": "Head and Neck",
+      "region_id": "head_neck",
+      "shared_regions": [
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA53649"
+      ],
+      "official_fma_names": [
+        "right maxilla"
+      ],
+      "source_obj_files": [
+        "FJ3375.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/head_neck/right_maxilla.glb",
+      "glb_bytes": 121076,
+      "glb_sha256": "3fddef241eb96621e995d75538878df7bb52d27fececa9330b09c78fda693270",
+      "vertex_count": 3513,
+      "face_count": 5324,
+      "bounds_min_m": [
+        -0.04761,
+        1.46399,
+        0.12937
+      ],
+      "bounds_max_m": [
+        -0.00025,
+        1.53335,
+        0.18403
+      ],
+      "centroid_m": [
+        -0.01981,
+        1.48739,
+        0.15584
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "構成上顎、眼眶底與上頜竇。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_maxilla",
+      "group_id": "maxilla",
+      "name_en": "Left Maxilla",
+      "name_zh": "左側上頜骨",
+      "laterality": "left",
+      "system": "Skeletal System",
+      "region": "Head and Neck",
+      "region_id": "head_neck",
+      "shared_regions": [
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA53650"
+      ],
+      "official_fma_names": [
+        "left maxilla"
+      ],
+      "source_obj_files": [
+        "FJ3269.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/head_neck/left_maxilla.glb",
+      "glb_bytes": 120584,
+      "glb_sha256": "39db0ffdf1fcad01c9a6c02eb2c123f296576dfb7ec63f5f83a326e766e226af",
+      "vertex_count": 3577,
+      "face_count": 5198,
+      "bounds_min_m": [
+        -0.00307,
+        1.46399,
+        0.12681
+      ],
+      "bounds_max_m": [
+        0.0458,
+        1.53329,
+        0.18288
+      ],
+      "centroid_m": [
+        0.0181,
+        1.48729,
+        0.15547
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "構成上顎、眼眶底與上頜竇。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_mandible",
+      "group_id": "mandible",
+      "name_en": "Mandible",
+      "name_zh": "下頜骨",
+      "laterality": "midline",
+      "system": "Skeletal System",
+      "region": "Head and Neck",
+      "region_id": "head_neck",
+      "shared_regions": [
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA52748"
+      ],
+      "official_fma_names": [
+        "mandible"
+      ],
+      "source_obj_files": [
+        "FJ3289.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/head_neck/midline_mandible.glb",
+      "glb_bytes": 113412,
+      "glb_sha256": "071b22fba4c23e8a55d20fcd20785d53ef587a3c901c4fb36ffae99bfa5847aa",
+      "vertex_count": 2845,
+      "face_count": 5576,
+      "bounds_min_m": [
+        -0.05385,
+        1.42163,
+        0.08985
+      ],
+      "bounds_max_m": [
+        0.05255,
+        1.5061,
+        0.17383
+      ],
+      "centroid_m": [
+        -0.00065,
+        1.45811,
+        0.12963
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "顱面唯一可動關節骨（顳顎關節 TMJ）。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_hyoid_bone",
+      "group_id": "hyoid_bone",
+      "name_en": "Hyoid Bone",
+      "name_zh": "舌骨",
+      "laterality": "midline",
+      "system": "Skeletal System",
+      "region": "Head and Neck",
+      "region_id": "head_neck",
+      "shared_regions": [
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA52749"
+      ],
+      "official_fma_names": [
+        "hyoid bone"
+      ],
+      "source_obj_files": [
+        "FJ2772.obj",
+        "FJ3201.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/head_neck/midline_hyoid_bone.glb",
+      "glb_bytes": 51668,
+      "glb_sha256": "4c7e2e3c2d486cdbc31f1af4dd27935ea6dbac50fb5cfd3600397adfcc3ef942",
+      "vertex_count": 1374,
+      "face_count": 2392,
+      "bounds_min_m": [
+        -0.01952,
+        1.42237,
+        0.09442
+      ],
+      "bounds_max_m": [
+        0.01828,
+        1.44086,
+        0.129
+      ],
+      "centroid_m": [
+        -0.00063,
+        1.43043,
+        0.11615
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "位於 C3 水平，不與其他骨骼直接形成關節，為舌肌與喉部懸吊支點。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_sternocleidomastoid",
+      "group_id": "sternocleidomastoid",
+      "name_en": "Right Sternocleidomastoid",
+      "name_zh": "右側胸鎖乳突肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Head and Neck",
+      "region_id": "head_neck",
+      "shared_regions": [
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA13408"
+      ],
+      "official_fma_names": [
+        "right sternocleidomastoid"
+      ],
+      "source_obj_files": [
+        "FJ1595.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/head_neck/right_sternocleidomastoid.glb",
+      "glb_bytes": 231396,
+      "glb_sha256": "13c1f0d43a88ea84df87e5f4632ada14b1bc4ba21ea0666ceb83cb52852d6ab9",
+      "vertex_count": 6642,
+      "face_count": 10344,
+      "bounds_min_m": [
+        -0.06304,
+        1.30197,
+        0.03725
+      ],
+      "bounds_max_m": [
+        0.0614,
+        1.50319,
+        0.15691
+      ],
+      "centroid_m": [
+        -0.03731,
+        1.40207,
+        0.10418
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "由副神經（CN XI）支配，分隔頸前三角與頸後三角。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_sternocleidomastoid",
+      "group_id": "sternocleidomastoid",
+      "name_en": "Left Sternocleidomastoid",
+      "name_zh": "左側胸鎖乳突肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Head and Neck",
+      "region_id": "head_neck",
+      "shared_regions": [
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA13409"
+      ],
+      "official_fma_names": [
+        "left sternocleidomastoid"
+      ],
+      "source_obj_files": [
+        "FJ1573.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/head_neck/left_sternocleidomastoid.glb",
+      "glb_bytes": 223044,
+      "glb_sha256": "16f2bb9aa10941e6d010b75f615549271cb75165938b023d184985d82ff319c5",
+      "vertex_count": 6210,
+      "face_count": 10224,
+      "bounds_min_m": [
+        0.00058,
+        1.30199,
+        0.03739
+      ],
+      "bounds_max_m": [
+        0.06167,
+        1.50302,
+        0.15681
+      ],
+      "centroid_m": [
+        0.03599,
+        1.40204,
+        0.1042
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "由副神經（CN XI）支配，單側收縮使頭同側屈、臉轉向對側。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_tongue",
+      "group_id": "tongue",
+      "name_en": "Tongue",
+      "name_zh": "舌",
+      "laterality": "midline",
+      "system": "Digestive System",
+      "region": "Head and Neck",
+      "region_id": "head_neck",
+      "shared_regions": [
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA54640"
+      ],
+      "official_fma_names": [
+        "tongue"
+      ],
+      "source_obj_files": [
+        "FJ2761.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/head_neck/midline_tongue.glb",
+      "glb_bytes": 11672,
+      "glb_sha256": "1570192f6ab3b7a210b20ecad03d2a86015ec5572be81c6fdfb8de4a4505671b",
+      "vertex_count": 276,
+      "face_count": 524,
+      "bounds_min_m": [
+        -0.01997,
+        1.43096,
+        0.11047
+      ],
+      "bounds_max_m": [
+        0.0188,
+        1.46732,
+        0.1699
+      ],
+      "centroid_m": [
+        -0.00065,
+        1.45006,
+        0.13675
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "除顎舌肌（CN X）外，其餘舌肌皆由舌下神經（CN XII）支配。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_pharynx_muscles",
+      "group_id": "pharynx_muscles",
+      "name_en": "Muscles of Pharynx",
+      "name_zh": "咽肌群",
+      "laterality": "midline",
+      "system": "Digestive System",
+      "region": "Head and Neck",
+      "region_id": "head_neck",
+      "shared_regions": [
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA46619"
+      ],
+      "official_fma_names": [
+        "muscle of pharynx"
+      ],
+      "source_obj_files": [
+        "FJ2740.obj",
+        "FJ2742.obj",
+        "FJ2743.obj",
+        "FJ2745.obj",
+        "FJ2746.obj",
+        "FJ2747.obj",
+        "FJ2752.obj",
+        "FJ2754.obj",
+        "FJ2755.obj",
+        "FJ2757.obj",
+        "FJ2758.obj",
+        "FJ2759.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/head_neck/midline_pharynx_muscles.glb",
+      "glb_bytes": 3661272,
+      "glb_sha256": "52e00e55c41822bf6844ae21da837d82032a82160067096fe303279bc60340d0",
+      "vertex_count": 95106,
+      "face_count": 178214,
+      "bounds_min_m": [
+        -0.04039,
+        1.38529,
+        0.08405
+      ],
+      "bounds_max_m": [
+        0.03909,
+        1.49976,
+        0.12778
+      ],
+      "centroid_m": [
+        -0.0009,
+        1.44482,
+        0.09896
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "包含上、中、下咽縮肌與縱行咽肌，主要經咽神經叢（CN X）支配。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_larynx_muscles",
+      "group_id": "larynx_muscles",
+      "name_en": "Muscles of Larynx",
+      "name_zh": "喉肌群",
+      "laterality": "midline",
+      "system": "Respiratory System",
+      "region": "Head and Neck",
+      "region_id": "head_neck",
+      "shared_regions": [
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA46562"
+      ],
+      "official_fma_names": [
+        "muscle of larynx"
+      ],
+      "source_obj_files": [
+        "FJ2778.obj",
+        "FJ2780.obj",
+        "FJ2782.obj",
+        "FJ2784.obj",
+        "FJ2785.obj",
+        "FJ2788.obj",
+        "FJ2796.obj",
+        "FJ2798.obj",
+        "FJ2800.obj",
+        "FJ2802.obj",
+        "FJ2803.obj",
+        "FJ2806.obj",
+        "FJ2809.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/head_neck/midline_larynx_muscles.glb",
+      "glb_bytes": 1655224,
+      "glb_sha256": "4722ada1a60aed8a3a4e346b1b6031094d716ae7366a5ed65c7309cc95ed4f11",
+      "vertex_count": 46795,
+      "face_count": 75458,
+      "bounds_min_m": [
+        -0.01173,
+        1.39055,
+        0.09266
+      ],
+      "bounds_max_m": [
+        0.01044,
+        1.42997,
+        0.11752
+      ],
+      "centroid_m": [
+        -0.00066,
+        1.40708,
+        0.10257
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "除環甲肌（上喉神經外支）外，其餘喉內肌皆由喉返神經支配。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_common_carotid_artery",
+      "group_id": "common_carotid_artery",
+      "name_en": "Right Common Carotid Artery",
+      "name_zh": "右側總頸動脈",
+      "laterality": "right",
+      "system": "Cardiovascular System",
+      "region": "Head and Neck",
+      "region_id": "head_neck",
+      "shared_regions": [
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA3941"
+      ],
+      "official_fma_names": [
+        "right common carotid artery"
+      ],
+      "source_obj_files": [
+        "FJ1654.obj",
+        "FJ1655.obj",
+        "FJ1658.obj",
+        "FJ1662.obj",
+        "FJ1663.obj",
+        "FJ1682.obj",
+        "FJ1692.obj",
+        "FJ1695.obj",
+        "FJ1713.obj",
+        "FJ1713M.obj",
+        "FJ1723.obj",
+        "FJ1723M.obj",
+        "FJ3564.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/head_neck/right_common_carotid_artery.glb",
+      "glb_bytes": 197204,
+      "glb_sha256": "cdbb8762d0515c83a76d924809bc5c029035611837959e3d2f6a730ed519c437",
+      "vertex_count": 5679,
+      "face_count": 8778,
+      "bounds_min_m": [
+        -0.04431,
+        1.32942,
+        0.06169
+      ],
+      "bounds_max_m": [
+        0.01257,
+        1.57196,
+        0.1654
+      ],
+      "centroid_m": [
+        -0.01809,
+        1.47194,
+        0.10832
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "源自頭臂動脈幹，約於 C4（甲狀軟骨上緣）分叉為內、外頸動脈。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_common_carotid_artery",
+      "group_id": "common_carotid_artery",
+      "name_en": "Left Common Carotid Artery",
+      "name_zh": "左側總頸動脈",
+      "laterality": "left",
+      "system": "Cardiovascular System",
+      "region": "Head and Neck",
+      "region_id": "head_neck",
+      "shared_regions": [
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA4058"
+      ],
+      "official_fma_names": [
+        "left common carotid artery"
+      ],
+      "source_obj_files": [
+        "FJ1654M.obj",
+        "FJ1655.obj",
+        "FJ1658M.obj",
+        "FJ1682M.obj",
+        "FJ1695M.obj",
+        "FJ1713.obj",
+        "FJ1713M.obj",
+        "FJ1723.obj",
+        "FJ1723M.obj",
+        "FJ3483.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/head_neck/left_common_carotid_artery.glb",
+      "glb_bytes": 120160,
+      "glb_sha256": "08b7c84474a98c9967cde524e6ffe0c1432925644e1f7b97ddd8ce0651d54391",
+      "vertex_count": 3156,
+      "face_count": 5722,
+      "bounds_min_m": [
+        -0.01257,
+        1.30739,
+        0.06169
+      ],
+      "bounds_max_m": [
+        0.03747,
+        1.54898,
+        0.1654
+      ],
+      "centroid_m": [
+        0.017,
+        1.43841,
+        0.10601
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "直接源自主動脈弓，於頸動脈鞘內與內頸靜脈、迷走神經伴行。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_internal_jugular_vein",
+      "group_id": "internal_jugular_vein",
+      "name_en": "Right Internal Jugular Vein",
+      "name_zh": "右側內頸靜脈",
+      "laterality": "right",
+      "system": "Venous System",
+      "region": "Head and Neck",
+      "region_id": "head_neck",
+      "shared_regions": [
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA4754"
+      ],
+      "official_fma_names": [
+        "right internal jugular vein"
+      ],
+      "source_obj_files": [
+        "FJ3585.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/head_neck/right_internal_jugular_vein.glb",
+      "glb_bytes": 6152,
+      "glb_sha256": "372884448597bb26442773716b33a2216188afe6cdb5b861b5b715d05071778f",
+      "vertex_count": 153,
+      "face_count": 226,
+      "bounds_min_m": [
+        -0.03114,
+        1.34048,
+        0.11289
+      ],
+      "bounds_max_m": [
+        -0.02171,
+        1.38174,
+        0.12207
+      ],
+      "centroid_m": [
+        -0.02621,
+        1.3614,
+        0.11718
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "承接乙狀竇，引流顱內與頭頸靜脈血至頭臂靜脈。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_internal_jugular_vein",
+      "group_id": "internal_jugular_vein",
+      "name_en": "Left Internal Jugular Vein",
+      "name_zh": "左側內頸靜脈",
+      "laterality": "left",
+      "system": "Venous System",
+      "region": "Head and Neck",
+      "region_id": "head_neck",
+      "shared_regions": [
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA4762"
+      ],
+      "official_fma_names": [
+        "left internal jugular vein"
+      ],
+      "source_obj_files": [
+        "FJ3485.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/head_neck/left_internal_jugular_vein.glb",
+      "glb_bytes": 6876,
+      "glb_sha256": "fd2aea85b204b915b1d549e74da6a50088eff0e638274be341a5fd197b622d52",
+      "vertex_count": 158,
+      "face_count": 280,
+      "bounds_min_m": [
+        0.01811,
+        1.33741,
+        0.1117
+      ],
+      "bounds_max_m": [
+        0.03091,
+        1.38043,
+        0.12211
+      ],
+      "centroid_m": [
+        0.02508,
+        1.35909,
+        0.11668
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "與左鎖骨下靜脈匯合處（靜脈角）為胸管注入位置。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "both_trigeminal_nerve_branches",
+      "group_id": "trigeminal_nerve_branches",
+      "name_en": "Branches of Trigeminal Nerve (CN V)",
+      "name_zh": "三叉神經分支（CN V）",
+      "laterality": "both",
+      "system": "Nervous System",
+      "region": "Neuroanatomy",
+      "region_id": "neuroanatomy",
+      "shared_regions": [
+        "neuroanatomy",
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA52607"
+      ],
+      "official_fma_names": [
+        "branch of trigeminal nerve"
+      ],
+      "source_obj_files": [
+        "FJ1283.obj",
+        "FJ1290.obj",
+        "FJ1296.obj",
+        "FJ1300.obj",
+        "FJ1310.obj",
+        "FJ1311.obj",
+        "FJ1312.obj",
+        "FJ1315.obj",
+        "FJ1318.obj",
+        "FJ1325.obj",
+        "FJ1326.obj",
+        "FJ1333.obj",
+        "FJ1341.obj",
+        "FJ1347.obj",
+        "FJ1351.obj",
+        "FJ1361.obj",
+        "FJ1362.obj",
+        "FJ1363.obj",
+        "FJ1366.obj",
+        "FJ1369.obj",
+        "FJ1376.obj",
+        "FJ1377.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/neuroanatomy/both_trigeminal_nerve_branches.glb",
+      "glb_bytes": 495696,
+      "glb_sha256": "38e9a227d0c3ef09473a99733f2005941b66f4905d14909ee623c98bb9e8ca67",
+      "vertex_count": 12883,
+      "face_count": 24046,
+      "bounds_min_m": [
+        -0.04413,
+        1.51502,
+        0.09449
+      ],
+      "bounds_max_m": [
+        0.04282,
+        1.56055,
+        0.18548
+      ],
+      "centroid_m": [
+        -0.00068,
+        1.53424,
+        0.14582
+      ],
+      "simplified": false,
+      "education": {
+        "category": "nerve",
+        "clinical_correlation": "跨雙側單體資產：負責顏面感覺（V1/V2/V3）與咀嚼肌運動（V3）。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_cervical_vertebrae",
+      "group_id": "cervical_vertebrae",
+      "name_en": "Cervical Vertebrae (C1–C7)",
+      "name_zh": "頸椎（C1–C7）",
+      "laterality": "midline",
+      "system": "Skeletal System",
+      "region": "Back and Spine",
+      "region_id": "back_spine",
+      "shared_regions": [
+        "back_spine",
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA9915"
+      ],
+      "official_fma_names": [
+        "cervical vertebra"
+      ],
+      "source_obj_files": [
+        "FJ3161.obj",
+        "FJ3164.obj",
+        "FJ3167.obj",
+        "FJ3170.obj",
+        "FJ3172.obj",
+        "FJ3176.obj",
+        "FJ3177.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/back_spine/midline_cervical_vertebrae.glb",
+      "glb_bytes": 345568,
+      "glb_sha256": "6df784d21c38632844745ec310f7a748e238ef401d4681729806c5db5632519b",
+      "vertex_count": 10126,
+      "face_count": 15212,
+      "bounds_min_m": [
+        -0.04136,
+        1.36471,
+        0.02127
+      ],
+      "bounds_max_m": [
+        0.04023,
+        1.48143,
+        0.09167
+      ],
+      "centroid_m": [
+        -0.00066,
+        1.42071,
+        0.06816
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "具橫突孔供椎動脈通過（C1–C6），C1 寰椎無椎體、C2 樞椎具齒突。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_trapezius",
+      "group_id": "trapezius",
+      "name_en": "Right Trapezius",
+      "name_zh": "右側斜方肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Back and Spine",
+      "region_id": "back_spine",
+      "shared_regions": [
+        "back_spine",
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA33581",
+        "FMA33584",
+        "FMA33586"
+      ],
+      "official_fma_names": [
+        "ascending part of right trapezius",
+        "transverse part of right trapezius",
+        "descending part of right trapezius"
+      ],
+      "source_obj_files": [
+        "FJ1520.obj",
+        "FJ1554.obj",
+        "FJ1521.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/back_spine/right_trapezius.glb",
+      "glb_bytes": 523616,
+      "glb_sha256": "8027b0fa3598282d2d47b0ab629aad2ee5c4f7a0e5bbd3f551aadc75ea3eaf02",
+      "vertex_count": 16091,
+      "face_count": 22098,
+      "bounds_min_m": [
+        -0.16324,
+        1.05401,
+        -0.02455
+      ],
+      "bounds_max_m": [
+        0.00387,
+        1.50624,
+        0.10066
+      ],
+      "centroid_m": [
+        -0.048,
+        1.31527,
+        0.01507
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "由副神經（CN XI）運動支配，分上、中、下三部協助上提、後縮與上旋肩胛骨。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_trapezius",
+      "group_id": "trapezius",
+      "name_en": "Left Trapezius",
+      "name_zh": "左側斜方肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Back and Spine",
+      "region_id": "back_spine",
+      "shared_regions": [
+        "back_spine",
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA33583",
+        "FMA33585",
+        "FMA33587"
+      ],
+      "official_fma_names": [
+        "ascending part of left trapezius",
+        "transverse part of left trapezius",
+        "descending part of left trapezius"
+      ],
+      "source_obj_files": [
+        "FJ1520M.obj",
+        "FJ1554M.obj",
+        "FJ1521M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/back_spine/left_trapezius.glb",
+      "glb_bytes": 522816,
+      "glb_sha256": "bfd27fe26212e224f6abf63a0e720a3a43a3dc3b39d225ede5c34de6b6f97743",
+      "vertex_count": 16041,
+      "face_count": 22098,
+      "bounds_min_m": [
+        -0.00387,
+        1.05401,
+        -0.02455
+      ],
+      "bounds_max_m": [
+        0.16324,
+        1.50624,
+        0.10066
+      ],
+      "centroid_m": [
+        0.048,
+        1.31527,
+        0.01507
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "由副神經（CN XI）運動支配，分上、中、下三部協助上提、後縮與上旋肩胛骨。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    }
+  ],
+  "missing_structures": [
+    {
+      "group_id": "masseter_and_temporalis",
+      "name_en": "Masseter and Temporalis",
+      "name_zh": "咬肌與顳肌",
+      "system": "Muscular System",
+      "region": "Head and Neck",
+      "region_id": "head_neck",
+      "reason": "在官方 BodyParts3D 4.0（partof + isa）中查無獨立咬肌／顳肌 OBJ 檔。",
+      "z_anatomy_evaluation": {
+        "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
+        "candidate_license": "CC BY-SA 4.0（與 BodyParts3D CC BY 4.0 不同，未經對位核對不得混用）",
+        "integration_gate": "待後續獨立授權與座標對位稽核；目前保留缺件，絕不以幾何體或 AI 圖冒充。"
+      }
+    }
+  ]
+}

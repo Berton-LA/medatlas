@@ -1,0 +1,1542 @@
+{
+  "manifest_version": "stage12-v1",
+  "generated_at": "2026-12-15T10:24:18.581322+00:00",
+  "region_id": "abdomen",
+  "name_zh": "腹腔",
+  "name_en": "Abdomen",
+  "license_and_source": {
+    "source_name": "BodyParts3D 4.0 (DBCLS / NBDC LSDB Archive)",
+    "download_page": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
+    "license_url": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html",
+    "license_update_notice": "https://dbarchive.biosciencedbc.jp/update_histories/180",
+    "license": "CC Attribution 4.0 International (CC BY 4.0)",
+    "attribution": "BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International.",
+    "downloaded_at": "2026-12-14T15:56:58.359113+00:00",
+    "modifications": "Official BodyParts3D 4.0 OBJ files were converted to GLB using trimesh with a single unified rigid-body coordinate transform (mm Z-up -> meters Y-up, det=+1) preserving original relative anatomical positions; system-coded vertex/face colors were assigned for clinical legibility."
+  },
+  "bounds_min_m": [
+    -0.12678,
+    0.80529,
+    0.01825
+  ],
+  "bounds_max_m": [
+    0.12086,
+    1.19258,
+    0.20532
+  ],
+  "stats": {
+    "structure_count": 25,
+    "total_glb_bytes": 8418156,
+    "total_face_count": 397093,
+    "missing_count": 1,
+    "systems": {
+      "Muscular System": 1,
+      "Digestive System": 12,
+      "Lymphatic & Immune System": 1,
+      "Urinary & Endocrine System": 4,
+      "Cardiovascular System": 4,
+      "Venous System": 2,
+      "Skeletal System": 1
+    }
+  },
+  "structures": [
+    {
+      "structure_id": "midline_diaphragm",
+      "group_id": "diaphragm",
+      "name_en": "Diaphragm",
+      "name_zh": "橫膈",
+      "laterality": "midline",
+      "system": "Muscular System",
+      "region": "Thorax",
+      "region_id": "thorax",
+      "shared_regions": [
+        "thorax",
+        "abdomen"
+      ],
+      "fma_ids": [
+        "FMA13295"
+      ],
+      "official_fma_names": [
+        "diaphragm"
+      ],
+      "source_obj_files": [
+        "FJ3131.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/thorax/midline_diaphragm.glb",
+      "glb_bytes": 1391684,
+      "glb_sha256": "626442968b6c343cbe812a67af0b465a05642ae2c3f372be8a684589cf5b5c42",
+      "vertex_count": 35527,
+      "face_count": 68522,
+      "bounds_min_m": [
+        -0.12233,
+        0.98585,
+        0.02592
+      ],
+      "bounds_max_m": [
+        0.12086,
+        1.19258,
+        0.20532
+      ],
+      "centroid_m": [
+        -0.00667,
+        1.11653,
+        0.10915
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "主要吸氣肌，由膈神經（C3–C5）支配；T8 腔靜脈孔、T10 食道裂孔、T12 主動脈裂孔。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_stomach",
+      "group_id": "stomach",
+      "name_en": "Stomach",
+      "name_zh": "胃",
+      "laterality": "midline",
+      "system": "Digestive System",
+      "region": "Abdomen",
+      "region_id": "abdomen",
+      "shared_regions": [
+        "abdomen"
+      ],
+      "fma_ids": [
+        "FMA7148"
+      ],
+      "official_fma_names": [
+        "stomach"
+      ],
+      "source_obj_files": [
+        "FJ2564.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/abdomen/midline_stomach.glb",
+      "glb_bytes": 37316,
+      "glb_sha256": "40e990dd5b68cd0283619a0ef069277cf3eb8608d3261adbfb5dfd55c7a2cbbb",
+      "vertex_count": 914,
+      "face_count": 1810,
+      "bounds_min_m": [
+        -0.02895,
+        1.03988,
+        0.08148
+      ],
+      "bounds_max_m": [
+        0.10552,
+        1.15689,
+        0.19437
+      ],
+      "centroid_m": [
+        0.04921,
+        1.09704,
+        0.14261
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "由腹腔幹分支供血（胃左/右、胃網膜左/右、胃短動脈）。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_duodenum",
+      "group_id": "duodenum",
+      "name_en": "Duodenum",
+      "name_zh": "十二指腸",
+      "laterality": "midline",
+      "system": "Digestive System",
+      "region": "Abdomen",
+      "region_id": "abdomen",
+      "shared_regions": [
+        "abdomen"
+      ],
+      "fma_ids": [
+        "FMA7206"
+      ],
+      "official_fma_names": [
+        "duodenum"
+      ],
+      "source_obj_files": [
+        "FJ2573.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/abdomen/midline_duodenum.glb",
+      "glb_bytes": 38924,
+      "glb_sha256": "58645c50562cc3857772f5654ddb60657eb62a12b4a2b9575a854752d2f9c65d",
+      "vertex_count": 977,
+      "face_count": 1860,
+      "bounds_min_m": [
+        -0.06562,
+        0.98561,
+        0.10389
+      ],
+      "bounds_max_m": [
+        0.03233,
+        1.07711,
+        0.15692
+      ],
+      "centroid_m": [
+        -0.02827,
+        1.02866,
+        0.12936
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "第 2–4 段多為後腹膜器官；降部大十二指腸乳頭承接總膽管與主胰管。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_jejunum",
+      "group_id": "jejunum",
+      "name_en": "Jejunum",
+      "name_zh": "空腸",
+      "laterality": "midline",
+      "system": "Digestive System",
+      "region": "Abdomen",
+      "region_id": "abdomen",
+      "shared_regions": [
+        "abdomen"
+      ],
+      "fma_ids": [
+        "FMA7207"
+      ],
+      "official_fma_names": [
+        "jejunum"
+      ],
+      "source_obj_files": [
+        "FJ2606.obj",
+        "FJ2607.obj",
+        "FJ2608.obj",
+        "FJ2609.obj",
+        "FJ2610.obj",
+        "FJ2611.obj",
+        "FJ2612.obj",
+        "FJ2613.obj",
+        "FJ2614.obj",
+        "FJ2615.obj",
+        "FJ2616.obj",
+        "FJ2617.obj",
+        "FJ2618.obj",
+        "FJ2619.obj",
+        "FJ2620.obj",
+        "FJ2621.obj",
+        "FJ2622.obj",
+        "FJ2623.obj",
+        "FJ2624.obj",
+        "FJ2625.obj",
+        "FJ2626.obj",
+        "FJ2627.obj",
+        "FJ2628.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/abdomen/midline_jejunum.glb",
+      "glb_bytes": 125896,
+      "glb_sha256": "bdf8f6a80671fbeda09eb9815d48c4f1ea9fa366cc641082e05322d54aa5cded",
+      "vertex_count": 3288,
+      "face_count": 6026,
+      "bounds_min_m": [
+        -0.08705,
+        0.90921,
+        0.11749
+      ],
+      "bounds_max_m": [
+        0.10662,
+        1.02365,
+        0.18343
+      ],
+      "centroid_m": [
+        0.01845,
+        0.96558,
+        0.1581
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "腸壁較厚、環狀皺襞發達、腸繫膜動脈弓較少但直血管較長。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_ileum",
+      "group_id": "ileum",
+      "name_en": "Ileum",
+      "name_zh": "迴腸",
+      "laterality": "midline",
+      "system": "Digestive System",
+      "region": "Abdomen",
+      "region_id": "abdomen",
+      "shared_regions": [
+        "abdomen"
+      ],
+      "fma_ids": [
+        "FMA7208"
+      ],
+      "official_fma_names": [
+        "ileum"
+      ],
+      "source_obj_files": [
+        "FJ2574.obj",
+        "FJ2575.obj",
+        "FJ2576.obj",
+        "FJ2577.obj",
+        "FJ2578.obj",
+        "FJ2579.obj",
+        "FJ2580.obj",
+        "FJ2581.obj",
+        "FJ2582.obj",
+        "FJ2583.obj",
+        "FJ2584.obj",
+        "FJ2585.obj",
+        "FJ2586.obj",
+        "FJ2587.obj",
+        "FJ2588.obj",
+        "FJ2589.obj",
+        "FJ2590.obj",
+        "FJ2591.obj",
+        "FJ2592.obj",
+        "FJ2593.obj",
+        "FJ2594.obj",
+        "FJ2595.obj",
+        "FJ2596.obj",
+        "FJ2597.obj",
+        "FJ2598.obj",
+        "FJ2599.obj",
+        "FJ2600.obj",
+        "FJ2601.obj",
+        "FJ2602.obj",
+        "FJ2603.obj",
+        "FJ2604.obj",
+        "FJ2605.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/abdomen/midline_ileum.glb",
+      "glb_bytes": 169036,
+      "glb_sha256": "a47fab2c71cb21b450fcb2bebccbd81cebfb30832af22ce176c0999286532833",
+      "vertex_count": 4375,
+      "face_count": 8172,
+      "bounds_min_m": [
+        -0.07991,
+        0.80529,
+        0.10718
+      ],
+      "bounds_max_m": [
+        0.10184,
+        0.95264,
+        0.17977
+      ],
+      "centroid_m": [
+        -0.00399,
+        0.87421,
+        0.14745
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "具 Peyer's patches 與多層動脈弓，終止於迴盲瓣。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_cecum",
+      "group_id": "cecum",
+      "name_en": "Cecum",
+      "name_zh": "盲腸",
+      "laterality": "midline",
+      "system": "Digestive System",
+      "region": "Abdomen",
+      "region_id": "abdomen",
+      "shared_regions": [
+        "abdomen"
+      ],
+      "fma_ids": [
+        "FMA14541"
+      ],
+      "official_fma_names": [
+        "cecum"
+      ],
+      "source_obj_files": [
+        "FJ2599.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/abdomen/midline_cecum.glb",
+      "glb_bytes": 6912,
+      "glb_sha256": "8d1d0b86117b01ef5a501772ee0d8e42148c5a5c90be553deb7001d4092a05cf",
+      "vertex_count": 156,
+      "face_count": 288,
+      "bounds_min_m": [
+        -0.07984,
+        0.8701,
+        0.10718
+      ],
+      "bounds_max_m": [
+        -0.05138,
+        0.92326,
+        0.14128
+      ],
+      "centroid_m": [
+        -0.0657,
+        0.89598,
+        0.12482
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "大腸起始部，位於右下腹髂窩。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_appendix",
+      "group_id": "appendix",
+      "name_en": "Vermiform Appendix",
+      "name_zh": "闌尾",
+      "laterality": "midline",
+      "system": "Digestive System",
+      "region": "Abdomen",
+      "region_id": "abdomen",
+      "shared_regions": [
+        "abdomen"
+      ],
+      "fma_ids": [
+        "FMA14542"
+      ],
+      "official_fma_names": [
+        "appendix"
+      ],
+      "source_obj_files": [
+        "FJ2565.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/abdomen/midline_appendix.glb",
+      "glb_bytes": 10176,
+      "glb_sha256": "ea77414ce438bfbc7f73d36259455eee9ed789e844c14b9ca4ebe1799de5db76",
+      "vertex_count": 244,
+      "face_count": 442,
+      "bounds_min_m": [
+        -0.08842,
+        0.86559,
+        0.08178
+      ],
+      "bounds_max_m": [
+        -0.01886,
+        0.88366,
+        0.12079
+      ],
+      "centroid_m": [
+        -0.05388,
+        0.87405,
+        0.10521
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "附著於盲腸後內側壁，表面定位約在 McBurney point。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_ascending_colon",
+      "group_id": "ascending_colon",
+      "name_en": "Ascending Colon",
+      "name_zh": "升結腸",
+      "laterality": "midline",
+      "system": "Digestive System",
+      "region": "Abdomen",
+      "region_id": "abdomen",
+      "shared_regions": [
+        "abdomen"
+      ],
+      "fma_ids": [
+        "FMA14545"
+      ],
+      "official_fma_names": [
+        "ascending colon"
+      ],
+      "source_obj_files": [
+        "FJ2566.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/abdomen/midline_ascending_colon.glb",
+      "glb_bytes": 69704,
+      "glb_sha256": "714e5a30c4b1da5fcc77464a6e56d47cd8257dc7758c6c6cff1b7004583ce820",
+      "vertex_count": 1812,
+      "face_count": 3310,
+      "bounds_min_m": [
+        -0.12678,
+        0.86835,
+        0.09073
+      ],
+      "bounds_max_m": [
+        -0.0639,
+        1.05401,
+        0.14557
+      ],
+      "centroid_m": [
+        -0.09284,
+        0.95639,
+        0.11487
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "次級後腹膜器官，由上腸繫膜動脈分支供血。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_transverse_colon",
+      "group_id": "transverse_colon",
+      "name_en": "Transverse Colon",
+      "name_zh": "橫結腸",
+      "laterality": "midline",
+      "system": "Digestive System",
+      "region": "Abdomen",
+      "region_id": "abdomen",
+      "shared_regions": [
+        "abdomen"
+      ],
+      "fma_ids": [
+        "FMA14546"
+      ],
+      "official_fma_names": [
+        "transverse colon"
+      ],
+      "source_obj_files": [
+        "FJ2572.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/abdomen/midline_transverse_colon.glb",
+      "glb_bytes": 73424,
+      "glb_sha256": "c48d519f3cf6b25f25d09845f9044e32a56886993ed4eeae669a2b2e11db08d3",
+      "vertex_count": 1923,
+      "face_count": 3472,
+      "bounds_min_m": [
+        -0.08875,
+        0.99344,
+        0.10683
+      ],
+      "bounds_max_m": [
+        0.09661,
+        1.06473,
+        0.19693
+      ],
+      "centroid_m": [
+        0.00665,
+        1.02556,
+        0.15819
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "腹膜內器官，中段至左三分之一處為中腸與後腸血供交界。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_descending_colon",
+      "group_id": "descending_colon",
+      "name_en": "Descending Colon",
+      "name_zh": "降結腸",
+      "laterality": "midline",
+      "system": "Digestive System",
+      "region": "Abdomen",
+      "region_id": "abdomen",
+      "shared_regions": [
+        "abdomen"
+      ],
+      "fma_ids": [
+        "FMA14547"
+      ],
+      "official_fma_names": [
+        "descending colon"
+      ],
+      "source_obj_files": [
+        "FJ2567.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/abdomen/midline_descending_colon.glb",
+      "glb_bytes": 116676,
+      "glb_sha256": "f11ea75647df3b46f50b533750c1bef0f7ea30762d27364b3eb02fd128acbf09",
+      "vertex_count": 3039,
+      "face_count": 5588,
+      "bounds_min_m": [
+        -0.01792,
+        0.82232,
+        0.05028
+      ],
+      "bounds_max_m": [
+        0.11748,
+        1.06131,
+        0.14183
+      ],
+      "centroid_m": [
+        0.06716,
+        0.91756,
+        0.10499
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "次級後腹膜器官，由下腸繫膜動脈之左結腸動脈供血。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_liver",
+      "group_id": "liver",
+      "name_en": "Liver",
+      "name_zh": "肝臟",
+      "laterality": "midline",
+      "system": "Digestive System",
+      "region": "Abdomen",
+      "region_id": "abdomen",
+      "shared_regions": [
+        "abdomen"
+      ],
+      "fma_ids": [
+        "FMA7197"
+      ],
+      "official_fma_names": [
+        "liver"
+      ],
+      "source_obj_files": [
+        "FJ1883.obj",
+        "FJ1893.obj",
+        "FJ1913.obj",
+        "FJ1914.obj",
+        "FJ1916.obj",
+        "FJ2386.obj",
+        "FJ2404.obj",
+        "FJ2405.obj",
+        "FJ2409.obj",
+        "FJ2415.obj",
+        "FJ2416.obj",
+        "FJ2816.obj",
+        "FJ2818.obj",
+        "FJ2819.obj",
+        "FJ2820.obj",
+        "FJ2821.obj",
+        "FJ2822.obj",
+        "FJ2823.obj",
+        "FJ2824.obj",
+        "FJ3071.obj",
+        "FJ3072.obj",
+        "FJ3073.obj",
+        "FJ3074.obj",
+        "FJ3075.obj",
+        "FJ3076.obj",
+        "FJ3077.obj",
+        "FJ3081.obj",
+        "FJ3083.obj",
+        "FJ3086.obj",
+        "FJ3088.obj",
+        "FJ3089.obj",
+        "FJ3090.obj",
+        "FJ3091.obj",
+        "FJ3092.obj",
+        "FJ3093.obj",
+        "FJ3095.obj",
+        "FJ3096.obj",
+        "FJ3102.obj",
+        "FJ3103.obj",
+        "FJ3104.obj",
+        "FJ3105.obj",
+        "FJ3106.obj",
+        "FJ3107.obj",
+        "FJ3108.obj",
+        "FJ3109.obj",
+        "FJ3110.obj",
+        "FJ3111.obj",
+        "FJ3112.obj",
+        "FJ3113.obj",
+        "FJ3114.obj",
+        "FJ3115.obj",
+        "FJ3116.obj",
+        "FJ3117.obj",
+        "FJ3122.obj",
+        "FJ3123.obj",
+        "FJ3124.obj",
+        "FJ3125.obj",
+        "FJ3126.obj",
+        "FJ3127.obj",
+        "FJ3128.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/abdomen/midline_liver.glb",
+      "glb_bytes": 4056092,
+      "glb_sha256": "b9a5fb9a980162687528d963468b450afffacf692f5aa059448bb4ca3691edc8",
+      "vertex_count": 109730,
+      "face_count": 191619,
+      "bounds_min_m": [
+        -0.11506,
+        1.02794,
+        0.04333
+      ],
+      "bounds_max_m": [
+        0.09437,
+        1.18314,
+        0.20241
+      ],
+      "centroid_m": [
+        -0.04126,
+        1.11783,
+        0.13201
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "具雙重血供（肝門靜脈約 75%、肝固有動脈約 25%），依 Couinaud 分為 8 段。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_gallbladder",
+      "group_id": "gallbladder",
+      "name_en": "Gallbladder",
+      "name_zh": "膽囊",
+      "laterality": "midline",
+      "system": "Digestive System",
+      "region": "Abdomen",
+      "region_id": "abdomen",
+      "shared_regions": [
+        "abdomen"
+      ],
+      "fma_ids": [
+        "FMA7202"
+      ],
+      "official_fma_names": [
+        "gallbladder"
+      ],
+      "source_obj_files": [
+        "FJ2817.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/abdomen/midline_gallbladder.glb",
+      "glb_bytes": 48964,
+      "glb_sha256": "d75aa792e38468c307a06afcb7cce67b8d6deaef7c2f4b58991fdeea63b13bd7",
+      "vertex_count": 1202,
+      "face_count": 2396,
+      "bounds_min_m": [
+        -0.06328,
+        1.05107,
+        0.13015
+      ],
+      "bounds_max_m": [
+        -0.02684,
+        1.09148,
+        0.17856
+      ],
+      "centroid_m": [
+        -0.04865,
+        1.06854,
+        0.15423
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "位於肝臟臟面膽囊窩，儲存並濃縮膽汁；膽囊動脈多起自右肝動脈（Calot triangle）。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_pancreas",
+      "group_id": "pancreas",
+      "name_en": "Pancreas",
+      "name_zh": "胰臟",
+      "laterality": "midline",
+      "system": "Digestive System",
+      "region": "Abdomen",
+      "region_id": "abdomen",
+      "shared_regions": [
+        "abdomen"
+      ],
+      "fma_ids": [
+        "FMA7198"
+      ],
+      "official_fma_names": [
+        "pancreas"
+      ],
+      "source_obj_files": [
+        "FJ1895.obj",
+        "FJ1896.obj",
+        "FJ2629.obj",
+        "FJ2630.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/abdomen/midline_pancreas.glb",
+      "glb_bytes": 410864,
+      "glb_sha256": "e8e93eb4f26334448ec6af21e239d4f56a17aa5ee0c7103295f2e2dc09230407",
+      "vertex_count": 12896,
+      "face_count": 16962,
+      "bounds_min_m": [
+        -0.05671,
+        1.00436,
+        0.09541
+      ],
+      "bounds_max_m": [
+        0.07267,
+        1.0781,
+        0.14638
+      ],
+      "centroid_m": [
+        -0.00072,
+        1.04506,
+        0.1249
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "除胰尾外多為後腹膜器官，兼具外分泌消化酶與內分泌胰島功能。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_spleen",
+      "group_id": "spleen",
+      "name_en": "Spleen",
+      "name_zh": "脾臟",
+      "laterality": "midline",
+      "system": "Lymphatic & Immune System",
+      "region": "Abdomen",
+      "region_id": "abdomen",
+      "shared_regions": [
+        "abdomen"
+      ],
+      "fma_ids": [
+        "FMA7196"
+      ],
+      "official_fma_names": [
+        "spleen"
+      ],
+      "source_obj_files": [
+        "FJ2561.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/abdomen/midline_spleen.glb",
+      "glb_bytes": 27948,
+      "glb_sha256": "f37db19b4ab77bf5a5902a4bb56e0e8b64b5320cd69826b8b0429b8a726f8e97",
+      "vertex_count": 689,
+      "face_count": 1330,
+      "bounds_min_m": [
+        0.05563,
+        1.05161,
+        0.0462
+      ],
+      "bounds_max_m": [
+        0.11387,
+        1.12184,
+        0.14126
+      ],
+      "centroid_m": [
+        0.0894,
+        1.08452,
+        0.088
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "位於左上腹第 9–11 肋骨深處，腹膜內器官，由脾動脈供血。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_kidney",
+      "group_id": "kidney",
+      "name_en": "Right Kidney",
+      "name_zh": "右腎",
+      "laterality": "right",
+      "system": "Urinary & Endocrine System",
+      "region": "Abdomen",
+      "region_id": "abdomen",
+      "shared_regions": [
+        "abdomen"
+      ],
+      "fma_ids": [
+        "FMA7204"
+      ],
+      "official_fma_names": [
+        "right kidney"
+      ],
+      "source_obj_files": [
+        "FJ3147.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/abdomen/right_kidney.glb",
+      "glb_bytes": 47296,
+      "glb_sha256": "58601acbc4cdca7159167a32d618eaa25e0830ed2c85f64be3c5a469cee97a44",
+      "vertex_count": 1163,
+      "face_count": 2310,
+      "bounds_min_m": [
+        -0.08758,
+        0.96681,
+        0.0647
+      ],
+      "bounds_max_m": [
+        -0.03043,
+        1.07124,
+        0.11186
+      ],
+      "centroid_m": [
+        -0.05813,
+        1.0185,
+        0.08863
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "後腹膜器官，因受肝臟擠壓位置略低於左腎。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_kidney",
+      "group_id": "kidney",
+      "name_en": "Left Kidney",
+      "name_zh": "左腎",
+      "laterality": "left",
+      "system": "Urinary & Endocrine System",
+      "region": "Abdomen",
+      "region_id": "abdomen",
+      "shared_regions": [
+        "abdomen"
+      ],
+      "fma_ids": [
+        "FMA7205"
+      ],
+      "official_fma_names": [
+        "left kidney"
+      ],
+      "source_obj_files": [
+        "FJ3145.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/abdomen/left_kidney.glb",
+      "glb_bytes": 60704,
+      "glb_sha256": "4d010fe87f710212f60d662d6e3e1d0f281d977d369c1d4b60ed3687f5e08bf5",
+      "vertex_count": 1497,
+      "face_count": 2982,
+      "bounds_min_m": [
+        0.03284,
+        0.98449,
+        0.05959
+      ],
+      "bounds_max_m": [
+        0.09038,
+        1.09044,
+        0.10018
+      ],
+      "centroid_m": [
+        0.0621,
+        1.03785,
+        0.07917
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "後腹膜器官，左腎靜脈橫越腹主動脈前方並位於上腸繫膜動脈下方（Nutcracker syndrome 處）。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_adrenal_gland",
+      "group_id": "adrenal_gland",
+      "name_en": "Right Adrenal Gland",
+      "name_zh": "右側腎上腺",
+      "laterality": "right",
+      "system": "Urinary & Endocrine System",
+      "region": "Abdomen",
+      "region_id": "abdomen",
+      "shared_regions": [
+        "abdomen"
+      ],
+      "fma_ids": [
+        "FMA15629"
+      ],
+      "official_fma_names": [
+        "right adrenal gland"
+      ],
+      "source_obj_files": [
+        "FJ3130.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/abdomen/right_adrenal_gland.glb",
+      "glb_bytes": 46896,
+      "glb_sha256": "82e14634b4a3f6b1801618e8c15dd3c1a1e4aa3543ecdc2cf582e373838d9d43",
+      "vertex_count": 1149,
+      "face_count": 2294,
+      "bounds_min_m": [
+        -0.06253,
+        1.04552,
+        0.07511
+      ],
+      "bounds_max_m": [
+        -0.03063,
+        1.0878,
+        0.10234
+      ],
+      "centroid_m": [
+        -0.04203,
+        1.06878,
+        0.09009
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "位於右腎上極，右腎上腺靜脈直接注入下腔靜脈。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_adrenal_gland",
+      "group_id": "adrenal_gland",
+      "name_en": "Left Adrenal Gland",
+      "name_zh": "左側腎上腺",
+      "laterality": "left",
+      "system": "Urinary & Endocrine System",
+      "region": "Abdomen",
+      "region_id": "abdomen",
+      "shared_regions": [
+        "abdomen"
+      ],
+      "fma_ids": [
+        "FMA15630"
+      ],
+      "official_fma_names": [
+        "left adrenal gland"
+      ],
+      "source_obj_files": [
+        "FJ3129.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/abdomen/left_adrenal_gland.glb",
+      "glb_bytes": 80936,
+      "glb_sha256": "9c1c3bdaf6d350abfda69a43f5cd811fac791c0a910ed98a90b089840dc12e25",
+      "vertex_count": 2000,
+      "face_count": 3996,
+      "bounds_min_m": [
+        0.02732,
+        1.06334,
+        0.06313
+      ],
+      "bounds_max_m": [
+        0.07549,
+        1.10822,
+        0.08329
+      ],
+      "centroid_m": [
+        0.0481,
+        1.08835,
+        0.07231
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "位於左腎上極，左腎上腺靜脈注入左腎靜脈。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_abdominal_aorta",
+      "group_id": "abdominal_aorta",
+      "name_en": "Abdominal Aorta",
+      "name_zh": "腹主動脈",
+      "laterality": "midline",
+      "system": "Cardiovascular System",
+      "region": "Abdomen",
+      "region_id": "abdomen",
+      "shared_regions": [
+        "abdomen"
+      ],
+      "fma_ids": [
+        "FMA3789"
+      ],
+      "official_fma_names": [
+        "abdominal aorta"
+      ],
+      "source_obj_files": [
+        "FJ1932.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/abdomen/midline_abdominal_aorta.glb",
+      "glb_bytes": 47848,
+      "glb_sha256": "2b46dbebc2203ea2607fa64d50ca8f64d5a8d6ec97a0eae5978c78a0e8289be6",
+      "vertex_count": 1226,
+      "face_count": 2270,
+      "bounds_min_m": [
+        -0.0009,
+        0.94869,
+        0.08248
+      ],
+      "bounds_max_m": [
+        0.02005,
+        1.13591,
+        0.13278
+      ],
+      "centroid_m": [
+        0.00848,
+        1.04923,
+        0.11322
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "起自 T12 主動脈裂孔，於 L4 分叉為左、右總髂動脈。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_celiac_trunk",
+      "group_id": "celiac_trunk",
+      "name_en": "Celiac Trunk",
+      "name_zh": "腹腔幹",
+      "laterality": "midline",
+      "system": "Cardiovascular System",
+      "region": "Abdomen",
+      "region_id": "abdomen",
+      "shared_regions": [
+        "abdomen"
+      ],
+      "fma_ids": [
+        "FMA14812"
+      ],
+      "official_fma_names": [
+        "celiac trunk"
+      ],
+      "source_obj_files": [
+        "FJ3421.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/abdomen/midline_celiac_trunk.glb",
+      "glb_bytes": 5956,
+      "glb_sha256": "74f4ef94842404c765deca17b1eaef7fe62a3950f6e79d7e43ca873516baebd7",
+      "vertex_count": 133,
+      "face_count": 238,
+      "bounds_min_m": [
+        0.0011,
+        1.07765,
+        0.10759
+      ],
+      "bounds_max_m": [
+        0.01224,
+        1.08983,
+        0.13079
+      ],
+      "centroid_m": [
+        0.00653,
+        1.08346,
+        0.11837
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "於 T12 源自腹主動脈前壁，分出胃左動脈、脾動脈與總肝動脈，供應前腸衍生器官。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_superior_mesenteric_artery",
+      "group_id": "superior_mesenteric_artery",
+      "name_en": "Superior Mesenteric Artery",
+      "name_zh": "上腸繫膜動脈",
+      "laterality": "midline",
+      "system": "Cardiovascular System",
+      "region": "Abdomen",
+      "region_id": "abdomen",
+      "shared_regions": [
+        "abdomen"
+      ],
+      "fma_ids": [
+        "FMA14749"
+      ],
+      "official_fma_names": [
+        "superior mesenteric artery"
+      ],
+      "source_obj_files": [
+        "FJ1928.obj",
+        "FJ2011.obj",
+        "FJ2025.obj",
+        "FJ2034.obj",
+        "FJ3406.obj",
+        "FJ3410.obj",
+        "FJ3414.obj",
+        "FJ3437.obj",
+        "FJ3439.obj",
+        "FJ3446.obj",
+        "FJ3542.obj",
+        "FJ3553.obj",
+        "FJ3590.obj",
+        "FJ3644.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/abdomen/midline_superior_mesenteric_artery.glb",
+      "glb_bytes": 232712,
+      "glb_sha256": "028323af84c69f40319bfa353fa9c252680f722883e799bdb16bd35892e12160",
+      "vertex_count": 6735,
+      "face_count": 10328,
+      "bounds_min_m": [
+        -0.07261,
+        0.87271,
+        0.08839
+      ],
+      "bounds_max_m": [
+        0.06869,
+        1.06559,
+        0.17946
+      ],
+      "centroid_m": [
+        -0.01827,
+        0.99089,
+        0.13278
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "於 L1 源自腹主動脈，供應中腸衍生消化道。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_inferior_mesenteric_artery",
+      "group_id": "inferior_mesenteric_artery",
+      "name_en": "Inferior Mesenteric Artery",
+      "name_zh": "下腸繫膜動脈",
+      "laterality": "midline",
+      "system": "Cardiovascular System",
+      "region": "Abdomen",
+      "region_id": "abdomen",
+      "shared_regions": [
+        "abdomen"
+      ],
+      "fma_ids": [
+        "FMA14750"
+      ],
+      "official_fma_names": [
+        "inferior mesenteric artery"
+      ],
+      "source_obj_files": [
+        "FJ3442.obj",
+        "FJ3494.obj",
+        "FJ3534.obj",
+        "FJ3638.obj",
+        "FJ3656.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/abdomen/midline_inferior_mesenteric_artery.glb",
+      "glb_bytes": 112828,
+      "glb_sha256": "431a7e060f50448857950bba838f980fbf48d90c5ec90f892214ae9aa7d42863",
+      "vertex_count": 3273,
+      "face_count": 4954,
+      "bounds_min_m": [
+        -0.07021,
+        0.84951,
+        0.02412
+      ],
+      "bounds_max_m": [
+        0.07038,
+        1.06559,
+        0.16992
+      ],
+      "centroid_m": [
+        0.02278,
+        0.94418,
+        0.11536
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "於 L3 源自腹主動脈，供應後腸衍生大腸。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_hepatic_portal_vein",
+      "group_id": "hepatic_portal_vein",
+      "name_en": "Hepatic Portal Vein",
+      "name_zh": "肝門靜脈",
+      "laterality": "midline",
+      "system": "Venous System",
+      "region": "Abdomen",
+      "region_id": "abdomen",
+      "shared_regions": [
+        "abdomen"
+      ],
+      "fma_ids": [
+        "FMA50735"
+      ],
+      "official_fma_names": [
+        "hepatic portal vein"
+      ],
+      "source_obj_files": [
+        "FJ1853.obj",
+        "FJ1893.obj",
+        "FJ1913.obj",
+        "FJ1914.obj",
+        "FJ2404.obj",
+        "FJ2405.obj",
+        "FJ3073.obj",
+        "FJ3074.obj",
+        "FJ3102.obj",
+        "FJ3111.obj",
+        "FJ3112.obj",
+        "FJ3113.obj",
+        "FJ3122.obj",
+        "FJ3124.obj",
+        "FJ3125.obj",
+        "FJ3126.obj",
+        "FJ3127.obj",
+        "FJ3128.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/abdomen/midline_hepatic_portal_vein.glb",
+      "glb_bytes": 778056,
+      "glb_sha256": "e9895605f247c6586e819dc2be883bddfa5321147243128cd367bed2dcc9ac26",
+      "vertex_count": 21579,
+      "face_count": 35982,
+      "bounds_min_m": [
+        -0.10146,
+        1.06232,
+        0.04959
+      ],
+      "bounds_max_m": [
+        0.05733,
+        1.16347,
+        0.19951
+      ],
+      "centroid_m": [
+        -0.0277,
+        1.12016,
+        0.14572
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "由脾靜脈與上腸繫膜靜脈於胰頸後方匯合，將消化道靜脈血送入肝臟。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_inferior_vena_cava",
+      "group_id": "inferior_vena_cava",
+      "name_en": "Inferior Vena Cava",
+      "name_zh": "下腔靜脈",
+      "laterality": "midline",
+      "system": "Venous System",
+      "region": "Abdomen",
+      "region_id": "abdomen",
+      "shared_regions": [
+        "abdomen",
+        "thorax"
+      ],
+      "fma_ids": [
+        "FMA10951"
+      ],
+      "official_fma_names": [
+        "inferior vena cava"
+      ],
+      "source_obj_files": [
+        "FJ3441.obj",
+        "FJ3659.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/abdomen/midline_inferior_vena_cava.glb",
+      "glb_bytes": 66136,
+      "glb_sha256": "e41c3e9487da96e626d5f0e7f68ce1e4f6120f6ffaeb2dc747141a525ff7ffc5",
+      "vertex_count": 1761,
+      "face_count": 3080,
+      "bounds_min_m": [
+        -0.02683,
+        0.95089,
+        0.10355
+      ],
+      "bounds_max_m": [
+        -0.00206,
+        1.19053,
+        0.12879
+      ],
+      "centroid_m": [
+        -0.01335,
+        1.08226,
+        0.11631
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "於 L5 由左、右總髂靜脈匯合，沿腹主動脈右側上行，於 T8 穿過橫膈回右心房。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_lumbar_vertebrae",
+      "group_id": "lumbar_vertebrae",
+      "name_en": "Lumbar Vertebrae (L1–L5)",
+      "name_zh": "腰椎（L1–L5）",
+      "laterality": "midline",
+      "system": "Skeletal System",
+      "region": "Back and Spine",
+      "region_id": "back_spine",
+      "shared_regions": [
+        "back_spine",
+        "abdomen"
+      ],
+      "fma_ids": [
+        "FMA9921"
+      ],
+      "official_fma_names": [
+        "lumbar vertebra"
+      ],
+      "source_obj_files": [
+        "FJ3157.obj",
+        "FJ3159.obj",
+        "FJ3162.obj",
+        "FJ3165.obj",
+        "FJ3168.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/back_spine/midline_lumbar_vertebrae.glb",
+      "glb_bytes": 355172,
+      "glb_sha256": "f66036af2ded8785aac80b83a56f611d425c4e0d3bb35e71d0b9dd9a84a15a80",
+      "vertex_count": 9489,
+      "face_count": 16862,
+      "bounds_min_m": [
+        -0.051,
+        0.9046,
+        0.01825
+      ],
+      "bounds_max_m": [
+        0.04957,
+        1.07198,
+        0.11535
+      ],
+      "centroid_m": [
+        -0.00067,
+        0.98732,
+        0.07172
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "椎體厚大承重，腰椎穿刺常選 L3/L4 或 L4/L5 間隙。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    }
+  ],
+  "missing_structures": [
+    {
+      "group_id": "rectus_abdominis",
+      "name_en": "Rectus abdominis",
+      "name_zh": "腹直肌",
+      "system": "Muscular System",
+      "region": "Abdomen",
+      "region_id": "abdomen",
+      "reason": "在官方 BodyParts3D 4.0（partof + isa）中查無腹直肌 OBJ 檔。",
+      "z_anatomy_evaluation": {
+        "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
+        "candidate_license": "CC BY-SA 4.0（與 BodyParts3D CC BY 4.0 不同，未經對位核對不得混用）",
+        "integration_gate": "待後續獨立授權與座標對位稽核；目前保留缺件，絕不以幾何體或 AI 圖冒充。"
+      }
+    }
+  ]
+}

@@ -1,0 +1,556 @@
+{
+  "manifest_version": "stage12-v1",
+  "generated_at": "2026-12-15T10:24:18.581322+00:00",
+  "region_id": "back_spine",
+  "name_zh": "背部與脊柱",
+  "name_en": "Back and Spine",
+  "license_and_source": {
+    "source_name": "BodyParts3D 4.0 (DBCLS / NBDC LSDB Archive)",
+    "download_page": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
+    "license_url": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html",
+    "license_update_notice": "https://dbarchive.biosciencedbc.jp/update_histories/180",
+    "license": "CC Attribution 4.0 International (CC BY 4.0)",
+    "attribution": "BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International.",
+    "downloaded_at": "2026-12-14T15:56:58.359113+00:00",
+    "modifications": "Official BodyParts3D 4.0 OBJ files were converted to GLB using trimesh with a single unified rigid-body coordinate transform (mm Z-up -> meters Y-up, det=+1) preserving original relative anatomical positions; system-coded vertex/face colors were assigned for clinical legibility."
+  },
+  "bounds_min_m": [
+    -0.16324,
+    0.78284,
+    -0.02455
+  ],
+  "bounds_max_m": [
+    0.16324,
+    1.50624,
+    0.11599
+  ],
+  "stats": {
+    "structure_count": 8,
+    "total_glb_bytes": 4025508,
+    "total_face_count": 169144,
+    "missing_count": 2,
+    "systems": {
+      "Nervous System": 1,
+      "Skeletal System": 5,
+      "Muscular System": 2
+    }
+  },
+  "structures": [
+    {
+      "structure_id": "midline_spinal_cord",
+      "group_id": "spinal_cord",
+      "name_en": "Spinal Cord",
+      "name_zh": "脊髓",
+      "laterality": "midline",
+      "system": "Nervous System",
+      "region": "Neuroanatomy",
+      "region_id": "neuroanatomy",
+      "shared_regions": [
+        "neuroanatomy",
+        "back_spine"
+      ],
+      "fma_ids": [
+        "FMA7647"
+      ],
+      "official_fma_names": [
+        "spinal cord"
+      ],
+      "source_obj_files": [
+        "FJ1737.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/neuroanatomy/midline_spinal_cord.glb",
+      "glb_bytes": 16548,
+      "glb_sha256": "5c1fed4e4a88719ff14d2abb8fd8e64e955352c6aa4c24104ea3147b4e613f32",
+      "vertex_count": 427,
+      "face_count": 728,
+      "bounds_min_m": [
+        -0.00176,
+        1.4586,
+        0.05187
+      ],
+      "bounds_max_m": [
+        0.00046,
+        1.49419,
+        0.065
+      ],
+      "centroid_m": [
+        -0.00063,
+        1.4794,
+        0.05813
+      ],
+      "simplified": false,
+      "education": {
+        "category": "nerve",
+        "clinical_correlation": "位於椎管內，成人脊髓圓錐（conus medullaris）約終止於 L1–L2。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_sacrum",
+      "group_id": "sacrum",
+      "name_en": "Sacrum",
+      "name_zh": "薦骨",
+      "laterality": "midline",
+      "system": "Skeletal System",
+      "region": "Pelvis and Perineum",
+      "region_id": "pelvis_perineum",
+      "shared_regions": [
+        "pelvis_perineum",
+        "back_spine"
+      ],
+      "fma_ids": [
+        "FMA16202"
+      ],
+      "official_fma_names": [
+        "sacrum"
+      ],
+      "source_obj_files": [
+        "FJ3393.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/pelvis_perineum/midline_sacrum.glb",
+      "glb_bytes": 204736,
+      "glb_sha256": "77ec12337eb738127af84c70c69f50c3399b4e9f364fbef0c7acdc6ea06036ea",
+      "vertex_count": 5293,
+      "face_count": 9922,
+      "bounds_min_m": [
+        -0.05959,
+        0.78284,
+        -0.00725
+      ],
+      "bounds_max_m": [
+        0.0582,
+        0.9272,
+        0.0814
+      ],
+      "centroid_m": [
+        -0.00065,
+        0.87532,
+        0.03331
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "由 5 節薦椎融合而成，兩側與髂骨構成薦髂關節。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_cervical_vertebrae",
+      "group_id": "cervical_vertebrae",
+      "name_en": "Cervical Vertebrae (C1–C7)",
+      "name_zh": "頸椎（C1–C7）",
+      "laterality": "midline",
+      "system": "Skeletal System",
+      "region": "Back and Spine",
+      "region_id": "back_spine",
+      "shared_regions": [
+        "back_spine",
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA9915"
+      ],
+      "official_fma_names": [
+        "cervical vertebra"
+      ],
+      "source_obj_files": [
+        "FJ3161.obj",
+        "FJ3164.obj",
+        "FJ3167.obj",
+        "FJ3170.obj",
+        "FJ3172.obj",
+        "FJ3176.obj",
+        "FJ3177.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/back_spine/midline_cervical_vertebrae.glb",
+      "glb_bytes": 345568,
+      "glb_sha256": "6df784d21c38632844745ec310f7a748e238ef401d4681729806c5db5632519b",
+      "vertex_count": 10126,
+      "face_count": 15212,
+      "bounds_min_m": [
+        -0.04136,
+        1.36471,
+        0.02127
+      ],
+      "bounds_max_m": [
+        0.04023,
+        1.48143,
+        0.09167
+      ],
+      "centroid_m": [
+        -0.00066,
+        1.42071,
+        0.06816
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "具橫突孔供椎動脈通過（C1–C6），C1 寰椎無椎體、C2 樞椎具齒突。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_thoracic_vertebrae",
+      "group_id": "thoracic_vertebrae",
+      "name_en": "Thoracic Vertebrae (T1–T12)",
+      "name_zh": "胸椎（T1–T12）",
+      "laterality": "midline",
+      "system": "Skeletal System",
+      "region": "Back and Spine",
+      "region_id": "back_spine",
+      "shared_regions": [
+        "back_spine",
+        "thorax"
+      ],
+      "fma_ids": [
+        "FMA9139"
+      ],
+      "official_fma_names": [
+        "thoracic vertebra"
+      ],
+      "source_obj_files": [
+        "FJ3154.obj",
+        "FJ3155.obj",
+        "FJ3156.obj",
+        "FJ3158.obj",
+        "FJ3160.obj",
+        "FJ3163.obj",
+        "FJ3166.obj",
+        "FJ3169.obj",
+        "FJ3171.obj",
+        "FJ3173.obj",
+        "FJ3174.obj",
+        "FJ3175.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/back_spine/midline_thoracic_vertebrae.glb",
+      "glb_bytes": 600188,
+      "glb_sha256": "505dfe990dd96441330f06b659e92c9c20bdb1deba368704e39d9b64934a94ac",
+      "vertex_count": 16381,
+      "face_count": 28090,
+      "bounds_min_m": [
+        -0.03738,
+        1.04996,
+        -2e-05
+      ],
+      "bounds_max_m": [
+        0.03632,
+        1.3769,
+        0.10138
+      ],
+      "centroid_m": [
+        -0.00065,
+        1.21448,
+        0.04456
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "具肋凹與肋骨形成關節，棘突細長斜向下方。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_lumbar_vertebrae",
+      "group_id": "lumbar_vertebrae",
+      "name_en": "Lumbar Vertebrae (L1–L5)",
+      "name_zh": "腰椎（L1–L5）",
+      "laterality": "midline",
+      "system": "Skeletal System",
+      "region": "Back and Spine",
+      "region_id": "back_spine",
+      "shared_regions": [
+        "back_spine",
+        "abdomen"
+      ],
+      "fma_ids": [
+        "FMA9921"
+      ],
+      "official_fma_names": [
+        "lumbar vertebra"
+      ],
+      "source_obj_files": [
+        "FJ3157.obj",
+        "FJ3159.obj",
+        "FJ3162.obj",
+        "FJ3165.obj",
+        "FJ3168.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/back_spine/midline_lumbar_vertebrae.glb",
+      "glb_bytes": 355172,
+      "glb_sha256": "f66036af2ded8785aac80b83a56f611d425c4e0d3bb35e71d0b9dd9a84a15a80",
+      "vertex_count": 9489,
+      "face_count": 16862,
+      "bounds_min_m": [
+        -0.051,
+        0.9046,
+        0.01825
+      ],
+      "bounds_max_m": [
+        0.04957,
+        1.07198,
+        0.11535
+      ],
+      "centroid_m": [
+        -0.00067,
+        0.98732,
+        0.07172
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "椎體厚大承重，腰椎穿刺常選 L3/L4 或 L4/L5 間隙。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_intervertebral_disks",
+      "group_id": "intervertebral_disks",
+      "name_en": "Intervertebral Disks",
+      "name_zh": "椎間盤",
+      "laterality": "midline",
+      "system": "Skeletal System",
+      "region": "Back and Spine",
+      "region_id": "back_spine",
+      "shared_regions": [
+        "back_spine"
+      ],
+      "fma_ids": [
+        "FMA10446"
+      ],
+      "official_fma_names": [
+        "intervertebral disk"
+      ],
+      "source_obj_files": [
+        "FJ3202.obj",
+        "FJ3203.obj",
+        "FJ3204.obj",
+        "FJ3205.obj",
+        "FJ3206.obj",
+        "FJ3207.obj",
+        "FJ3208.obj",
+        "FJ3209.obj",
+        "FJ3210.obj",
+        "FJ3211.obj",
+        "FJ3212.obj",
+        "FJ3213.obj",
+        "FJ3214.obj",
+        "FJ3215.obj",
+        "FJ3216.obj",
+        "FJ3217.obj",
+        "FJ3218.obj",
+        "FJ3219.obj",
+        "FJ3220.obj",
+        "FJ3221.obj",
+        "FJ3222.obj",
+        "FJ3223.obj",
+        "FJ3224.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/back_spine/midline_intervertebral_disks.glb",
+      "glb_bytes": 1456864,
+      "glb_sha256": "e9748f9982915fa0f7c7f1898bfd3bf36444a962fcb56bb7a63ae382788304a6",
+      "vertex_count": 50390,
+      "face_count": 54134,
+      "bounds_min_m": [
+        -0.02525,
+        0.89483,
+        0.03061
+      ],
+      "bounds_max_m": [
+        0.0239,
+        1.45094,
+        0.11599
+      ],
+      "centroid_m": [
+        -0.00067,
+        1.13885,
+        0.07313
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "由外層纖維環與內層髓核構成，後外側較薄故椎間盤突出多向後外側壓迫神經根。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_trapezius",
+      "group_id": "trapezius",
+      "name_en": "Right Trapezius",
+      "name_zh": "右側斜方肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Back and Spine",
+      "region_id": "back_spine",
+      "shared_regions": [
+        "back_spine",
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA33581",
+        "FMA33584",
+        "FMA33586"
+      ],
+      "official_fma_names": [
+        "ascending part of right trapezius",
+        "transverse part of right trapezius",
+        "descending part of right trapezius"
+      ],
+      "source_obj_files": [
+        "FJ1520.obj",
+        "FJ1554.obj",
+        "FJ1521.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/back_spine/right_trapezius.glb",
+      "glb_bytes": 523616,
+      "glb_sha256": "8027b0fa3598282d2d47b0ab629aad2ee5c4f7a0e5bbd3f551aadc75ea3eaf02",
+      "vertex_count": 16091,
+      "face_count": 22098,
+      "bounds_min_m": [
+        -0.16324,
+        1.05401,
+        -0.02455
+      ],
+      "bounds_max_m": [
+        0.00387,
+        1.50624,
+        0.10066
+      ],
+      "centroid_m": [
+        -0.048,
+        1.31527,
+        0.01507
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "由副神經（CN XI）運動支配，分上、中、下三部協助上提、後縮與上旋肩胛骨。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_trapezius",
+      "group_id": "trapezius",
+      "name_en": "Left Trapezius",
+      "name_zh": "左側斜方肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Back and Spine",
+      "region_id": "back_spine",
+      "shared_regions": [
+        "back_spine",
+        "head_neck"
+      ],
+      "fma_ids": [
+        "FMA33583",
+        "FMA33585",
+        "FMA33587"
+      ],
+      "official_fma_names": [
+        "ascending part of left trapezius",
+        "transverse part of left trapezius",
+        "descending part of left trapezius"
+      ],
+      "source_obj_files": [
+        "FJ1520M.obj",
+        "FJ1554M.obj",
+        "FJ1521M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/back_spine/left_trapezius.glb",
+      "glb_bytes": 522816,
+      "glb_sha256": "bfd27fe26212e224f6abf63a0e720a3a43a3dc3b39d225ede5c34de6b6f97743",
+      "vertex_count": 16041,
+      "face_count": 22098,
+      "bounds_min_m": [
+        -0.00387,
+        1.05401,
+        -0.02455
+      ],
+      "bounds_max_m": [
+        0.16324,
+        1.50624,
+        0.10066
+      ],
+      "centroid_m": [
+        0.048,
+        1.31527,
+        0.01507
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "由副神經（CN XI）運動支配，分上、中、下三部協助上提、後縮與上旋肩胛骨。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    }
+  ],
+  "missing_structures": [
+    {
+      "group_id": "latissimus_dorsi",
+      "name_en": "Latissimus dorsi",
+      "name_zh": "闊背肌",
+      "system": "Muscular System",
+      "region": "Back and Spine",
+      "region_id": "back_spine",
+      "reason": "在官方 BodyParts3D 4.0（partof + isa）中查無獨立闊背肌 OBJ 檔。",
+      "z_anatomy_evaluation": {
+        "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
+        "candidate_license": "CC BY-SA 4.0（與 BodyParts3D CC BY 4.0 不同，未經對位核對不得混用）",
+        "integration_gate": "待後續獨立授權與座標對位稽核；目前保留缺件，絕不以幾何體或 AI 圖冒充。"
+      }
+    },
+    {
+      "group_id": "erector_spinae",
+      "name_en": "Erector spinae",
+      "name_zh": "豎脊肌",
+      "system": "Muscular System",
+      "region": "Back and Spine",
+      "region_id": "back_spine",
+      "reason": "在官方 BodyParts3D 4.0（partof + isa）中查無獨立豎脊肌 OBJ 檔。",
+      "z_anatomy_evaluation": {
+        "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
+        "candidate_license": "CC BY-SA 4.0（與 BodyParts3D CC BY 4.0 不同，未經對位核對不得混用）",
+        "integration_gate": "待後續獨立授權與座標對位稽核；目前保留缺件，絕不以幾何體或 AI 圖冒充。"
+      }
+    }
+  ]
+}

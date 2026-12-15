@@ -1,0 +1,1998 @@
+{
+  "manifest_version": "stage12-v1",
+  "generated_at": "2026-12-15T10:24:18.581322+00:00",
+  "region_id": "lower_limb",
+  "name_zh": "下肢",
+  "name_en": "Lower Limb",
+  "license_and_source": {
+    "source_name": "BodyParts3D 4.0 (DBCLS / NBDC LSDB Archive)",
+    "download_page": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
+    "license_url": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html",
+    "license_update_notice": "https://dbarchive.biosciencedbc.jp/update_histories/180",
+    "license": "CC Attribution 4.0 International (CC BY 4.0)",
+    "attribution": "BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International.",
+    "downloaded_at": "2026-12-14T15:56:58.359113+00:00",
+    "modifications": "Official BodyParts3D 4.0 OBJ files were converted to GLB using trimesh with a single unified rigid-body coordinate transform (mm Z-up -> meters Y-up, det=+1) preserving original relative anatomical positions; system-coded vertex/face colors were assigned for clinical legibility."
+  },
+  "bounds_min_m": [
+    -0.15963,
+    -0.03881,
+    -0.01987
+  ],
+  "bounds_max_m": [
+    0.15963,
+    0.95859,
+    0.20038
+  ],
+  "stats": {
+    "structure_count": 36,
+    "total_glb_bytes": 3713884,
+    "total_face_count": 172028,
+    "missing_count": 2,
+    "systems": {
+      "Skeletal System": 10,
+      "Muscular System": 22,
+      "Cardiovascular System": 4
+    }
+  },
+  "structures": [
+    {
+      "structure_id": "right_hip_bone",
+      "group_id": "hip_bone",
+      "name_en": "Right Hip Bone",
+      "name_zh": "右側髖骨",
+      "laterality": "right",
+      "system": "Skeletal System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb",
+        "pelvis_perineum"
+      ],
+      "fma_ids": [
+        "FMA16586"
+      ],
+      "official_fma_names": [
+        "right hip bone"
+      ],
+      "source_obj_files": [
+        "FJ3152.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/right_hip_bone.glb",
+      "glb_bytes": 49980,
+      "glb_sha256": "1bc53a888eb3354c9b25943a4e1b28cd812f7b596af0e2f947ffd04181441dca",
+      "vertex_count": 1282,
+      "face_count": 2374,
+      "bounds_min_m": [
+        -0.14487,
+        0.75215,
+        0.00112
+      ],
+      "bounds_max_m": [
+        -0.00279,
+        0.95787,
+        0.13902
+      ],
+      "centroid_m": [
+        -0.0761,
+        0.85989,
+        0.07216
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "由髂骨、坐骨與恥骨融合而成，構成髖臼與骨盆帶。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_hip_bone",
+      "group_id": "hip_bone",
+      "name_en": "Left Hip Bone",
+      "name_zh": "左側髖骨",
+      "laterality": "left",
+      "system": "Skeletal System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb",
+        "pelvis_perineum"
+      ],
+      "fma_ids": [
+        "FMA16587"
+      ],
+      "official_fma_names": [
+        "left hip bone"
+      ],
+      "source_obj_files": [
+        "FJ3288.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/left_hip_bone.glb",
+      "glb_bytes": 49072,
+      "glb_sha256": "93040b635fd78273cddb3f8f35be9d1dd0bc6af67596197d4f09dce926dfb8d8",
+      "vertex_count": 1257,
+      "face_count": 2332,
+      "bounds_min_m": [
+        0.00275,
+        0.75195,
+        0.00131
+      ],
+      "bounds_max_m": [
+        0.14475,
+        0.95809,
+        0.13909
+      ],
+      "centroid_m": [
+        0.07623,
+        0.85993,
+        0.0722
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "由髂骨、坐骨與恥骨融合而成，構成髖臼與骨盆帶。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_femur",
+      "group_id": "femur",
+      "name_en": "Right Femur",
+      "name_zh": "右側股骨",
+      "laterality": "right",
+      "system": "Skeletal System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA24474"
+      ],
+      "official_fma_names": [
+        "right femur"
+      ],
+      "source_obj_files": [
+        "FJ3365.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/right_femur.glb",
+      "glb_bytes": 63376,
+      "glb_sha256": "d0570c72fb39d3f29a06b1c36318b34a0fa58e4e3533db898079001b0f379b40",
+      "vertex_count": 1574,
+      "face_count": 3102,
+      "bounds_min_m": [
+        -0.15013,
+        0.36815,
+        0.04953
+      ],
+      "bounds_max_m": [
+        -0.03189,
+        0.83425,
+        0.11219
+      ],
+      "centroid_m": [
+        -0.09353,
+        0.58933,
+        0.08504
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "人體最長最堅硬的長骨，股骨頸骨折易傷及旋股內側動脈導致股骨頭缺血性壞死。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_femur",
+      "group_id": "femur",
+      "name_en": "Left Femur",
+      "name_zh": "左側股骨",
+      "laterality": "left",
+      "system": "Skeletal System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA24475"
+      ],
+      "official_fma_names": [
+        "left femur"
+      ],
+      "source_obj_files": [
+        "FJ3259.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/left_femur.glb",
+      "glb_bytes": 65380,
+      "glb_sha256": "a793ab364a382b33cceafc7e3bfdd1525962bd4c009326657216abae808faa66",
+      "vertex_count": 1623,
+      "face_count": 3204,
+      "bounds_min_m": [
+        0.03197,
+        0.36806,
+        0.04948
+      ],
+      "bounds_max_m": [
+        0.15024,
+        0.83424,
+        0.11228
+      ],
+      "centroid_m": [
+        0.09353,
+        0.5893,
+        0.08506
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "人體最長最堅硬的長骨，近端與髖臼構成髖關節，遠端構成膝關節。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_patella",
+      "group_id": "patella",
+      "name_en": "Right Patella",
+      "name_zh": "右側髕骨",
+      "laterality": "right",
+      "system": "Skeletal System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA24486"
+      ],
+      "official_fma_names": [
+        "right patella"
+      ],
+      "source_obj_files": [
+        "FJ3381.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/right_patella.glb",
+      "glb_bytes": 7484,
+      "glb_sha256": "869ba38c860587a4f0ae701c5e49507b8451aa82468e148a995c1c5bb4fc02af",
+      "vertex_count": 178,
+      "face_count": 306,
+      "bounds_min_m": [
+        -0.10229,
+        0.36149,
+        0.10099
+      ],
+      "bounds_max_m": [
+        -0.06062,
+        0.4008,
+        0.12273
+      ],
+      "centroid_m": [
+        -0.08131,
+        0.38168,
+        0.11266
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "人體最大種子骨，位於股四頭肌腱內，增加伸膝力臂。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_patella",
+      "group_id": "patella",
+      "name_en": "Left Patella",
+      "name_zh": "左側髕骨",
+      "laterality": "left",
+      "system": "Skeletal System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA24487"
+      ],
+      "official_fma_names": [
+        "left patella"
+      ],
+      "source_obj_files": [
+        "FJ3275.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/left_patella.glb",
+      "glb_bytes": 7560,
+      "glb_sha256": "234976cae88162cea22d60e8b98d27d0545cff90336f3c2bebba859336739e40",
+      "vertex_count": 180,
+      "face_count": 310,
+      "bounds_min_m": [
+        0.06059,
+        0.3615,
+        0.1009
+      ],
+      "bounds_max_m": [
+        0.10222,
+        0.40076,
+        0.12275
+      ],
+      "centroid_m": [
+        0.08135,
+        0.38171,
+        0.11264
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "人體最大種子骨，位於股四頭肌腱內，增加伸膝力臂。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_tibia",
+      "group_id": "tibia",
+      "name_en": "Right Tibia",
+      "name_zh": "右側脛骨",
+      "laterality": "right",
+      "system": "Skeletal System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA24477"
+      ],
+      "official_fma_names": [
+        "right tibia"
+      ],
+      "source_obj_files": [
+        "FJ3387.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/right_tibia.glb",
+      "glb_bytes": 34648,
+      "glb_sha256": "32a11e6b638932cb441ade1316b49fd7fdeb13f628f8dba2e856a4972cfefa5a",
+      "vertex_count": 857,
+      "face_count": 1664,
+      "bounds_min_m": [
+        -0.10935,
+        -0.00604,
+        0.05207
+      ],
+      "bounds_max_m": [
+        -0.03522,
+        0.37392,
+        0.11484
+      ],
+      "centroid_m": [
+        -0.07664,
+        0.20861,
+        0.08553
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "小腿主要承重骨，遠端內踝構成踝關節內側。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_tibia",
+      "group_id": "tibia",
+      "name_en": "Left Tibia",
+      "name_zh": "左側脛骨",
+      "laterality": "left",
+      "system": "Skeletal System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA24478"
+      ],
+      "official_fma_names": [
+        "left tibia"
+      ],
+      "source_obj_files": [
+        "FJ3282.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/left_tibia.glb",
+      "glb_bytes": 35352,
+      "glb_sha256": "682e7ca1c780e708bdc09ef57602f46705bb1e4539c08da711ff3cad0c8eddf8",
+      "vertex_count": 880,
+      "face_count": 1692,
+      "bounds_min_m": [
+        0.03503,
+        -0.0061,
+        0.05198
+      ],
+      "bounds_max_m": [
+        0.10945,
+        0.37386,
+        0.11451
+      ],
+      "centroid_m": [
+        0.07666,
+        0.20872,
+        0.08551
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "小腿主要承重骨，遠端內踝構成踝關節內側。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_fibula",
+      "group_id": "fibula",
+      "name_en": "Right Fibula",
+      "name_zh": "右側腓骨",
+      "laterality": "right",
+      "system": "Skeletal System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA24480"
+      ],
+      "official_fma_names": [
+        "right fibula"
+      ],
+      "source_obj_files": [
+        "FJ3366.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/right_fibula.glb",
+      "glb_bytes": 24164,
+      "glb_sha256": "d01e5c62449a3ea47ea8c86bb956fbc8209b9c6dfad0d7685799aec9f308d0ad",
+      "vertex_count": 593,
+      "face_count": 1142,
+      "bounds_min_m": [
+        -0.12016,
+        -0.02528,
+        0.04849
+      ],
+      "bounds_max_m": [
+        -0.08434,
+        0.35915,
+        0.07817
+      ],
+      "centroid_m": [
+        -0.10082,
+        0.16895,
+        0.06063
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "小腿外側細長骨，腓骨頸骨折易損傷總腓神經導致垂足（foot drop）。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_fibula",
+      "group_id": "fibula",
+      "name_en": "Left Fibula",
+      "name_zh": "左側腓骨",
+      "laterality": "left",
+      "system": "Skeletal System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA24481"
+      ],
+      "official_fma_names": [
+        "left fibula"
+      ],
+      "source_obj_files": [
+        "FJ3260.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/left_fibula.glb",
+      "glb_bytes": 23688,
+      "glb_sha256": "b14c156573f133ac59212e75e065e638da85d029698615e8349604397d7e172e",
+      "vertex_count": 577,
+      "face_count": 1124,
+      "bounds_min_m": [
+        0.08453,
+        -0.02519,
+        0.04853
+      ],
+      "bounds_max_m": [
+        0.12011,
+        0.35913,
+        0.07812
+      ],
+      "centroid_m": [
+        0.10082,
+        0.16898,
+        0.06064
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "小腿外側細長骨，遠端外踝構成踝關節外側。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_gluteus_maximus",
+      "group_id": "gluteus_maximus",
+      "name_en": "Right Gluteus Maximus",
+      "name_zh": "右側臀大肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA22328"
+      ],
+      "official_fma_names": [
+        "right gluteus maximus"
+      ],
+      "source_obj_files": [
+        "FJ1418.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/right_gluteus_maximus.glb",
+      "glb_bytes": 62348,
+      "glb_sha256": "1428e37d6f57cd02f8463a254399d3bffa11a2628ec9b20f1773e5b9ac5f9f62",
+      "vertex_count": 2053,
+      "face_count": 2376,
+      "bounds_min_m": [
+        -0.1454,
+        0.66774,
+        -0.01987
+      ],
+      "bounds_max_m": [
+        0.00152,
+        0.93256,
+        0.07801
+      ],
+      "centroid_m": [
+        -0.07904,
+        0.80725,
+        0.0181
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "由臀下神經支配，主要伸展與外旋髖關節。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_gluteus_maximus",
+      "group_id": "gluteus_maximus",
+      "name_en": "Left Gluteus Maximus",
+      "name_zh": "左側臀大肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA22329"
+      ],
+      "official_fma_names": [
+        "left gluteus maximus"
+      ],
+      "source_obj_files": [
+        "FJ1418M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/left_gluteus_maximus.glb",
+      "glb_bytes": 62344,
+      "glb_sha256": "fc74415350b293ecfa76981f760c77177cf587fce58981e8031fde5d51281694",
+      "vertex_count": 2053,
+      "face_count": 2376,
+      "bounds_min_m": [
+        -0.00152,
+        0.66774,
+        -0.01987
+      ],
+      "bounds_max_m": [
+        0.1454,
+        0.93256,
+        0.07801
+      ],
+      "centroid_m": [
+        0.07904,
+        0.80725,
+        0.0181
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "由臀下神經支配，主要伸展與外旋髖關節。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_gluteus_medius",
+      "group_id": "gluteus_medius",
+      "name_en": "Right Gluteus Medius",
+      "name_zh": "右側臀中肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA22330"
+      ],
+      "official_fma_names": [
+        "right gluteus medius"
+      ],
+      "source_obj_files": [
+        "FJ1419.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/right_gluteus_medius.glb",
+      "glb_bytes": 78248,
+      "glb_sha256": "217dcee03f443843e72cf5224039e3759bda38bdbaa4ce2ff9915bab8b33758e",
+      "vertex_count": 2312,
+      "face_count": 3356,
+      "bounds_min_m": [
+        -0.14974,
+        0.78874,
+        0.01693
+      ],
+      "bounds_max_m": [
+        -0.0596,
+        0.9509,
+        0.102
+      ],
+      "centroid_m": [
+        -0.11249,
+        0.88228,
+        0.05001
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "由臀上神經支配，外展髖關節並於單腳站立時穩定骨盆（受損出現 Trendelenburg sign）。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_gluteus_medius",
+      "group_id": "gluteus_medius",
+      "name_en": "Left Gluteus Medius",
+      "name_zh": "左側臀中肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA22331"
+      ],
+      "official_fma_names": [
+        "left gluteus medius"
+      ],
+      "source_obj_files": [
+        "FJ1419M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/left_gluteus_medius.glb",
+      "glb_bytes": 78180,
+      "glb_sha256": "e1e2b91a2ad21092dbcf09a6aac220137f42fcd0779097bd5dd1752d1ba9bc35",
+      "vertex_count": 2308,
+      "face_count": 3356,
+      "bounds_min_m": [
+        0.0596,
+        0.78874,
+        0.01693
+      ],
+      "bounds_max_m": [
+        0.14974,
+        0.9509,
+        0.102
+      ],
+      "centroid_m": [
+        0.11249,
+        0.88228,
+        0.05001
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "由臀上神經支配，外展髖關節並於單腳站立時穩定骨盆。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_sartorius",
+      "group_id": "sartorius",
+      "name_en": "Right Sartorius",
+      "name_zh": "右側縫匠肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA22354"
+      ],
+      "official_fma_names": [
+        "right sartorius"
+      ],
+      "source_obj_files": [
+        "FJ1434.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/right_sartorius.glb",
+      "glb_bytes": 84384,
+      "glb_sha256": "13aefbf048a232e5588fbffe1d0e4da51cd743d1e81644d83ec6bfa9367a3d6c",
+      "vertex_count": 2630,
+      "face_count": 3444,
+      "bounds_min_m": [
+        -0.13119,
+        0.27419,
+        0.08399
+      ],
+      "bounds_max_m": [
+        -0.02066,
+        0.90179,
+        0.14096
+      ],
+      "centroid_m": [
+        -0.06466,
+        0.59414,
+        0.12096
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "由股神經支配，構成股三角外側界。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_sartorius",
+      "group_id": "sartorius",
+      "name_en": "Left Sartorius",
+      "name_zh": "左側縫匠肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA22355"
+      ],
+      "official_fma_names": [
+        "left sartorius"
+      ],
+      "source_obj_files": [
+        "FJ1434M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/left_sartorius.glb",
+      "glb_bytes": 84428,
+      "glb_sha256": "f26027f36396a86d6c7bd9ef319d74a011d4242544af894664467c9df68d19ad",
+      "vertex_count": 2633,
+      "face_count": 3444,
+      "bounds_min_m": [
+        0.02066,
+        0.27419,
+        0.08399
+      ],
+      "bounds_max_m": [
+        0.13119,
+        0.90179,
+        0.14096
+      ],
+      "centroid_m": [
+        0.06466,
+        0.59414,
+        0.12096
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "由股神經支配，構成股三角外側界。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_rectus_femoris",
+      "group_id": "rectus_femoris",
+      "name_en": "Right Rectus Femoris",
+      "name_zh": "右側股直肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA38928"
+      ],
+      "official_fma_names": [
+        "right rectus femoris"
+      ],
+      "source_obj_files": [
+        "FJ1433.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/right_rectus_femoris.glb",
+      "glb_bytes": 122460,
+      "glb_sha256": "0c1bb8d0d17a44404e13b3afc0f295b750d17bdfbe689aed221012f8246d1e8e",
+      "vertex_count": 3326,
+      "face_count": 5688,
+      "bounds_min_m": [
+        -0.15445,
+        0.31471,
+        0.0839
+      ],
+      "bounds_max_m": [
+        -0.06291,
+        0.8711,
+        0.15247
+      ],
+      "centroid_m": [
+        -0.11171,
+        0.63135,
+        0.12353
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "股四頭肌中唯一跨髖、膝雙關節之肌肉，由股神經支配。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_rectus_femoris",
+      "group_id": "rectus_femoris",
+      "name_en": "Left Rectus Femoris",
+      "name_zh": "左側股直肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA38929"
+      ],
+      "official_fma_names": [
+        "left rectus femoris"
+      ],
+      "source_obj_files": [
+        "FJ1433M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/left_rectus_femoris.glb",
+      "glb_bytes": 122456,
+      "glb_sha256": "fd473c65fe2444c90f892ab994aa5f15b455ab00cb757a321d7d03b8d98f2d64",
+      "vertex_count": 3326,
+      "face_count": 5688,
+      "bounds_min_m": [
+        0.06291,
+        0.31471,
+        0.0839
+      ],
+      "bounds_max_m": [
+        0.15445,
+        0.8711,
+        0.15247
+      ],
+      "centroid_m": [
+        0.11171,
+        0.63135,
+        0.12353
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "股四頭肌中唯一跨髖、膝雙關節之肌肉，由股神經支配。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_vastus_lateralis",
+      "group_id": "vastus_lateralis",
+      "name_en": "Right Vastus Lateralis",
+      "name_zh": "右側股外側肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA38930"
+      ],
+      "official_fma_names": [
+        "right vastus lateralis"
+      ],
+      "source_obj_files": [
+        "FJ1442.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/right_vastus_lateralis.glb",
+      "glb_bytes": 144848,
+      "glb_sha256": "986aaa5bff883debbfaf263091eba66da5475d5c815103544aa678dfb45b98d2",
+      "vertex_count": 3975,
+      "face_count": 6688,
+      "bounds_min_m": [
+        -0.15963,
+        0.31793,
+        0.0575
+      ],
+      "bounds_max_m": [
+        -0.08406,
+        0.78817,
+        0.13705
+      ],
+      "centroid_m": [
+        -0.12632,
+        0.57707,
+        0.09469
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "股四頭肌外側頭，由股神經支配，伸展膝關節。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_vastus_lateralis",
+      "group_id": "vastus_lateralis",
+      "name_en": "Left Vastus Lateralis",
+      "name_zh": "左側股外側肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA38931"
+      ],
+      "official_fma_names": [
+        "left vastus lateralis"
+      ],
+      "source_obj_files": [
+        "FJ1442M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/left_vastus_lateralis.glb",
+      "glb_bytes": 144828,
+      "glb_sha256": "463a4cf9fac80a7e7ab6966aa1852b1ace90aece86a030445aeadd995b26a543",
+      "vertex_count": 3974,
+      "face_count": 6688,
+      "bounds_min_m": [
+        0.08406,
+        0.31793,
+        0.0575
+      ],
+      "bounds_max_m": [
+        0.15963,
+        0.78817,
+        0.13705
+      ],
+      "centroid_m": [
+        0.12632,
+        0.57707,
+        0.09469
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "股四頭肌外側頭，由股神經支配，伸展膝關節。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_vastus_medialis",
+      "group_id": "vastus_medialis",
+      "name_en": "Right Vastus Medialis",
+      "name_zh": "右側股內側肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA38932"
+      ],
+      "official_fma_names": [
+        "right vastus medialis"
+      ],
+      "source_obj_files": [
+        "FJ1443.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/right_vastus_medialis.glb",
+      "glb_bytes": 99980,
+      "glb_sha256": "4b9069e050d3e0e4ba81eadfc6660d4d4fbd96acdf98bb61e11a47acc02f872e",
+      "vertex_count": 2773,
+      "face_count": 4552,
+      "bounds_min_m": [
+        -0.1056,
+        0.34055,
+        0.08913
+      ],
+      "bounds_max_m": [
+        -0.03494,
+        0.73818,
+        0.1469
+      ],
+      "centroid_m": [
+        -0.07409,
+        0.53721,
+        0.11811
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "股四頭肌內側頭，協助伸膝並穩定髕骨內側軌跡。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_vastus_medialis",
+      "group_id": "vastus_medialis",
+      "name_en": "Left Vastus Medialis",
+      "name_zh": "左側股內側肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA38933"
+      ],
+      "official_fma_names": [
+        "left vastus medialis"
+      ],
+      "source_obj_files": [
+        "FJ1443M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/left_vastus_medialis.glb",
+      "glb_bytes": 99960,
+      "glb_sha256": "18a041799c597cccf8e581642fd42ba8ce6e48fd1056606091f82d4f1923e661",
+      "vertex_count": 2772,
+      "face_count": 4552,
+      "bounds_min_m": [
+        0.03494,
+        0.34055,
+        0.08913
+      ],
+      "bounds_max_m": [
+        0.1056,
+        0.73818,
+        0.1469
+      ],
+      "centroid_m": [
+        0.07409,
+        0.53721,
+        0.11811
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "股四頭肌內側頭，協助伸膝並穩定髕骨內側軌跡。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_biceps_femoris",
+      "group_id": "biceps_femoris",
+      "name_en": "Right Biceps Femoris",
+      "name_zh": "右側股二頭肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA45888",
+        "FMA45891"
+      ],
+      "official_fma_names": [
+        "long head of right biceps femoris",
+        "short head of right biceps femoris"
+      ],
+      "source_obj_files": [
+        "FJ1395.obj",
+        "FJ1444.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/right_biceps_femoris.glb",
+      "glb_bytes": 147828,
+      "glb_sha256": "9b00cd30bfb0c08c1a90879626e2920cdaa49db008395696614413f1286ac90f",
+      "vertex_count": 4049,
+      "face_count": 6838,
+      "bounds_min_m": [
+        -0.12664,
+        0.3279,
+        0.01831
+      ],
+      "bounds_max_m": [
+        -0.04869,
+        0.76475,
+        0.08748
+      ],
+      "centroid_m": [
+        -0.09307,
+        0.54198,
+        0.0529
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "長頭由脛神經、短頭由總腓神經支配，屈膝與伸髖。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_biceps_femoris",
+      "group_id": "biceps_femoris",
+      "name_en": "Left Biceps Femoris",
+      "name_zh": "左側股二頭肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA45889",
+        "FMA45892"
+      ],
+      "official_fma_names": [
+        "long head of left biceps femoris",
+        "short head of left biceps femoris"
+      ],
+      "source_obj_files": [
+        "FJ1395M.obj",
+        "FJ1444M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/left_biceps_femoris.glb",
+      "glb_bytes": 147872,
+      "glb_sha256": "5d928415ef0fa53a3db905a2ab205d515ceff1c9e885c58eb7f55f424b08213e",
+      "vertex_count": 4052,
+      "face_count": 6838,
+      "bounds_min_m": [
+        0.04869,
+        0.3279,
+        0.01831
+      ],
+      "bounds_max_m": [
+        0.12664,
+        0.76475,
+        0.08748
+      ],
+      "centroid_m": [
+        0.09307,
+        0.54198,
+        0.0529
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "長頭由脛神經、短頭由總腓神經支配，屈膝與伸髖。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_semitendinosus",
+      "group_id": "semitendinosus",
+      "name_en": "Right Semitendinosus",
+      "name_zh": "右側半腱肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA22358"
+      ],
+      "official_fma_names": [
+        "right semitendinosus"
+      ],
+      "source_obj_files": [
+        "FJ1436.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/right_semitendinosus.glb",
+      "glb_bytes": 62520,
+      "glb_sha256": "33b01dfa2d77f27718d2b2a63cccecab65d20a921eeb1aad6c02b2c0a2cacc56",
+      "vertex_count": 1812,
+      "face_count": 2712,
+      "bounds_min_m": [
+        -0.06829,
+        0.28313,
+        0.02478
+      ],
+      "bounds_max_m": [
+        -0.02694,
+        0.7637,
+        0.09859
+      ],
+      "centroid_m": [
+        -0.04506,
+        0.5645,
+        0.04412
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "膕旁肌之一，與縫匠肌、股薄肌共同止於鵝足（pes anserinus）。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_semitendinosus",
+      "group_id": "semitendinosus",
+      "name_en": "Left Semitendinosus",
+      "name_zh": "左側半腱肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA22359"
+      ],
+      "official_fma_names": [
+        "left semitendinosus"
+      ],
+      "source_obj_files": [
+        "FJ1436M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/left_semitendinosus.glb",
+      "glb_bytes": 62452,
+      "glb_sha256": "326216140e4fd074cb011ee61e16ecbdd3c57fedb615405f22a6f69cfe8c3556",
+      "vertex_count": 1808,
+      "face_count": 2712,
+      "bounds_min_m": [
+        0.02694,
+        0.28313,
+        0.02478
+      ],
+      "bounds_max_m": [
+        0.06829,
+        0.7637,
+        0.09859
+      ],
+      "centroid_m": [
+        0.04506,
+        0.5645,
+        0.04412
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "膕旁肌之一，由脛神經支配。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_gastrocnemius",
+      "group_id": "gastrocnemius",
+      "name_en": "Right Gastrocnemius",
+      "name_zh": "右側腓腸肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA45957",
+        "FMA45960"
+      ],
+      "official_fma_names": [
+        "medial head of right gastrocnemius",
+        "lateral head of right gastrocnemius"
+      ],
+      "source_obj_files": [
+        "FJ1397.obj",
+        "FJ1394.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/right_gastrocnemius.glb",
+      "glb_bytes": 147892,
+      "glb_sha256": "838d90f85509ec3e16c9cd45003bde69cb84edd7dfb9a77c221b482c1f3a3e5f",
+      "vertex_count": 4011,
+      "face_count": 6894,
+      "bounds_min_m": [
+        -0.11699,
+        0.12283,
+        0.00581
+      ],
+      "bounds_max_m": [
+        -0.02176,
+        0.4321,
+        0.09269
+      ],
+      "centroid_m": [
+        -0.06739,
+        0.27584,
+        0.0392
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "跨膝與踝雙關節，由脛神經支配，蹠屈踝關節與屈膝。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_gastrocnemius",
+      "group_id": "gastrocnemius",
+      "name_en": "Left Gastrocnemius",
+      "name_zh": "左側腓腸肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA45958",
+        "FMA45961"
+      ],
+      "official_fma_names": [
+        "medial head of left gastrocnemius",
+        "lateral head of left gastrocnemius"
+      ],
+      "source_obj_files": [
+        "FJ1397M.obj",
+        "FJ1394M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/left_gastrocnemius.glb",
+      "glb_bytes": 147872,
+      "glb_sha256": "56c2cbdd03ff9e87a164bb8ed4fbec26aae2b548c7f7d3daa62b5dc970810c3f",
+      "vertex_count": 4010,
+      "face_count": 6894,
+      "bounds_min_m": [
+        0.02176,
+        0.12283,
+        0.00581
+      ],
+      "bounds_max_m": [
+        0.11699,
+        0.4321,
+        0.09269
+      ],
+      "centroid_m": [
+        0.06739,
+        0.27584,
+        0.0392
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "跨膝與踝雙關節，由脛神經支配，蹠屈踝關節與屈膝。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_soleus",
+      "group_id": "soleus",
+      "name_en": "Right Soleus",
+      "name_zh": "右側比目魚肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA22558"
+      ],
+      "official_fma_names": [
+        "right soleus"
+      ],
+      "source_obj_files": [
+        "FJ1437.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/right_soleus.glb",
+      "glb_bytes": 96772,
+      "glb_sha256": "4f43788bae1b540ced72c1ee25a9ea03fc078bee4d3edc89a7629e56e27a4c6c",
+      "vertex_count": 2674,
+      "face_count": 4418,
+      "bounds_min_m": [
+        -0.11579,
+        0.03246,
+        0.0322
+      ],
+      "bounds_max_m": [
+        -0.0356,
+        0.35862,
+        0.09112
+      ],
+      "centroid_m": [
+        -0.07493,
+        0.20837,
+        0.05398
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "小腿後群深層肌，與腓腸肌共組跟腱，由脛神經支配。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_soleus",
+      "group_id": "soleus",
+      "name_en": "Left Soleus",
+      "name_zh": "左側比目魚肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA22559"
+      ],
+      "official_fma_names": [
+        "left soleus"
+      ],
+      "source_obj_files": [
+        "FJ1437M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/left_soleus.glb",
+      "glb_bytes": 96768,
+      "glb_sha256": "ca084cfc92c6f98e78827dfa3e436aa7a65fe004fee02ab185d2a2eb571514cb",
+      "vertex_count": 2674,
+      "face_count": 4418,
+      "bounds_min_m": [
+        0.0356,
+        0.03246,
+        0.0322
+      ],
+      "bounds_max_m": [
+        0.11579,
+        0.35862,
+        0.09112
+      ],
+      "centroid_m": [
+        0.07493,
+        0.20837,
+        0.05398
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "小腿後群深層肌，與腓腸肌共組跟腱，由脛神經支配。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_tibialis_anterior",
+      "group_id": "tibialis_anterior",
+      "name_en": "Right Tibialis Anterior",
+      "name_zh": "右側脛前肌",
+      "laterality": "right",
+      "system": "Muscular System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA22544"
+      ],
+      "official_fma_names": [
+        "right tibialis anterior"
+      ],
+      "source_obj_files": [
+        "FJ1439.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/right_tibialis_anterior.glb",
+      "glb_bytes": 66376,
+      "glb_sha256": "d93fa64f7d1b8fe467fd23d7a8d06a2791fa6523a45cda0b31297c9b9e9e6f99",
+      "vertex_count": 2204,
+      "face_count": 2510,
+      "bounds_min_m": [
+        -0.11678,
+        -0.03881,
+        0.07282
+      ],
+      "bounds_max_m": [
+        -0.06697,
+        0.35527,
+        0.1496
+      ],
+      "centroid_m": [
+        -0.09731,
+        0.19512,
+        0.09211
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "由深腓神經支配，負責踝關節背屈與足內翻。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_tibialis_anterior",
+      "group_id": "tibialis_anterior",
+      "name_en": "Left Tibialis Anterior",
+      "name_zh": "左側脛前肌",
+      "laterality": "left",
+      "system": "Muscular System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA22545"
+      ],
+      "official_fma_names": [
+        "left tibialis anterior"
+      ],
+      "source_obj_files": [
+        "FJ1439M.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/left_tibialis_anterior.glb",
+      "glb_bytes": 66404,
+      "glb_sha256": "f43b8ed6aa4eace5ab5d281e8a9f01f239aead2788dd62f076aa68e326e3e63d",
+      "vertex_count": 2206,
+      "face_count": 2510,
+      "bounds_min_m": [
+        0.06697,
+        -0.03881,
+        0.07282
+      ],
+      "bounds_max_m": [
+        0.11678,
+        0.35527,
+        0.1496
+      ],
+      "centroid_m": [
+        0.09731,
+        0.19512,
+        0.09211
+      ],
+      "simplified": false,
+      "education": {
+        "category": "muscle",
+        "clinical_correlation": "由深腓神經支配，負責踝關節背屈與足內翻。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_femoral_artery",
+      "group_id": "femoral_artery",
+      "name_en": "Right Femoral Artery",
+      "name_zh": "右側股動脈",
+      "laterality": "right",
+      "system": "Cardiovascular System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA70249"
+      ],
+      "official_fma_names": [
+        "right femoral artery"
+      ],
+      "source_obj_files": [
+        "FJ2137.obj",
+        "FJ2143.obj",
+        "FJ2158.obj",
+        "FJ3614.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/right_femoral_artery.glb",
+      "glb_bytes": 230648,
+      "glb_sha256": "821fbdd6375148c8f507249c967d79eb47bcf1f879230b9ebf9aa9da6ad22c7e",
+      "vertex_count": 5862,
+      "face_count": 11322,
+      "bounds_min_m": [
+        -0.12054,
+        0.36025,
+        0.06151
+      ],
+      "bounds_max_m": [
+        -0.03285,
+        0.95859,
+        0.20038
+      ],
+      "centroid_m": [
+        -0.04884,
+        0.65053,
+        0.12571
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "外髂動脈過腹股溝韌帶後之延續，為下肢主要動脈幹。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_femoral_artery",
+      "group_id": "femoral_artery",
+      "name_en": "Left Femoral Artery",
+      "name_zh": "左側股動脈",
+      "laterality": "left",
+      "system": "Cardiovascular System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA70250"
+      ],
+      "official_fma_names": [
+        "left femoral artery"
+      ],
+      "source_obj_files": [
+        "FJ2069.obj",
+        "FJ2074.obj",
+        "FJ2078.obj",
+        "FJ3529.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/left_femoral_artery.glb",
+      "glb_bytes": 223060,
+      "glb_sha256": "755ad470d7fbd5679ebac05f9926cebfd905f9595974f9810060342ef7d66470",
+      "vertex_count": 5634,
+      "face_count": 10994,
+      "bounds_min_m": [
+        0.03285,
+        0.36026,
+        0.06153
+      ],
+      "bounds_max_m": [
+        0.12052,
+        0.95859,
+        0.20038
+      ],
+      "centroid_m": [
+        0.04873,
+        0.64875,
+        0.12554
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "外髂動脈過腹股溝韌帶後之延續，穿過收肌裂孔後成為膕動脈。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_popliteal_artery",
+      "group_id": "popliteal_artery",
+      "name_en": "Right Popliteal Artery",
+      "name_zh": "右側膕動脈",
+      "laterality": "right",
+      "system": "Cardiovascular System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA77380"
+      ],
+      "official_fma_names": [
+        "right popliteal artery"
+      ],
+      "source_obj_files": [
+        "FJ2170.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/right_popliteal_artery.glb",
+      "glb_bytes": 336588,
+      "glb_sha256": "f3071d9fb4d26c8906051911b79dd9031f6028595468f54202608dddd7acdd0c",
+      "vertex_count": 8391,
+      "face_count": 16778,
+      "bounds_min_m": [
+        -0.09584,
+        0.28328,
+        0.0527
+      ],
+      "bounds_max_m": [
+        -0.05586,
+        0.48078,
+        0.09579
+      ],
+      "centroid_m": [
+        -0.07663,
+        0.38814,
+        0.06847
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "位於膕窩最深處，緊鄰膝關節囊，膝關節脫臼時易受損。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_popliteal_artery",
+      "group_id": "popliteal_artery",
+      "name_en": "Left Popliteal Artery",
+      "name_zh": "左側膕動脈",
+      "laterality": "left",
+      "system": "Cardiovascular System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb"
+      ],
+      "fma_ids": [
+        "FMA77381"
+      ],
+      "official_fma_names": [
+        "left popliteal artery"
+      ],
+      "source_obj_files": [
+        "FJ2086.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/left_popliteal_artery.glb",
+      "glb_bytes": 335664,
+      "glb_sha256": "c4ded37de59e6c074beafcd3ee0bd025f08eec6fc6b8df928c238c06ac583f43",
+      "vertex_count": 8368,
+      "face_count": 16732,
+      "bounds_min_m": [
+        0.05586,
+        0.28328,
+        0.0527
+      ],
+      "bounds_max_m": [
+        0.09584,
+        0.48077,
+        0.09579
+      ],
+      "centroid_m": [
+        0.07663,
+        0.38814,
+        0.06847
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "位於膕窩最深處，分出前、後脛動脈。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    }
+  ],
+  "missing_structures": [
+    {
+      "group_id": "sciatic_nerve",
+      "name_en": "Sciatic nerve",
+      "name_zh": "坐骨神經",
+      "system": "Nervous System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "reason": "在官方 BodyParts3D 4.0（partof + isa 全部對照表與 OBJ 檔）中查無此構造模型。",
+      "z_anatomy_evaluation": {
+        "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
+        "candidate_license": "CC BY-SA 4.0（與 BodyParts3D CC BY 4.0 不同，未經對位核對不得混用）",
+        "integration_gate": "待後續獨立授權與座標對位稽核；目前保留缺件，絕不以幾何體或 AI 圖冒充。"
+      }
+    },
+    {
+      "group_id": "femoral_nerve",
+      "name_en": "Femoral nerve",
+      "name_zh": "股神經",
+      "system": "Nervous System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "reason": "在官方 BodyParts3D 4.0（partof + isa 全部對照表與 OBJ 檔）中查無此構造模型。",
+      "z_anatomy_evaluation": {
+        "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
+        "candidate_license": "CC BY-SA 4.0（與 BodyParts3D CC BY 4.0 不同，未經對位核對不得混用）",
+        "integration_gate": "待後續獨立授權與座標對位稽核；目前保留缺件，絕不以幾何體或 AI 圖冒充。"
+      }
+    }
+  ]
+}

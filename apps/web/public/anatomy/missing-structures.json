@@ -1,8 +1,8 @@
 {
-  "generated_at": "2026-12-14T16:24:29.930513+00:00",
+  "generated_at": "2026-12-15T10:24:18.580257+00:00",
   "source_audited": "BodyParts3D 4.0 (partof_BP3D_4.0_obj_99 + isa_BP3D_4.0_obj_99)",
-  "missing_count": 6,
-  "policy": "嚴禁使用任意幾何體冒充缺失構造，亦不可未經座標對位核對即直接混合其他資料庫模型。",
+  "missing_count": 14,
+  "policy": "嚴禁使用任意幾何體、鏡射或 AI 圖冒充缺失構造，亦不可未經座標對位核對即混合其他資料庫模型。",
   "missing_structures": [
     {
       "group_id": "brachial_plexus",
@@ -15,7 +15,8 @@
         "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
         "candidate_license": "CC BY-SA 4.0（具相同方式分享條款，與 BodyParts3D CC BY 4.0 不同）",
         "integration_gate": "待後續獨立評估：須逐項核對 Z-Anatomy 座標系與解剖相對位置，不可直接混合造成空間錯位，亦禁止以幾何體冒充。"
-      }
+      },
+      "region_id": "upper_limb"
     },
     {
       "group_id": "axillary_nerve",
@@ -28,7 +29,8 @@
         "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
         "candidate_license": "CC BY-SA 4.0（具相同方式分享條款，與 BodyParts3D CC BY 4.0 不同）",
         "integration_gate": "待後續獨立評估：須逐項核對 Z-Anatomy 座標系與解剖相對位置，不可直接混合造成空間錯位，亦禁止以幾何體冒充。"
-      }
+      },
+      "region_id": "upper_limb"
     },
     {
       "group_id": "radial_nerve",
@@ -41,7 +43,8 @@
         "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
         "candidate_license": "CC BY-SA 4.0（具相同方式分享條款，與 BodyParts3D CC BY 4.0 不同）",
         "integration_gate": "待後續獨立評估：須逐項核對 Z-Anatomy 座標系與解剖相對位置，不可直接混合造成空間錯位，亦禁止以幾何體冒充。"
-      }
+      },
+      "region_id": "upper_limb"
     },
     {
       "group_id": "median_nerve",
@@ -54,7 +57,8 @@
         "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
         "candidate_license": "CC BY-SA 4.0（具相同方式分享條款，與 BodyParts3D CC BY 4.0 不同）",
         "integration_gate": "待後續獨立評估：須逐項核對 Z-Anatomy 座標系與解剖相對位置，不可直接混合造成空間錯位，亦禁止以幾何體冒充。"
-      }
+      },
+      "region_id": "upper_limb"
     },
     {
       "group_id": "ulnar_nerve",
@@ -67,7 +71,8 @@
         "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
         "candidate_license": "CC BY-SA 4.0（具相同方式分享條款，與 BodyParts3D CC BY 4.0 不同）",
         "integration_gate": "待後續獨立評估：須逐項核對 Z-Anatomy 座標系與解剖相對位置，不可直接混合造成空間錯位，亦禁止以幾何體冒充。"
-      }
+      },
+      "region_id": "upper_limb"
     },
     {
       "group_id": "musculocutaneous_nerve",
@@ -80,6 +85,119 @@
         "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
         "candidate_license": "CC BY-SA 4.0（具相同方式分享條款，與 BodyParts3D CC BY 4.0 不同）",
         "integration_gate": "待後續獨立評估：須逐項核對 Z-Anatomy 座標系與解剖相對位置，不可直接混合造成空間錯位，亦禁止以幾何體冒充。"
+      },
+      "region_id": "upper_limb"
+    },
+    {
+      "group_id": "sciatic_nerve",
+      "name_en": "Sciatic nerve",
+      "name_zh": "坐骨神經",
+      "system": "Nervous System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "reason": "在官方 BodyParts3D 4.0（partof + isa 全部對照表與 OBJ 檔）中查無此構造模型。",
+      "z_anatomy_evaluation": {
+        "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
+        "candidate_license": "CC BY-SA 4.0（與 BodyParts3D CC BY 4.0 不同，未經對位核對不得混用）",
+        "integration_gate": "待後續獨立授權與座標對位稽核；目前保留缺件，絕不以幾何體或 AI 圖冒充。"
+      }
+    },
+    {
+      "group_id": "femoral_nerve",
+      "name_en": "Femoral nerve",
+      "name_zh": "股神經",
+      "system": "Nervous System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "reason": "在官方 BodyParts3D 4.0（partof + isa 全部對照表與 OBJ 檔）中查無此構造模型。",
+      "z_anatomy_evaluation": {
+        "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
+        "candidate_license": "CC BY-SA 4.0（與 BodyParts3D CC BY 4.0 不同，未經對位核對不得混用）",
+        "integration_gate": "待後續獨立授權與座標對位稽核；目前保留缺件，絕不以幾何體或 AI 圖冒充。"
+      }
+    },
+    {
+      "group_id": "uterus_and_ovaries",
+      "name_en": "Uterus and Ovaries",
+      "name_zh": "子宮與卵巢",
+      "system": "Reproductive System",
+      "region": "Pelvis and Perineum",
+      "region_id": "pelvis_perineum",
+      "reason": "官方 BodyParts3D 4.0 為成年男性解剖基準資料集，未收錄女性骨盆生殖器官。",
+      "z_anatomy_evaluation": {
+        "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
+        "candidate_license": "CC BY-SA 4.0（與 BodyParts3D CC BY 4.0 不同，未經對位核對不得混用）",
+        "integration_gate": "待後續獨立授權與座標對位稽核；目前保留缺件，絕不以幾何體或 AI 圖冒充。"
+      }
+    },
+    {
+      "group_id": "coccyx",
+      "name_en": "Coccyx",
+      "name_zh": "尾骨",
+      "system": "Skeletal System",
+      "region": "Pelvis and Perineum",
+      "region_id": "pelvis_perineum",
+      "reason": "在官方 BodyParts3D 4.0 概念表中查無獨立尾骨 OBJ 模型。",
+      "z_anatomy_evaluation": {
+        "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
+        "candidate_license": "CC BY-SA 4.0（與 BodyParts3D CC BY 4.0 不同，未經對位核對不得混用）",
+        "integration_gate": "待後續獨立授權與座標對位稽核；目前保留缺件，絕不以幾何體或 AI 圖冒充。"
+      }
+    },
+    {
+      "group_id": "latissimus_dorsi",
+      "name_en": "Latissimus dorsi",
+      "name_zh": "闊背肌",
+      "system": "Muscular System",
+      "region": "Back and Spine",
+      "region_id": "back_spine",
+      "reason": "在官方 BodyParts3D 4.0（partof + isa）中查無獨立闊背肌 OBJ 檔。",
+      "z_anatomy_evaluation": {
+        "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
+        "candidate_license": "CC BY-SA 4.0（與 BodyParts3D CC BY 4.0 不同，未經對位核對不得混用）",
+        "integration_gate": "待後續獨立授權與座標對位稽核；目前保留缺件，絕不以幾何體或 AI 圖冒充。"
+      }
+    },
+    {
+      "group_id": "erector_spinae",
+      "name_en": "Erector spinae",
+      "name_zh": "豎脊肌",
+      "system": "Muscular System",
+      "region": "Back and Spine",
+      "region_id": "back_spine",
+      "reason": "在官方 BodyParts3D 4.0（partof + isa）中查無獨立豎脊肌 OBJ 檔。",
+      "z_anatomy_evaluation": {
+        "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
+        "candidate_license": "CC BY-SA 4.0（與 BodyParts3D CC BY 4.0 不同，未經對位核對不得混用）",
+        "integration_gate": "待後續獨立授權與座標對位稽核；目前保留缺件，絕不以幾何體或 AI 圖冒充。"
+      }
+    },
+    {
+      "group_id": "rectus_abdominis",
+      "name_en": "Rectus abdominis",
+      "name_zh": "腹直肌",
+      "system": "Muscular System",
+      "region": "Abdomen",
+      "region_id": "abdomen",
+      "reason": "在官方 BodyParts3D 4.0（partof + isa）中查無腹直肌 OBJ 檔。",
+      "z_anatomy_evaluation": {
+        "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
+        "candidate_license": "CC BY-SA 4.0（與 BodyParts3D CC BY 4.0 不同，未經對位核對不得混用）",
+        "integration_gate": "待後續獨立授權與座標對位稽核；目前保留缺件，絕不以幾何體或 AI 圖冒充。"
+      }
+    },
+    {
+      "group_id": "masseter_and_temporalis",
+      "name_en": "Masseter and Temporalis",
+      "name_zh": "咬肌與顳肌",
+      "system": "Muscular System",
+      "region": "Head and Neck",
+      "region_id": "head_neck",
+      "reason": "在官方 BodyParts3D 4.0（partof + isa）中查無獨立咬肌／顳肌 OBJ 檔。",
+      "z_anatomy_evaluation": {
+        "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
+        "candidate_license": "CC BY-SA 4.0（與 BodyParts3D CC BY 4.0 不同，未經對位核對不得混用）",
+        "integration_gate": "待後續獨立授權與座標對位稽核；目前保留缺件，絕不以幾何體或 AI 圖冒充。"
       }
     }
   ]

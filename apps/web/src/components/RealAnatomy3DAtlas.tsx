@@ -16,9 +16,25 @@ import {
   Timer,
   Crosshair,
   BookOpen,
-  BarChart3,
   ShieldCheck,
+  Download,
+  Trash2,
+  RefreshCw,
+  HardDrive,
 } from 'lucide-react';
+import {
+  eligibleAtlas12,
+  matchesSide12,
+  regionFrame12,
+  type AtlasSide12,
+} from '../engines/atlasRegion12';
+import {
+  deleteAnatomyRegionPack,
+  downloadAnatomyRegionPack,
+  loadOfflineMetaStore,
+  verifyAnatomyRegionOfflineIntegrity,
+  type OfflineMetaStore,
+} from '../engines/atlasOfflineCache';
 
 interface StructureEducation {
   category: 'bone' | 'muscle' | 'vessel' | 'nerve';
@@ -45,14 +61,17 @@ export interface AnatomyStructureEntry {
   group_id: string;
   name_en: string;
   name_zh: string;
-  laterality: 'left' | 'right' | 'midline';
+  laterality: AtlasSide12;
   system: string;
   region: string;
+  region_id?: string;
+  shared_regions?: string[];
   fma_ids: string[];
   official_fma_names: string[];
   source_obj_files: string[];
   glb_relative_url: string;
   glb_bytes: number;
+  glb_sha256?: string;
   vertex_count: number;
   face_count: number;
   bounds_min_m: [number, number, number];
@@ -63,8 +82,40 @@ export interface AnatomyStructureEntry {
   anatomical_verification_status: string;
 }
 
-interface AnatomyManifest {
-  active_stage: string;
+interface MissingStructureEntry {
+  group_id: string;
+  name_en: string;
+  name_zh: string;
+  system: string;
+  region: string;
+  region_id?: string;
+  reason: string;
+  z_anatomy_evaluation?: {
+    candidate_source: string;
+    candidate_license: string;
+    integration_gate: string;
+  };
+}
+
+interface CatalogRegionSummary {
+  region_id: string;
+  name_zh: string;
+  name_en: string;
+  manifest_url: string;
+  structure_count: number;
+  shared_count: number;
+  total_glb_bytes: number;
+  total_face_count: number;
+  missing_count: number;
+  pre_reviewed_count: number;
+  systems: Record<string, number>;
+  bounds_min_m: [number, number, number];
+  bounds_max_m: [number, number, number];
+}
+
+interface AtlasCatalog {
+  catalog_version: string;
+  generated_at: string;
   license_and_source: {
     source_name: string;
     download_page: string;
@@ -74,53 +125,36 @@ interface AnatomyManifest {
     attribution: string;
     downloaded_at: string;
   };
-  camera_framing: {
-    upper_limb: {
-      global_bounds_min_m: [number, number, number];
-      global_bounds_max_m: [number, number, number];
-      global_center_m: [number, number, number];
-    };
+  global_stats: {
+    region_count: number;
+    unique_structure_count: number;
+    total_unique_glb_bytes: number;
+    total_unique_face_count: number;
+    missing_structure_count: number;
   };
-  taxonomy: {
-    systems: Record<string, number>;
-    regions: Record<string, number>;
-  };
+  regions: CatalogRegionSummary[];
+}
+
+interface RegionManifest {
+  manifest_version: string;
+  generated_at: string;
+  region_id: string;
+  name_zh: string;
+  name_en: string;
+  bounds_min_m: [number, number, number];
+  bounds_max_m: [number, number, number];
   stats: {
-    downloaded_obj_count: number;
-    matched_obj_count: number;
-    unidentified_obj_count: number;
-    converted_glb_count: number;
-    total_glb_size_bytes: number;
-    upper_limb_matched_groups: number;
-    upper_limb_missing_groups: number;
+    structure_count: number;
+    total_glb_bytes: number;
+    total_face_count: number;
+    missing_count: number;
+    systems: Record<string, number>;
   };
   structures: AnatomyStructureEntry[];
+  missing_structures: MissingStructureEntry[];
 }
 
-interface MissingStructureEntry {
-  group_id: string;
-  name_en: string;
-  name_zh: string;
-  system: string;
-  region: string;
-  reason: string;
-  z_anatomy_evaluation: {
-    candidate_source: string;
-    candidate_license: string;
-    integration_gate: string;
-  };
-}
-
-type SpotterMode =
-  | 'explore'
-  | 'identify_3d'
-  | 'hide_name_click'
-  | 'timed_spotter'
-  | 'muscle_oi'
-  | 'innervation'
-  | 'clinical_injury'
-  | 'wrong_review'
-  | 'weakness';
+type SpotterMode = 'explore' | 'identify_3d' | 'hide_name_click' | 'timed_spotter';
 
 interface QuizCard {
   id: string;
@@ -133,6 +167,7 @@ interface QuizCard {
 }
 
 const SPOTTER_STATS_KEY = 'medatlas_3d_spotter_stats_v1';
+const MANUAL_REVIEWS_KEY = 'medatlas_3d_manual_reviews_v1';
 
 interface SpotterStatRecord {
   attempts: number;
@@ -148,21 +183,71 @@ function loadSpotterStats(): Record<string, SpotterStatRecord> {
   }
 }
 
+function loadManualReviews(): Record<string, boolean> {
+  try {
+    return JSON.parse(localStorage.getItem(MANUAL_REVIEWS_KEY) || '{}');
+  } catch {
+    return {};
+  }
+}
+
+function systemColorHex(system: string): number {
+  switch (system) {
+    case 'Skeletal System':
+      return 0xe8e0ce;
+    case 'Muscular System':
+      return 0xb54b4b;
+    case 'Cardiovascular System':
+      return 0xc42c34;
+    case 'Venous System':
+      return 0x406cb2;
+    case 'Nervous System':
+      return 0xd8ae3a;
+    case 'Respiratory System':
+      return 0xd69498;
+    case 'Digestive System':
+      return 0xc2865c;
+    case 'Urinary & Endocrine System':
+      return 0x9270a8;
+    case 'Lymphatic & Immune System':
+      return 0x70a880;
+    default:
+      return 0x9aa8ba;
+  }
+}
+
+function disposeObject3D(obj: THREE.Object3D): void {
+  obj.traverse((child) => {
+    if ((child as THREE.Mesh).isMesh) {
+      const mesh = child as THREE.Mesh;
+      mesh.geometry?.dispose();
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      mats.forEach((m) => m?.dispose());
+    }
+  });
+}
+
+function formatMb(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 export const RealAnatomy3DAtlas: React.FC = () => {
-  const [manifest, setManifest] = useState<AnatomyManifest | null>(null);
-  const [missingList, setMissingList] = useState<MissingStructureEntry[]>([]);
+  // Thin catalog + active region manifest (loaded on demand)
+  const [catalog, setCatalog] = useState<AtlasCatalog | null>(null);
+  const [activeRegionId, setActiveRegionId] = useState<string>('upper_limb');
+  const [regionManifest, setRegionManifest] = useState<RegionManifest | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadingRegion, setLoadingRegion] = useState(false);
   const [loadedCount, setLoadedCount] = useState(0);
+  const [failedCount, setFailedCount] = useState(0);
   const [loadMs, setLoadMs] = useState<number | null>(null);
+  const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const [renderedIdsVersion, setRenderedIdsVersion] = useState(0);
 
   // Interactive viewer state
-  const [sideFilter, setSideFilter] = useState<'right' | 'left' | 'both'>('right');
-  const [visibleSystems, setVisibleSystems] = useState<Record<string, boolean>>({
-    'Skeletal System': true,
-    'Muscular System': true,
-    'Cardiovascular System': true,
-  });
-  const [muscleOpacity, setMuscleOpacity] = useState<number>(0.82);
+  const [sideFilter, setSideFilter] = useState<'right' | 'left' | 'both'>('both');
+  const [visibleSystems, setVisibleSystems] = useState<Record<string, boolean>>({});
+  const [muscleOpacity, setMuscleOpacity] = useState<number>(0.85);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [isolatedId, setIsolatedId] = useState<string | null>(null);
   const [hiddenIds, setHiddenIds] = useState<Record<string, boolean>>({});
@@ -170,16 +255,29 @@ export const RealAnatomy3DAtlas: React.FC = () => {
   const [nameDisplay, setNameDisplay] = useState<'bilingual' | 'en' | 'hidden'>('bilingual');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showMissingDrawer, setShowMissingDrawer] = useState(false);
+  const [showOfflineDrawer, setShowOfflineDrawer] = useState(false);
 
-  // Spotter & Quiz state (Section 7 — 9 modes)
+  // Manual anatomical verification & Quiz state (max 10 per round, Test Mode supported)
+  const [manualReviews, setManualReviews] = useState<Record<string, boolean>>(() => loadManualReviews());
   const [spotterMode, setSpotterMode] = useState<SpotterMode>('explore');
+  const [testMode, setTestMode] = useState(false);
+  const [quizPool, setQuizPool] = useState<AnatomyStructureEntry[]>([]);
+  const [quizIndex, setQuizIndex] = useState(0);
   const [activeQuiz, setActiveQuiz] = useState<QuizCard | null>(null);
+  const [quizSubmitted, setQuizSubmitted] = useState(false);
   const [quizFeedback, setQuizFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [timedLeftSec, setTimedLeftSec] = useState<number>(0);
   const [timedScore, setTimedScore] = useState({ correct: 0, total: 0 });
-  const [spotterStats, setSpotterStats] = useState<Record<string, SpotterStatRecord>>(() =>
-    loadSpotterStats()
-  );
+  const [spotterStats, setSpotterStats] = useState<Record<string, SpotterStatRecord>>(() => loadSpotterStats());
+  const [quizNotice, setQuizNotice] = useState<string | null>(null);
+
+  // Per-region iPad offline cache state
+  const [offlineStore, setOfflineStore] = useState<OfflineMetaStore>(() => loadOfflineMetaStore());
+  const [offlineBusyRegion, setOfflineBusyRegion] = useState<string | null>(null);
+  const [offlineProgress, setOfflineProgress] = useState<{ done: number; total: number; bytes: number } | null>(null);
+  const [offlineMsg, setOfflineMsg] = useState<string | null>(null);
+  const [storageQuota, setStorageQuota] = useState<{ usageMb: string; quotaMb: string } | null>(null);
+  const offlineAbortRef = useRef<AbortController | null>(null);
 
   // Three.js refs
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -191,92 +289,193 @@ export const RealAnatomy3DAtlas: React.FC = () => {
   const loadedObjectsRef = useRef<Map<string, THREE.Object3D>>(new Map());
   const raycasterRef = useRef(new THREE.Raycaster());
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
+  const regionReqSeqRef = useRef(0);
 
-  // 1. Load official manifest & missing structures JSON
+  // 1. Load thin catalog on mount (NEVER downloads whole body!)
   useEffect(() => {
     let cancelled = false;
-    async function loadMeta() {
+    (async () => {
       try {
-        const [mRes, missRes] = await Promise.all([
-          fetch('./anatomy/anatomy-manifest.json'),
-          fetch('./anatomy/missing-structures.json'),
-        ]);
-        if (!mRes.ok) throw new Error(`無法讀取 anatomy-manifest.json (HTTP ${mRes.status})`);
-        const mData = (await mRes.json()) as AnatomyManifest;
-        const missData = missRes.ok ? await missRes.json() : { missing_structures: [] };
-        if (!cancelled) {
-          setManifest(mData);
-          setMissingList(missData.missing_structures ?? []);
-        }
+        const res = await fetch('./anatomy/atlas-catalog.json');
+        if (!res.ok) throw new Error(`無法讀取 atlas-catalog.json (HTTP ${res.status})`);
+        const data = (await res.json()) as AtlasCatalog;
+        if (!cancelled) setCatalog(data);
       } catch (err) {
-        if (!cancelled) {
-          setLoadError(err instanceof Error ? err.message : '載入解剖清單失敗');
-        }
+        if (!cancelled) setLoadError(err instanceof Error ? err.message : '載入全身解剖目錄失敗');
       }
+    })();
+    if (navigator.storage?.estimate) {
+      navigator.storage
+        .estimate()
+        .then((est) => {
+          if (est.quota) {
+            setStorageQuota({
+              usageMb: ((est.usage ?? 0) / (1024 * 1024)).toFixed(1),
+              quotaMb: (est.quota / (1024 * 1024)).toFixed(0),
+            });
+          }
+        })
+        .catch(() => {});
     }
-    loadMeta();
     return () => {
       cancelled = true;
     };
   }, []);
 
-  // Structures matching current laterality filter (lazy load by side for optimal iPad GPU memory)
+  // 2. Load active region manifest ON DEMAND with AbortController & stale-response cancellation
+  const loadRegionManifest = useCallback(
+    async (regionId: string) => {
+      const seq = ++regionReqSeqRef.current;
+      const ctrl = new AbortController();
+      setLoadingRegion(true);
+      setLoadError(null);
+      setSelectedId(null);
+      setIsolatedId(null);
+      setHiddenIds({});
+      setSpotterMode('explore');
+      setActiveQuiz(null);
+      setQuizNotice(null);
+
+      try {
+        const res = await fetch(`./anatomy/regions/${regionId}.json`, { signal: ctrl.signal });
+        if (!res.ok) throw new Error(`無法載入分區清單 ${regionId} (HTTP ${res.status})`);
+        const data = (await res.json()) as RegionManifest;
+        if (seq !== regionReqSeqRef.current) return; // stale response discarded
+        setRegionManifest(data);
+        const sysInit: Record<string, boolean> = {};
+        Object.keys(data.stats.systems).forEach((sys) => {
+          sysInit[sys] = true;
+        });
+        setVisibleSystems(sysInit);
+      } catch (err) {
+        if (seq !== regionReqSeqRef.current) return;
+        setLoadError(err instanceof Error ? err.message : '載入分區資料失敗');
+      } finally {
+        if (seq === regionReqSeqRef.current) setLoadingRegion(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    void loadRegionManifest(activeRegionId);
+  }, [activeRegionId, loadRegionManifest]);
+
+  // Reviewed structure IDs: preserves original upper_limb verified items + user manual confirmations
+  const reviewedIdSet = useMemo(() => {
+    const set = new Set<string>();
+    if (regionManifest) {
+      for (const s of regionManifest.structures) {
+        const preVerified =
+          regionManifest.region_id === 'upper_limb' ||
+          s.anatomical_verification_status === 'verified' ||
+          s.anatomical_verification_status === 'verified_by_user';
+        const userFlag = manualReviews[s.structure_id];
+        if (userFlag === true || (userFlag !== false && preVerified)) {
+          set.add(s.structure_id);
+        }
+      }
+    }
+    return set;
+  }, [regionManifest, manualReviews]);
+
+  // Structures matching current laterality filter via Stage 12 `matchesSide12`
   const activeStructures = useMemo(() => {
-    if (!manifest) return [];
-    return manifest.structures.filter(
-      (s) => sideFilter === 'both' || s.laterality === sideFilter
+    if (!regionManifest) return [];
+    return regionManifest.structures.filter((s) => matchesSide12(s.laterality, sideFilter));
+  }, [regionManifest, sideFilter]);
+
+  const visibleStructures = useMemo(() => {
+    return activeStructures.filter(
+      (s) =>
+        visibleSystems[s.system] !== false &&
+        !hiddenIds[s.structure_id] &&
+        (!isolatedId || isolatedId === s.structure_id)
     );
-  }, [manifest, sideFilter]);
+  }, [activeStructures, visibleSystems, hiddenIds, isolatedId]);
+
+  // Eligible quiz pool via Stage 12 `eligibleAtlas12` (rendered + visible + reviewed + unique ID)
+  const renderedVisibleIdSet = useMemo(() => {
+    void renderedIdsVersion;
+    const set = new Set<string>();
+    loadedObjectsRef.current.forEach((obj, sid) => {
+      if (obj.visible) set.add(sid);
+    });
+    return set;
+  }, [renderedIdsVersion, visibleStructures, loadedCount]);
+
+  const eligibleQuizStructures = useMemo(() => {
+    if (!regionManifest) return [];
+    return eligibleAtlas12(visibleStructures, renderedVisibleIdSet, reviewedIdSet);
+  }, [regionManifest, visibleStructures, renderedVisibleIdSet, reviewedIdSet]);
 
   const selectedStructure = useMemo(
-    () => manifest?.structures.find((s) => s.structure_id === selectedId) ?? null,
-    [manifest, selectedId]
+    () => regionManifest?.structures.find((s) => s.structure_id === selectedId) ?? null,
+    [regionManifest, selectedId]
   );
 
   const searchMatches = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q || !manifest) return [];
-    return manifest.structures
+    if (!q || !regionManifest) return [];
+    return regionManifest.structures
       .filter(
         (s) =>
           s.name_en.toLowerCase().includes(q) ||
           s.name_zh.toLowerCase().includes(q) ||
           s.fma_ids.some((f) => f.toLowerCase().includes(q))
       )
-      .slice(0, 8);
-  }, [manifest, searchQuery]);
+      .slice(0, 10);
+  }, [regionManifest, searchQuery]);
 
-  // Camera framing helper (computes view around right/left/both arm WITHOUT ever moving meshes!)
-  const focusCameraOnBounds = useCallback(
-    (center: [number, number, number], view: 'anterior' | 'posterior' | 'lateral' | 'reset' = 'anterior', dist = 0.85) => {
+  // Dynamic camera framing using Stage 12 `regionFrame12` (NEVER moves meshes, NEVER hardcodes upper-limb coords!)
+  const frameCameraToEntries = useCallback(
+    (entries: AnatomyStructureEntry[], view: 'anterior' | 'posterior' | 'lateral' = 'anterior') => {
       const cam = cameraRef.current;
       const ctrl = controlsRef.current;
-      if (!cam || !ctrl) return;
+      const mount = mountRef.current;
+      if (!cam || !ctrl || !mount) return;
+      const w = mount.clientWidth || 720;
+      const h = mount.clientHeight || 520;
+      const aspect = w / Math.max(1, h);
+      const frame = regionFrame12(entries, cam.fov, aspect);
+      if (!frame) return;
+
+      const { center, radius, distance } = frame;
       const [cx, cy, cz] = center;
+      cam.near = Math.max(0.005, distance * 0.02);
+      cam.far = Math.max(10, distance + radius * 8);
+      cam.aspect = aspect;
+      cam.updateProjectionMatrix();
+
       ctrl.target.set(cx, cy, cz);
+      ctrl.minDistance = Math.max(0.05, radius * 0.35);
+      ctrl.maxDistance = Math.max(2.5, distance * 3.5);
+
       if (view === 'posterior') {
-        cam.position.set(cx, cy + 0.05, cz - dist);
+        cam.position.set(cx, cy + radius * 0.08, cz - distance);
       } else if (view === 'lateral') {
         const sign = cx >= 0 ? 1 : -1;
-        cam.position.set(cx + sign * dist, cy + 0.04, cz + 0.15);
+        cam.position.set(cx + sign * distance, cy + radius * 0.05, cz + distance * 0.12);
       } else {
-        cam.position.set(cx, cy + 0.05, cz + dist);
+        cam.position.set(cx, cy + radius * 0.08, cz + distance);
       }
       ctrl.update();
     },
     []
   );
 
-  const getActiveCenter = useCallback((): [number, number, number] => {
-    if (sideFilter === 'right') return [-0.21, 1.04, 0.07];
-    if (sideFilter === 'left') return [0.21, 1.04, 0.07];
-    return manifest?.camera_framing.upper_limb.global_center_m ?? [0, 1.04, 0.07];
-  }, [sideFilter, manifest]);
-
-  // 2. Initialize Three.js WebGL scene once
+  // 3. Initialize Three.js WebGL scene once
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    } catch {
+      setWebglUnavailable(true);
+      return;
+    }
 
     const width = mount.clientWidth || 720;
     const height = mount.clientHeight || 520;
@@ -285,18 +484,16 @@ export const RealAnatomy3DAtlas: React.FC = () => {
     scene.background = new THREE.Color('#eef3f9');
     sceneRef.current = scene;
 
-    const camera = new THREE.PerspectiveCamera(42, width / height, 0.02, 20);
-    camera.position.set(-0.21, 1.09, 0.92);
+    const camera = new THREE.PerspectiveCamera(42, width / height, 0.01, 20);
+    camera.position.set(0, 1.0, 1.5);
     cameraRef.current = camera;
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height);
     mount.innerHTML = '';
     mount.appendChild(renderer.domElement);
     rendererRef.current = renderer;
 
-    // Studio medical atlas lighting
     const hemi = new THREE.HemisphereLight(0xffffff, 0x3b4d63, 1.15);
     scene.add(hemi);
     const keyLight = new THREE.DirectionalLight(0xffffff, 1.15);
@@ -309,9 +506,6 @@ export const RealAnatomy3DAtlas: React.FC = () => {
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.target.set(-0.21, 1.04, 0.07);
-    controls.minDistance = 0.15;
-    controls.maxDistance = 3.0;
     controls.update();
     controlsRef.current = controls;
 
@@ -327,7 +521,7 @@ export const RealAnatomy3DAtlas: React.FC = () => {
       if (!mount || !rendererRef.current || !cameraRef.current) return;
       const w = mount.clientWidth || 640;
       const h = mount.clientHeight || 520;
-      cameraRef.current.aspect = w / h;
+      cameraRef.current.aspect = w / Math.max(1, h);
       cameraRef.current.updateProjectionMatrix();
       rendererRef.current.setSize(w, h);
     };
@@ -337,43 +531,49 @@ export const RealAnatomy3DAtlas: React.FC = () => {
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', onResize);
       controls.dispose();
-      // Release all GPU buffers & materials cleanly
-      loadedObjectsRef.current.forEach((obj) => {
-        obj.traverse((child) => {
-          if ((child as THREE.Mesh).isMesh) {
-            const mesh = child as THREE.Mesh;
-            mesh.geometry?.dispose();
-            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-            mats.forEach((m) => m?.dispose());
-          }
-        });
-      });
+      loadedObjectsRef.current.forEach((obj) => disposeObject3D(obj));
       loadedObjectsRef.current.clear();
       renderer.dispose();
     };
   }, []);
 
-  // 3. Lazy-load real official BodyParts3D GLB files for the active sideFilter (caching loaded meshes)
+  // 4. On-demand GLB loading for active region + GPU disposal of previous region's unused meshes
   useEffect(() => {
-    if (!manifest || !sceneRef.current) return;
+    if (!regionManifest || !sceneRef.current || webglUnavailable) return;
     const scene = sceneRef.current;
     const loader = new GLTFLoader();
     const startTs = performance.now();
     let cancelled = false;
 
+    const activeIds = new Set(activeStructures.map((s) => s.structure_id));
+    // Dispose & remove meshes no longer in the active region / side selection (free GPU memory!)
+    loadedObjectsRef.current.forEach((obj, sid) => {
+      if (!activeIds.has(sid)) {
+        scene.remove(obj);
+        disposeObject3D(obj);
+        loadedObjectsRef.current.delete(sid);
+      }
+    });
+
     const toLoad = activeStructures.filter((s) => !loadedObjectsRef.current.has(s.structure_id));
+    let done = activeStructures.length - toLoad.length;
+    let failed = 0;
+    setLoadedCount(done);
+    setFailedCount(0);
+
     if (toLoad.length === 0) {
-      setLoadedCount(activeStructures.length);
+      setRenderedIdsVersion((v) => v + 1);
+      frameCameraToEntries(activeStructures, 'anterior');
       return;
     }
 
-    let done = activeStructures.length - toLoad.length;
     const loadOne = (entry: AnatomyStructureEntry) =>
       new Promise<void>((resolve) => {
         loader.load(
           entry.glb_relative_url,
           (gltf) => {
             if (cancelled) {
+              disposeObject3D(gltf.scene);
               resolve();
               return;
             }
@@ -392,14 +592,8 @@ export const RealAnatomy3DAtlas: React.FC = () => {
                   system: entry.system,
                 };
                 const oldMat = mesh.material as THREE.MeshStandardMaterial;
-                const colorHex =
-                  entry.system === 'Skeletal System'
-                    ? 0xe8e0ce
-                    : entry.system === 'Muscular System'
-                      ? 0xb54b4b
-                      : 0xc42c34;
                 const mat = new THREE.MeshStandardMaterial({
-                  color: colorHex,
+                  color: systemColorHex(entry.system),
                   roughness: entry.system === 'Skeletal System' ? 0.55 : 0.62,
                   metalness: 0.04,
                   side: THREE.DoubleSide,
@@ -415,7 +609,13 @@ export const RealAnatomy3DAtlas: React.FC = () => {
             resolve();
           },
           undefined,
-          () => resolve()
+          () => {
+            if (!cancelled) {
+              failed += 1;
+              setFailedCount(failed);
+            }
+            resolve();
+          }
         );
       });
 
@@ -427,438 +627,546 @@ export const RealAnatomy3DAtlas: React.FC = () => {
       }
       if (!cancelled) {
         setLoadMs(Math.round(performance.now() - startTs));
-        focusCameraOnBounds(getActiveCenter(), 'anterior', sideFilter === 'both' ? 1.15 : 0.85);
+        setRenderedIdsVersion((v) => v + 1);
+        frameCameraToEntries(activeStructures, 'anterior');
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [manifest, activeStructures, sideFilter, focusCameraOnBounds, getActiveCenter]);
+  }, [regionManifest, activeStructures, webglUnavailable, frameCameraToEntries]);
 
-  // 4. Sync visibility, layer opacity, isolation & selection highlight onto Three.js meshes
+  // 5. Sync visibility, layer opacity, isolation & selection highlight onto Three.js meshes
   useEffect(() => {
     loadedObjectsRef.current.forEach((obj, sid) => {
       const sys = obj.userData.system as string;
-      const lat = obj.userData.laterality as string;
-      const sideOk = sideFilter === 'both' || lat === sideFilter;
+      const lat = obj.userData.laterality as AtlasSide12;
+      const sideOk = matchesSide12(lat, sideFilter);
       const sysOk = visibleSystems[sys] !== false;
       const hidden = Boolean(hiddenIds[sid]);
       const isolatedOk = !isolatedId || isolatedId === sid;
 
       obj.visible = sideOk && sysOk && !hidden && isolatedOk;
 
-      const isSelected = selectedId === sid;
-      const isQuizTarget =
-        spotterMode === 'identify_3d' && activeQuiz?.structureId === sid;
+      const isSelected =
+        sid === selectedId ||
+        (activeQuiz && spotterMode === 'identify_3d' && sid === activeQuiz.structureId);
 
       obj.traverse((child) => {
         if ((child as THREE.Mesh).isMesh) {
-          const mat = (child as THREE.Mesh).material as THREE.MeshStandardMaterial;
+          const mesh = child as THREE.Mesh;
+          const mat = mesh.material as THREE.MeshStandardMaterial;
           if (!mat) return;
-          const targetOpacity =
-            sys === 'Muscular System' && !isSelected && !isQuizTarget ? muscleOpacity : 1.0;
-          mat.transparent = targetOpacity < 0.99;
-          mat.opacity = targetOpacity;
-          if (isQuizTarget) {
-            mat.emissive.setHex(0x1f7a53);
-            mat.emissiveIntensity = 0.55;
-          } else if (isSelected) {
-            mat.emissive.setHex(0x2c6aa0);
-            mat.emissiveIntensity = 0.45;
-          } else {
-            mat.emissive.setHex(0x000000);
-            mat.emissiveIntensity = 0;
-          }
+          const isMuscle = sys === 'Muscular System';
+          mat.transparent = isMuscle && muscleOpacity < 0.99;
+          mat.opacity = isMuscle ? muscleOpacity : 1.0;
+          mat.emissive.setHex(isSelected ? 0x1e6091 : 0x000000);
+          mat.emissiveIntensity = isSelected ? 0.55 : 0.0;
+          mat.needsUpdate = true;
         }
       });
     });
-  }, [sideFilter, visibleSystems, hiddenIds, isolatedId, selectedId, muscleOpacity, spotterMode, activeQuiz]);
+    setRenderedIdsVersion((v) => v + 1);
+  }, [sideFilter, visibleSystems, hiddenIds, isolatedId, selectedId, muscleOpacity, activeQuiz, spotterMode]);
 
-  // Record Spotter SRS / weakness stat
-  const recordSpotterOutcome = useCallback((structureId: string, correct: boolean) => {
-    setSpotterStats((prev) => {
-      const cur = prev[structureId] ?? { attempts: 0, wrong: 0, nextDueIso: new Date().toISOString() };
-      const nextDays = correct ? Math.min(30, Math.max(1, (cur.attempts - cur.wrong + 1) * 2)) : 1;
-      const updated: Record<string, SpotterStatRecord> = {
-        ...prev,
-        [structureId]: {
-          attempts: cur.attempts + 1,
-          wrong: cur.wrong + (correct ? 0 : 1),
-          nextDueIso: new Date(Date.now() + nextDays * 86400_000).toISOString(),
-        },
-      };
-      try {
-        localStorage.setItem(SPOTTER_STATS_KEY, JSON.stringify(updated));
-      } catch {
-        // ignore quota errors
-      }
-      return updated;
-    });
-  }, []);
-
-  // Build quiz card for verified structures ONLY
-  const generateNextQuiz = useCallback(
-    (mode: SpotterMode) => {
-      if (activeStructures.length === 0) return;
-      setQuizFeedback(null);
-
-      const muscles = activeStructures.filter((s) => s.system === 'Muscular System');
-      const wrongPool = activeStructures.filter((s) => (spotterStats[s.structure_id]?.wrong ?? 0) > 0);
-      const pool = mode === 'wrong_review' && wrongPool.length > 0 ? wrongPool : activeStructures;
-
-      const pick = pool[Math.floor(Math.random() * pool.length)];
-
-      if (mode === 'hide_name_click' || mode === 'timed_spotter' || mode === 'wrong_review') {
-        setNameDisplay('hidden');
-        setActiveQuiz({
-          id: `q_${Date.now()}`,
-          structureId: pick.structure_id,
-          prompt: `請在 3D 模型中點選「${pick.name_zh}（${pick.name_en}）」`,
-          correctAnswer: pick.structure_id,
-          clickTargetStructureId: pick.structure_id,
-          explanation: `${pick.name_zh}（${pick.name_en}）屬於 ${pick.system}，FMA: ${pick.fma_ids.join(', ')}。`,
-        });
-        return;
-      }
-
-      if (mode === 'identify_3d') {
-        setNameDisplay('hidden');
-        const distractors = activeStructures
-          .filter((s) => s.group_id !== pick.group_id)
-          .sort(() => Math.random() - 0.5)
-          .slice(0, 3);
-        const options = [pick, ...distractors]
-          .sort(() => Math.random() - 0.5)
-          .map((s) => `${s.name_zh} (${s.name_en})`);
-        focusCameraOnBounds(pick.centroid_m, 'anterior', 0.55);
-        setActiveQuiz({
-          id: `q_${Date.now()}`,
-          structureId: pick.structure_id,
-          prompt: '請問 3D 場景中以綠色高亮標示的解剖構造為何？',
-          options,
-          correctAnswer: `${pick.name_zh} (${pick.name_en})`,
-          explanation: `正確答案：${pick.name_zh}（${pick.name_en}）。${pick.education.clinical_correlation ?? ''}`,
-        });
-        return;
-      }
-
-      if (mode === 'muscle_oi' && muscles.length > 0) {
-        const m = muscles[Math.floor(Math.random() * muscles.length)];
-        const distractors = muscles
-          .filter((x) => x.group_id !== m.group_id && x.education.insertion)
-          .sort(() => Math.random() - 0.5)
-          .slice(0, 3)
-          .map((x) => x.education.insertion!);
-        const options = [...new Set([m.education.insertion!, ...distractors])].sort(
-          () => Math.random() - 0.5
-        );
-        setSelectedId(m.structure_id);
-        focusCameraOnBounds(m.centroid_m, 'anterior', 0.52);
-        setActiveQuiz({
-          id: `q_${Date.now()}`,
-          structureId: m.structure_id,
-          prompt: `【肌肉起止點測驗】關於「${m.name_zh}（${m.name_en}）」的止點（Insertion），下列何者正確？`,
-          options,
-          correctAnswer: m.education.insertion!,
-          explanation: `起點：${m.education.origin}｜止點：${m.education.insertion}（來源：${m.education.sources?.join(', ')}）`,
-        });
-        return;
-      }
-
-      if (mode === 'innervation' && muscles.length > 0) {
-        const m = muscles[Math.floor(Math.random() * muscles.length)];
-        const allNerves = [
-          'Axillary nerve (C5, C6)',
-          'Suprascapular nerve (C5, C6)',
-          'Musculocutaneous nerve (C5, C6)',
-          'Radial nerve (C6, C7, C8)',
-          'Upper and lower subscapular nerves (C5, C6)',
-        ];
-        const options = [
-          m.education.innervation!,
-          ...allNerves.filter((n) => n !== m.education.innervation).slice(0, 3),
-        ].sort(() => Math.random() - 0.5);
-        setSelectedId(m.structure_id);
-        focusCameraOnBounds(m.centroid_m, 'anterior', 0.52);
-        setActiveQuiz({
-          id: `q_${Date.now()}`,
-          structureId: m.structure_id,
-          prompt: `【神經支配測驗】「${m.name_zh}（${m.name_en}）」主要由哪一條神經支配？`,
-          options,
-          correctAnswer: m.education.innervation!,
-          explanation: `${m.name_zh} 由 ${m.education.innervation} 支配；主要動作：${m.education.action}。`,
-        });
-        return;
-      }
-
-      if (mode === 'clinical_injury' && muscles.length > 0) {
-        const m = muscles[Math.floor(Math.random() * muscles.length)];
-        const options = [
-          `${m.name_zh} (${m.name_en})`,
-          ...muscles
-            .filter((x) => x.group_id !== m.group_id)
-            .slice(0, 3)
-            .map((x) => `${x.name_zh} (${x.name_en})`),
-        ].sort(() => Math.random() - 0.5);
-        setActiveQuiz({
-          id: `q_${Date.now()}`,
-          structureId: m.structure_id,
-          prompt: `【臨床神經損傷情境】${m.education.clinical_correlation} 請問上述表現最直接對應下列哪條經驗證之肌肉？`,
-          options,
-          correctAnswer: `${m.name_zh} (${m.name_en})`,
-          explanation: `支配神經：${m.education.innervation}｜動作：${m.education.action}`,
-        });
-      }
+  // Helper: record formal stat ONLY when NOT in testMode and NOT duplicate submission
+  const recordAttempt = useCallback(
+    (structureId: string, correct: boolean) => {
+      if (testMode) return;
+      setSpotterStats((prev) => {
+        const cur = prev[structureId] ?? { attempts: 0, wrong: 0, nextDueIso: new Date().toISOString() };
+        const nextDays = correct ? 3 : 1;
+        const nextDue = new Date(Date.now() + nextDays * 86400_000).toISOString();
+        const updated = {
+          ...prev,
+          [structureId]: {
+            attempts: cur.attempts + 1,
+            wrong: cur.wrong + (correct ? 0 : 1),
+            nextDueIso: nextDue,
+          },
+        };
+        try {
+          localStorage.setItem(SPOTTER_STATS_KEY, JSON.stringify(updated));
+        } catch {
+          // ignore
+        }
+        return updated;
+      });
     },
-    [activeStructures, spotterStats, focusCameraOnBounds]
+    [testMode]
   );
 
-  // Timed Spotter countdown
-  useEffect(() => {
-    if (spotterMode !== 'timed_spotter' || timedLeftSec <= 0) return;
-    const id = window.setInterval(() => setTimedLeftSec((t) => Math.max(0, t - 1)), 1000);
-    return () => window.clearInterval(id);
-  }, [spotterMode, timedLeftSec]);
+  // Build quiz card for item at idx in pool
+  const openQuizCard = useCallback(
+    (pool: AnatomyStructureEntry[], idx: number, mode: SpotterMode) => {
+      const target = pool[idx];
+      if (!target) return;
+      // Verify target is rendered & visible before starting countdown
+      const obj = loadedObjectsRef.current.get(target.structure_id);
+      if (!obj || !obj.visible) {
+        setQuizNotice('目標構造尚未在畫面可見，無法計分出題。請確認該系統未隱藏。');
+        return;
+      }
 
-  // 5. Raycaster click / Apple Pencil tap selection
+      setQuizSubmitted(false);
+      setQuizFeedback(null);
+      setSelectedId(mode === 'hide_name_click' ? null : target.structure_id);
+      frameCameraToEntries([target], 'anterior');
+
+      if (mode === 'hide_name_click') {
+        setActiveQuiz({
+          id: `q_${target.structure_id}_${idx}`,
+          structureId: target.structure_id,
+          prompt: `請在 3D 畫面中直接點選：${target.name_zh}（${target.name_en}）`,
+          correctAnswer: `${target.name_zh} (${target.name_en})`,
+          explanation: target.education.clinical_correlation || `${target.name_zh}（${target.fma_ids.join(', ')}）`,
+          clickTargetStructureId: target.structure_id,
+        });
+      } else {
+        const distractors = pool
+          .filter((s) => s.structure_id !== target.structure_id)
+          .slice(0, 3)
+          .map((s) => `${s.name_zh} (${s.name_en})`);
+        const correctLabel = `${target.name_zh} (${target.name_en})`;
+        const options = [correctLabel, ...distractors].sort(() => Math.random() - 0.5);
+        setActiveQuiz({
+          id: `q_${target.structure_id}_${idx}`,
+          structureId: target.structure_id,
+          prompt: '請辨認 3D 畫面中藍色高亮的解剖構造名稱（不得依檔名猜測）：',
+          options,
+          correctAnswer: correctLabel,
+          explanation: target.education.clinical_correlation || `${target.name_zh}（${target.fma_ids.join(', ')}）`,
+        });
+      }
+      if (mode === 'timed_spotter') {
+        setTimedLeftSec(20);
+      }
+    },
+    [frameCameraToEntries]
+  );
+
+  // Start a quiz round (max 10 questions, strictly from `eligibleAtlas12` pool!)
+  const startQuizRound = useCallback(
+    (mode: SpotterMode) => {
+      setQuizNotice(null);
+      if (mode === 'explore') {
+        setSpotterMode('explore');
+        setActiveQuiz(null);
+        setQuizFeedback(null);
+        return;
+      }
+      if (eligibleQuizStructures.length === 0) {
+        setSpotterMode('explore');
+        setActiveQuiz(null);
+        setQuizNotice(
+          `目前分區「${regionManifest?.name_zh ?? activeRegionId}」尚無「已載入可見且本人已核對」的可出題構造（待核對 ${
+            visibleStructures.length
+          } 項）。請先點選構造並按「本人標記為已核對」，或切換至已核對的上肢分區。`
+        );
+        return;
+      }
+      const shuffled = [...eligibleQuizStructures].sort(() => Math.random() - 0.5).slice(0, 10);
+      setSpotterMode(mode);
+      setQuizPool(shuffled);
+      setQuizIndex(0);
+      setTimedScore({ correct: 0, total: 0 });
+      openQuizCard(shuffled, 0, mode);
+    },
+    [eligibleQuizStructures, regionManifest, activeRegionId, visibleStructures.length, openQuizCard]
+  );
+
+  // Countdown timer for timed_spotter (only ticks when target is loaded & not yet submitted)
+  useEffect(() => {
+    if (spotterMode !== 'timed_spotter' || !activeQuiz || quizSubmitted || timedLeftSec <= 0) return;
+    const t = window.setTimeout(() => setTimedLeftSec((s) => Math.max(0, s - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [spotterMode, activeQuiz, quizSubmitted, timedLeftSec]);
+
+  useEffect(() => {
+    if (spotterMode === 'timed_spotter' && activeQuiz && !quizSubmitted && timedLeftSec === 0) {
+      setQuizSubmitted(true);
+      setTimedScore((sc) => ({ ...sc, total: sc.total + 1 }));
+      recordAttempt(activeQuiz.structureId, false);
+      setQuizFeedback({ ok: false, text: `時間到！正確答案：${activeQuiz.correctAnswer}｜${activeQuiz.explanation}` });
+    }
+  }, [spotterMode, activeQuiz, quizSubmitted, timedLeftSec, recordAttempt]);
+
+  // 6. Raycast click / tap on actual canvas bounding rect (handles touch, hidden & transparent meshes)
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     pointerDownPosRef.current = { x: e.clientX, y: e.clientY };
   };
 
   const handleCanvasPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!pointerDownPosRef.current || !mountRef.current || !cameraRef.current) return;
-    const dist = Math.hypot(
-      e.clientX - pointerDownPosRef.current.x,
-      e.clientY - pointerDownPosRef.current.y
-    );
+    if (!pointerDownPosRef.current || !rendererRef.current || !cameraRef.current || !sceneRef.current) return;
+    const dx = e.clientX - pointerDownPosRef.current.x;
+    const dy = e.clientY - pointerDownPosRef.current.y;
     pointerDownPosRef.current = null;
-    if (dist > 7) return; // User was orbiting/panning, not tapping to select
+    if (Math.hypot(dx, dy) > 8) return; // drag orbit, not tap/click
 
-    const rect = mountRef.current.getBoundingClientRect();
+    const rect = rendererRef.current.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
     const ndc = new THREE.Vector2(
       ((e.clientX - rect.left) / rect.width) * 2 - 1,
       -((e.clientY - rect.top) / rect.height) * 2 + 1
     );
-
-    const visibleMeshes: THREE.Object3D[] = [];
-    loadedObjectsRef.current.forEach((obj) => {
-      if (obj.visible) visibleMeshes.push(obj);
-    });
-
     raycasterRef.current.setFromCamera(ndc, cameraRef.current);
-    const hits = raycasterRef.current.intersectObjects(visibleMeshes, true);
-    if (hits.length === 0) return;
 
-    const hitSid = hits[0].object.userData.structureId as string | undefined;
-    if (!hitSid) return;
+    const visibleRoots: THREE.Object3D[] = [];
+    loadedObjectsRef.current.forEach((obj) => {
+      if (obj.visible) visibleRoots.push(obj);
+    });
+    const hits = raycasterRef.current.intersectObjects(visibleRoots, true);
+    const hitObj = hits.find((h) => h.object.visible && h.object.userData?.structureId);
+    if (!hitObj) return;
 
-    setSelectedId(hitSid);
+    const sid = hitObj.object.userData.structureId as string;
 
-    // If inside a 3D click-spotter mode, grade the tap immediately!
-    if (activeQuiz?.clickTargetStructureId) {
-      const ok = hitSid === activeQuiz.clickTargetStructureId;
-      recordSpotterOutcome(activeQuiz.clickTargetStructureId, ok);
-      if (spotterMode === 'timed_spotter') {
-        setTimedScore((s) => ({ correct: s.correct + (ok ? 1 : 0), total: s.total + 1 }));
-      }
-      const clickedEntry = manifest?.structures.find((s) => s.structure_id === hitSid);
+    if (spotterMode === 'hide_name_click' && activeQuiz && !quizSubmitted) {
+      const ok = sid === activeQuiz.clickTargetStructureId;
+      setQuizSubmitted(true);
+      setTimedScore((sc) => ({ correct: sc.correct + (ok ? 1 : 0), total: sc.total + 1 }));
+      recordAttempt(activeQuiz.structureId, ok);
+      const clickedEntry = regionManifest?.structures.find((s) => s.structure_id === sid);
       setQuizFeedback({
         ok,
         text: ok
-          ? `答對！${activeQuiz.explanation}`
-          : `點選錯誤：您點到的是「${clickedEntry?.name_zh ?? hitSid}（${clickedEntry?.name_en ?? ''}）」。${activeQuiz.explanation}`,
+          ? `點選正確！${activeQuiz.correctAnswer}｜${activeQuiz.explanation}`
+          : `您點選了「${clickedEntry?.name_zh ?? sid}」，正確目標為「${activeQuiz.correctAnswer}」。${activeQuiz.explanation}`,
       });
+      setSelectedId(activeQuiz.structureId);
+      return;
     }
+
+    setSelectedId(sid);
   };
 
-  const handleToggleFullscreen = async () => {
-    const el = containerRef.current;
-    if (!el) return;
-    try {
-      if (!document.fullscreenElement) {
-        await el.requestFullscreen();
-        setIsFullscreen(true);
-      } else {
-        await document.exitFullscreen();
-        setIsFullscreen(false);
+  // Manual review toggle for a structure (never auto-conflates conversion with manual verification!)
+  const toggleManualReview = (structureId: string, currentlyReviewed: boolean) => {
+    setManualReviews((prev) => {
+      const next = { ...prev, [structureId]: !currentlyReviewed };
+      try {
+        localStorage.setItem(MANUAL_REVIEWS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
       }
-    } catch {
-      setIsFullscreen((v) => !v);
+      return next;
+    });
+  };
+
+  // Offline Pack actions
+  const handleDownloadRegionOffline = async (regionSummary: CatalogRegionSummary) => {
+    setOfflineMsg(null);
+    setOfflineBusyRegion(regionSummary.region_id);
+    const ctrl = new AbortController();
+    offlineAbortRef.current = ctrl;
+    try {
+      const res = await fetch(regionSummary.manifest_url, { signal: ctrl.signal });
+      if (!res.ok) throw new Error(`無法讀取分區清單 (HTTP ${res.status})`);
+      const m = (await res.json()) as RegionManifest;
+      const files = m.structures.map((s) => ({
+        url: s.glb_relative_url,
+        sha256: s.glb_sha256 ?? '',
+        bytes: s.glb_bytes,
+        structure_id: s.structure_id,
+      }));
+      const state = await downloadAnatomyRegionPack({
+        regionId: regionSummary.region_id,
+        manifestUrl: regionSummary.manifest_url,
+        manifestVersion: m.manifest_version,
+        files,
+        signal: ctrl.signal,
+        onProgress: (done, total, bytes) => setOfflineProgress({ done, total, bytes }),
+      });
+      setOfflineStore(loadOfflineMetaStore());
+      setOfflineMsg(
+        state.verifiedComplete
+          ? `✓ 已完成「${regionSummary.name_zh}」離線包下載並通過 SHA-256 完整性校驗（${state.downloadedUrls.length} 檔，${formatMb(state.downloadedBytes)}）。`
+          : state.lastError || '下載尚未完成，可隨時續傳。'
+      );
+    } catch (err) {
+      setOfflineMsg(`下載中斷：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      offlineAbortRef.current = null;
+      setOfflineBusyRegion(null);
+      setOfflineProgress(null);
     }
   };
 
-  const weaknessList = useMemo(() => {
-    if (!manifest) return [];
-    return Object.entries(spotterStats)
-      .filter(([, st]) => st.wrong > 0)
-      .sort((a, b) => b[1].wrong - a[1].wrong)
-      .map(([sid, st]) => ({
-        structure: manifest.structures.find((s) => s.structure_id === sid),
-        ...st,
-      }))
-      .filter((x) => x.structure);
-  }, [manifest, spotterStats]);
-
-  if (loadError) {
-    return (
-      <div className="card notice-banner notice-warn">
-        3D 解剖清單載入失敗：{loadError}
-      </div>
+  const handleVerifyRegionOffline = async (regionId: string, nameZh: string) => {
+    const res = await verifyAnatomyRegionOfflineIntegrity(regionId);
+    setOfflineStore(loadOfflineMetaStore());
+    setOfflineMsg(
+      res.complete
+        ? `✓ 「${nameZh}」離線完整性通過（${res.presentCount}/${res.expectedCount} 檔 SHA-256 吻合）。`
+        : `⚠ 「${nameZh}」離線檔案不完整（${res.presentCount}/${res.expectedCount}，缺 ${res.missingUrls.length} 檔），請點「續傳／補齊」。`
     );
-  }
+  };
+
+  const handleDeleteRegionOffline = async (regionId: string, nameZh: string) => {
+    const res = await deleteAnatomyRegionPack(regionId);
+    setOfflineStore(loadOfflineMetaStore());
+    setOfflineMsg(
+      `已刪除「${nameZh}」離線快取 ${res.deletedCount} 檔${
+        res.preservedSharedCount > 0 ? `（保留 ${res.preservedSharedCount} 個其他已下載分區共用之跨區檔案）` : ''
+      }。`
+    );
+  };
+
+  const activeCatalogSummary = catalog?.regions.find((r) => r.region_id === activeRegionId) ?? null;
+  const pendingReviewCount = Math.max(0, activeStructures.length - activeStructures.filter((s) => reviewedIdSet.has(s.structure_id)).length);
+  const missingCount = regionManifest?.missing_structures.length ?? activeCatalogSummary?.missing_count ?? 0;
 
   return (
-    <div
-      ref={containerRef}
-      className="stack-md"
-      style={
-        isFullscreen
-          ? { background: 'var(--bg-canvas)', padding: 16, overflow: 'auto', height: '100dvh' }
-          : undefined
-      }
-    >
-      {/* Top Status & Search Bar */}
+    <div ref={containerRef} className="stack-md" id="real-anatomy-3d-atlas">
+      {/* Top Attribution & Global Whole-Body Summary */}
       <div className="card stack-sm">
-        <div className="row-between">
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
           <div>
             <h2 className="section-title" style={{ margin: 0 }}>
-              真實 3D 人體解剖圖譜｜第一階段：上肢解剖（BodyParts3D 4.0 · CC BY 4.0）
+              <Layers size={18} /> 全身分區 3D 真實解剖圖譜（BodyParts3D 4.0 · CC BY 4.0）
             </h2>
-            <span className="small muted">
-              已載入真實 GLB：{loadedCount} / {activeStructures.length} 個（總計 {manifest?.structures.length ?? 0} 雙側構造 · 保留原始解剖空間關係）
-              {loadMs !== null ? ` · 載入耗時 ${loadMs} ms` : ''}
-            </span>
+            <div className="small muted">
+              統一世界座標系（<code>(x/1000, z/1000, -y/1000)</code>，零單體歸零）· 按需載入分區 · 全球唯一構造{' '}
+              <strong>{catalog?.global_stats.unique_structure_count ?? '…'}</strong> 項（
+              {catalog ? formatMb(catalog.global_stats.total_unique_glb_bytes) : '…'}）
+            </div>
           </div>
-          <div className="row" style={{ gap: 6 }}>
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
             <button
-              id="btn-missing-structures"
-              className="btn btn-sm"
+              id="btn-atlas-offline-drawer"
+              className={`btn btn-sm ${showOfflineDrawer ? 'btn-primary' : ''}`}
+              style={{ minHeight: 38 }}
+              onClick={() => setShowOfflineDrawer((v) => !v)}
+            >
+              <HardDrive size={14} /> iPad 分區離線包
+            </button>
+            <button
+              id="btn-atlas-missing-drawer"
+              className={`btn btn-sm ${showMissingDrawer ? 'btn-primary' : ''}`}
+              style={{ minHeight: 38 }}
               onClick={() => setShowMissingDrawer((v) => !v)}
             >
-              <AlertTriangle size={14} /> 缺失構造清單（{missingList.length}）
-            </button>
-            <button className="btn btn-sm" onClick={handleToggleFullscreen}>
-              {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-              {isFullscreen ? '退出全螢幕' : '全螢幕'}
-            </button>
-          </div>
-        </div>
-
-        {/* Search & Locate + Laterality + Layer Controls */}
-        <div className="row" style={{ gap: 8 }}>
-          <div style={{ position: 'relative', flex: 1, minWidth: 220 }}>
-            <div className="row" style={{ gap: 6 }}>
-              <Search size={15} color="var(--text-muted)" />
-              <input
-                id="input-anatomy-search"
-                className="input"
-                placeholder="搜尋中英文名稱或 FMA ID（如：Supraspinatus、鎖骨、Humerus）..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-            </div>
-            {searchMatches.length > 0 && (
-              <div
-                className="card stack-sm"
-                style={{
-                  position: 'absolute',
-                  top: 44,
-                  left: 0,
-                  right: 0,
-                  zIndex: 30,
-                  padding: 8,
-                }}
-              >
-                {searchMatches.map((m) => (
-                  <button
-                    key={m.structure_id}
-                    className="btn btn-sm"
-                    style={{ justifyContent: 'space-between' }}
-                    onClick={() => {
-                      if (sideFilter !== 'both' && m.laterality !== sideFilter) {
-                        setSideFilter('both');
-                      }
-                      setSelectedId(m.structure_id);
-                      setSearchQuery('');
-                      focusCameraOnBounds(m.centroid_m, 'anterior', 0.48);
-                    }}
-                  >
-                    <span>
-                      {m.name_zh} ({m.name_en})
-                    </span>
-                    <span className="badge">{m.system.split(' ')[0]}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="row" style={{ gap: 4 }}>
-            <button
-              className={`btn btn-sm ${sideFilter === 'right' ? 'btn-primary' : ''}`}
-              onClick={() => setSideFilter('right')}
-            >
-              右側上肢
-            </button>
-            <button
-              className={`btn btn-sm ${sideFilter === 'left' ? 'btn-primary' : ''}`}
-              onClick={() => setSideFilter('left')}
-            >
-              左側上肢
-            </button>
-            <button
-              className={`btn btn-sm ${sideFilter === 'both' ? 'btn-primary' : ''}`}
-              onClick={() => setSideFilter('both')}
-            >
-              雙側對照
-            </button>
-          </div>
-        </div>
-
-        {/* Layer & Viewpoint Controls */}
-        <div className="row-between">
-          <div className="row" style={{ gap: 6 }}>
-            <button
-              className={`btn btn-sm ${visibleSystems['Skeletal System'] ? 'btn-active' : ''}`}
-              onClick={() =>
-                setVisibleSystems((v) => ({ ...v, 'Skeletal System': !v['Skeletal System'] }))
-              }
-            >
-              骨骼系統
-            </button>
-            <button
-              className={`btn btn-sm ${visibleSystems['Muscular System'] ? 'btn-active' : ''}`}
-              onClick={() =>
-                setVisibleSystems((v) => ({ ...v, 'Muscular System': !v['Muscular System'] }))
-              }
-            >
-              肌肉系統
-            </button>
-            <button
-              className={`btn btn-sm ${visibleSystems['Cardiovascular System'] ? 'btn-active' : ''}`}
-              onClick={() =>
-                setVisibleSystems((v) => ({
-                  ...v,
-                  'Cardiovascular System': !v['Cardiovascular System'],
-                }))
-              }
-            >
-              動脈血管
+              <AlertTriangle size={14} /> 缺模型清單 ({missingCount})
             </button>
             <button
               className="btn btn-sm"
-              onClick={() =>
-                setVisibleSystems({
-                  'Skeletal System': true,
-                  'Muscular System': !visibleSystems['Muscular System'],
-                  'Cardiovascular System': true,
-                })
-              }
+              style={{ minHeight: 38 }}
+              onClick={() => {
+                if (!document.fullscreenElement && containerRef.current?.requestFullscreen) {
+                  void containerRef.current.requestFullscreen();
+                  setIsFullscreen(true);
+                } else if (document.fullscreenElement) {
+                  void document.exitFullscreen();
+                  setIsFullscreen(false);
+                }
+              }}
             >
-              <Layers size={14} /> 骨骼／肌肉快速切換
+              {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              {isFullscreen ? '離開全螢幕' : '全螢幕'}
             </button>
-            <label className="row small muted" style={{ gap: 6 }}>
+          </div>
+        </div>
+
+        {/* 8-Region On-Demand Selector Tabs */}
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }} role="tablist" aria-label="全身八大解剖分區">
+          {(catalog?.regions ?? []).map((r) => {
+            const isActive = r.region_id === activeRegionId;
+            const offlineReady = offlineStore[r.region_id]?.verifiedComplete;
+            return (
+              <button
+                key={r.region_id}
+                id={`btn-region-${r.region_id}`}
+                role="tab"
+                aria-selected={isActive}
+                className={`btn btn-sm ${isActive ? 'btn-primary' : ''}`}
+                style={{ minHeight: 40 }}
+                onClick={() => setActiveRegionId(r.region_id)}
+              >
+                {r.name_zh} ({r.structure_count})
+                {offlineReady && <span title="已通過離線校驗"> ✓</span>}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* 4 Separated Status Indicators: 可檢視 / 可練習 / 待核對 / 缺模型 */}
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }} aria-label="分區四態統計">
+          <span className="badge badge-navy">可檢視：{activeStructures.length} 項（已載入 {loadedCount}）</span>
+          <span className="badge badge-ok">可練習：{eligibleQuizStructures.length} 項</span>
+          <span className="badge badge-warn">待核對：{pendingReviewCount} 項</span>
+          <span className="badge badge-danger">缺模型：{missingCount} 項（絕不以幾何體冒充）</span>
+          {loadMs !== null && <span className="small muted">載入耗時：{loadMs} ms</span>}
+          {failedCount > 0 && <span className="badge badge-danger">載入失敗：{failedCount} 項</span>}
+        </div>
+      </div>
+
+      {/* iPad Per-Region Offline Pack Drawer */}
+      {showOfflineDrawer && catalog && (
+        <section className="card stack-sm small" id="atlas-offline-pack-panel">
+          <div className="row-between" style={{ flexWrap: 'wrap', gap: 6 }}>
+            <strong>
+              <HardDrive size={15} style={{ verticalAlign: 'middle' }} /> iPad 分區離線包管理（獨立快取 <code>medatlas-anatomy-pack-v1</code>）
+            </strong>
+            {storageQuota && (
+              <span className="muted">
+                瀏覽器儲存空間：已用 {storageQuota.usageMb} MB ／ 可用配額 {storageQuota.quotaMb} MB
+              </span>
+            )}
+          </div>
+          <div className="muted">
+            僅下載您勾選的分區，不會偷塞未選區域至快取。跨區共用構造（如髖骨、薦骨、脊髓）於刪除單一分區時會自動保留，不影響其他已下載分區。
+          </div>
+          {offlineMsg && <div className="notice-banner notice-ok">{offlineMsg}</div>}
+          {offlineBusyRegion && offlineProgress && (
+            <div className="notice-banner row-between">
+              <span>
+                下載中（{offlineBusyRegion}）：{offlineProgress.done} / {offlineProgress.total} 檔（
+                {formatMb(offlineProgress.bytes)}）
+              </span>
+              <button className="btn btn-sm" onClick={() => offlineAbortRef.current?.abort()}>
+                取消下載
+              </button>
+            </div>
+          )}
+          <div className="grid-2">
+            {catalog.regions.map((r) => {
+              const st = offlineStore[r.region_id];
+              const isBusy = offlineBusyRegion === r.region_id;
+              return (
+                <div key={r.region_id} className="card-subtle stack-xs">
+                  <div className="row-between">
+                    <strong>
+                      {r.name_zh}（{r.structure_count} 檔 · {formatMb(r.total_glb_bytes)}）
+                    </strong>
+                    <span className={`badge ${st?.verifiedComplete ? 'badge-ok' : st ? 'badge-warn' : ''}`}>
+                      {st?.verifiedComplete
+                        ? '已離線可用'
+                        : st
+                          ? `部分 (${st.downloadedUrls.length}/${r.structure_count})`
+                          : '未下載'}
+                    </span>
+                  </div>
+                  <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                    <button
+                      id={`btn-offline-dl-${r.region_id}`}
+                      className="btn btn-sm btn-primary"
+                      disabled={Boolean(offlineBusyRegion)}
+                      onClick={() => void handleDownloadRegionOffline(r)}
+                    >
+                      <Download size={13} /> {isBusy ? '下載中…' : st?.verifiedComplete ? '重新驗證下載' : st ? '續傳／補齊' : '下載此區'}
+                    </button>
+                    {st && (
+                      <>
+                        <button
+                          className="btn btn-sm"
+                          disabled={Boolean(offlineBusyRegion)}
+                          onClick={() => void handleVerifyRegionOffline(r.region_id, r.name_zh)}
+                        >
+                          <RefreshCw size={13} /> 完整性檢查
+                        </button>
+                        <button
+                          id={`btn-offline-del-${r.region_id}`}
+                          className="btn btn-sm"
+                          disabled={Boolean(offlineBusyRegion)}
+                          onClick={() => void handleDeleteRegionOffline(r.region_id, r.name_zh)}
+                        >
+                          <Trash2 size={13} /> 刪除本區
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Missing Structures Drawer (honest disclosure, zero fake primitives) */}
+      {showMissingDrawer && (
+        <section className="card stack-xs small" id="atlas-missing-panel">
+          <strong>本分區確認缺模型項目（BodyParts3D 4.0 原檔無此構造，絕不以幾何體冒充）：</strong>
+          {(regionManifest?.missing_structures ?? []).length === 0 ? (
+            <div className="muted">本分區重點項目均具 BodyParts3D 4.0 真實模型。</div>
+          ) : (
+            (regionManifest?.missing_structures ?? []).map((m) => (
+              <div key={m.group_id} className="card-subtle">
+                <strong>
+                  {m.name_zh} ({m.name_en})
+                </strong>{' '}
+                <span className="badge badge-danger">{m.system}</span>
+                <div className="muted">{m.reason}</div>
+              </div>
+            ))
+          )}
+        </section>
+      )}
+
+      {/* Filter, Camera, Search & Quiz Control Bar */}
+      <div className="card stack-sm">
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+          {/* Side Filter using matchesSide12 */}
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }} role="group" aria-label="側別篩選">
+            <strong className="small">側別：</strong>
+            {([
+              ['both', '雙側與中線'],
+              ['right', '右側＋中線'],
+              ['left', '左側＋中線'],
+            ] as const).map(([val, label]) => (
+              <button
+                key={val}
+                id={`btn-side-${val}`}
+                className={`btn btn-sm ${sideFilter === val ? 'btn-primary' : ''}`}
+                onClick={() => setSideFilter(val)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {/* Camera Views using regionFrame12 */}
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+            <button className="btn btn-sm" onClick={() => frameCameraToEntries(visibleStructures, 'anterior')}>
+              前觀
+            </button>
+            <button className="btn btn-sm" onClick={() => frameCameraToEntries(visibleStructures, 'posterior')}>
+              後觀
+            </button>
+            <button className="btn btn-sm" onClick={() => frameCameraToEntries(visibleStructures, 'lateral')}>
+              側觀
+            </button>
+            <button
+              className="btn btn-sm"
+              onClick={() => {
+                setIsolatedId(null);
+                setHiddenIds({});
+                frameCameraToEntries(activeStructures, 'anterior');
+              }}
+            >
+              <RotateCcw size={13} /> 重新置中與還原
+            </button>
+          </div>
+        </div>
+
+        {/* System Visibility Toggles + Muscle Opacity + Name Display */}
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+            {Object.entries(regionManifest?.stats.systems ?? {}).map(([sys, cnt]) => {
+              const on = visibleSystems[sys] !== false;
+              return (
+                <button
+                  key={sys}
+                  className={`btn btn-sm ${on ? 'btn-primary' : ''}`}
+                  onClick={() => setVisibleSystems((prev) => ({ ...prev, [sys]: !on }))}
+                >
+                  {on ? <Eye size={13} /> : <EyeOff size={13} />} {sys} ({cnt})
+                </button>
+              );
+            })}
+          </div>
+          <div className="row small" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <label className="row" style={{ gap: 4 }}>
               肌肉透明度
               <input
                 type="range"
@@ -869,420 +1177,345 @@ export const RealAnatomy3DAtlas: React.FC = () => {
                 onChange={(e) => setMuscleOpacity(Number(e.target.value))}
               />
             </label>
-          </div>
-
-          <div className="row" style={{ gap: 6 }}>
-            <button
-              className="btn btn-sm"
-              onClick={() =>
-                focusCameraOnBounds(getActiveCenter(), 'anterior', sideFilter === 'both' ? 1.15 : 0.85)
-              }
+            <select
+              className="select"
+              style={{ width: 130 }}
+              value={nameDisplay}
+              onChange={(e) => setNameDisplay(e.target.value as 'bilingual' | 'en' | 'hidden')}
             >
-              前視角
-            </button>
-            <button
-              className="btn btn-sm"
-              onClick={() =>
-                focusCameraOnBounds(getActiveCenter(), 'posterior', sideFilter === 'both' ? 1.15 : 0.85)
-              }
-            >
-              後視角
-            </button>
-            <button
-              className="btn btn-sm"
-              onClick={() =>
-                focusCameraOnBounds(getActiveCenter(), 'lateral', sideFilter === 'both' ? 1.15 : 0.85)
-              }
-            >
-              側視角
-            </button>
-            <button
-              className="btn btn-sm"
-              onClick={() => {
-                setIsolatedId(null);
-                setHiddenIds({});
-                focusCameraOnBounds(getActiveCenter(), 'reset', sideFilter === 'both' ? 1.15 : 0.85);
-              }}
-            >
-              <RotateCcw size={14} /> 恢復視角與顯示
-            </button>
-            <button
-              className="btn btn-sm"
-              onClick={() =>
-                setNameDisplay((m) => (m === 'bilingual' ? 'en' : m === 'en' ? 'hidden' : 'bilingual'))
-              }
-            >
-              {nameDisplay === 'bilingual'
-                ? '名稱：中英'
-                : nameDisplay === 'en'
-                  ? '名稱：純英文'
-                  : '名稱：已隱藏'}
-            </button>
+              <option value="bilingual">中英雙語</option>
+              <option value="en">僅英文</option>
+              <option value="hidden">隱藏名稱</option>
+            </select>
           </div>
         </div>
-      </div>
 
-      {/* Missing Structures Transparent Audit Drawer */}
-      {showMissingDrawer && (
-        <div className="card stack-sm" style={{ borderLeft: '4px solid var(--med-warn)' }}>
-          <div className="row-between">
-            <strong>
-              BodyParts3D 4.0 缺失構造待補清單（{missingList.length} 項上肢周圍神經 — 嚴禁以任意幾何體冒充）
-            </strong>
-            <button className="btn btn-sm" onClick={() => setShowMissingDrawer(false)}>
-              關閉
-            </button>
+        {/* Search & Quiz Mode Bar */}
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <div className="row" style={{ gap: 6, flex: 1, minWidth: 220 }}>
+            <Search size={15} />
+            <input
+              className="input"
+              placeholder="搜尋本區構造（中文、英文或 FMA ID，例如 Femur / 心臟 / FMA7088）..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
           </div>
-          <div className="grid-2">
-            {missingList.map((ms) => (
-              <div key={ms.group_id} className="card-subtle stack-sm small">
-                <div className="row-between">
-                  <strong>
-                    {ms.name_zh}（{ms.name_en}）
-                  </strong>
-                  <span className="badge badge-warn">無 3D 模型</span>
-                </div>
-                <span className="muted">{ms.reason}</span>
-                <span className="muted">
-                  次選評估：Z-Anatomy（{ms.z_anatomy_evaluation.candidate_license}）— {ms.z_anatomy_evaluation.integration_gate}
-                </span>
-              </div>
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            <label className="small row" style={{ gap: 4 }}>
+              <input type="checkbox" checked={testMode} onChange={(e) => setTestMode(e.target.checked)} />
+              測試模式（不改正式紀錄）
+            </label>
+            <button
+              id="btn-atlas-quiz-identify"
+              className={`btn btn-sm ${spotterMode === 'identify_3d' ? 'btn-primary' : ''}`}
+              onClick={() => startQuizRound('identify_3d')}
+            >
+              <BookOpen size={13} /> 辨認出題（最多 10 題）
+            </button>
+            <button
+              id="btn-atlas-quiz-click"
+              className={`btn btn-sm ${spotterMode === 'hide_name_click' ? 'btn-primary' : ''}`}
+              onClick={() => startQuizRound('hide_name_click')}
+            >
+              <Crosshair size={13} /> 反向點選
+            </button>
+            <button
+              id="btn-atlas-quiz-timed"
+              className={`btn btn-sm ${spotterMode === 'timed_spotter' ? 'btn-primary' : ''}`}
+              onClick={() => startQuizRound('timed_spotter')}
+            >
+              <Timer size={13} /> 限時跑台
+            </button>
+            {spotterMode !== 'explore' && (
+              <button className="btn btn-sm" onClick={() => startQuizRound('explore')}>
+                結束測驗
+              </button>
+            )}
+          </div>
+        </div>
+
+        {searchMatches.length > 0 && (
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+            {searchMatches.map((m) => (
+              <button
+                key={m.structure_id}
+                className="btn btn-sm"
+                onClick={() => {
+                  setSelectedId(m.structure_id);
+                  setSearchQuery('');
+                  frameCameraToEntries([m], 'anterior');
+                }}
+              >
+                {m.name_zh} ({m.name_en}) · {m.fma_ids[0]}
+              </button>
             ))}
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Spotter / Anatomy Exam Mode Bar (Section 7) */}
-      <div className="card stack-sm">
-        <div className="row-between">
-          <strong className="small">
-            <Crosshair size={14} style={{ verticalAlign: 'middle' }} /> 解剖跑台與測驗模式（僅納入經驗證之真實 BodyParts3D 構造）
-          </strong>
-          {spotterMode === 'timed_spotter' && (
-            <span className="badge badge-danger">
-              <Timer size={13} /> 剩餘 {timedLeftSec} 秒 · 得分 {timedScore.correct}/{timedScore.total}
-            </span>
-          )}
-        </div>
-        <div className="row" style={{ gap: 6 }}>
-          {(
-            [
-              ['explore', '自由探索'],
-              ['identify_3d', '1. 辨識高亮構造'],
-              ['hide_name_click', '2. 隱藏名稱點選 3D'],
-              ['timed_spotter', '3. 限時跑台 (60s)'],
-              ['muscle_oi', '4. 肌肉起止點'],
-              ['innervation', '5. 神經支配'],
-              ['clinical_injury', '6. 神經損傷情境'],
-              ['wrong_review', '7. 錯題複習'],
-              ['weakness', '8-9. SRS 與弱點分析'],
-            ] as [SpotterMode, string][]
-          ).map(([m, label]) => (
-            <button
-              key={m}
-              className={`btn btn-sm ${spotterMode === m ? 'btn-primary' : ''}`}
-              onClick={() => {
-                setSpotterMode(m);
-                setQuizFeedback(null);
-                if (m === 'explore') {
-                  setActiveQuiz(null);
-                  setNameDisplay('bilingual');
-                } else if (m === 'weakness') {
-                  setActiveQuiz(null);
-                } else {
-                  if (m === 'timed_spotter') {
-                    setTimedLeftSec(60);
-                    setTimedScore({ correct: 0, total: 0 });
-                  }
-                  generateNextQuiz(m);
-                }
-              }}
-            >
-              {label}
+        {quizNotice && (
+          <div className="notice-banner notice-warn small" role="status">
+            <AlertTriangle size={14} style={{ verticalAlign: 'middle' }} /> {quizNotice}
+          </div>
+        )}
+        {loadError && (
+          <div className="notice-banner notice-danger small row-between">
+            <span>{loadError}</span>
+            <button className="btn btn-sm" onClick={() => void loadRegionManifest(activeRegionId)}>
+              重試載入
             </button>
-          ))}
-        </div>
+          </div>
+        )}
+      </div>
 
-        {/* Active Quiz Prompt */}
-        {activeQuiz && spotterMode !== 'explore' && spotterMode !== 'weakness' && (
-          <div className="card-subtle stack-sm">
-            <div className="row-between">
-              <strong>{activeQuiz.prompt}</strong>
-              <button className="btn btn-sm btn-primary" onClick={() => generateNextQuiz(spotterMode)}>
-                下一題 →
-              </button>
-            </div>
-            {activeQuiz.options && (
-              <div className="grid-2">
-                {activeQuiz.options.map((opt) => (
-                  <button
-                    key={opt}
-                    className="option-btn"
-                    onClick={() => {
-                      const ok = opt === activeQuiz.correctAnswer;
-                      recordSpotterOutcome(activeQuiz.structureId, ok);
-                      setQuizFeedback({
-                        ok,
-                        text: ok ? `答對！${activeQuiz.explanation}` : `答錯。${activeQuiz.explanation}`,
-                      });
-                    }}
-                  >
-                    {opt}
+      {/* Main 3D Stage + Inspector / Quiz Sidebar */}
+      <div className="reader-layout">
+        {/* Left: 3D WebGL Viewport (or accessible fallback list if WebGL unavailable) */}
+        <section className="card stack-xs" style={{ padding: 10 }}>
+          {webglUnavailable ? (
+            <div className="stack-sm small" style={{ padding: 16 }}>
+              <strong>此環境不支援 WebGL 3D 繪製，已切換為文字構造清單模式：</strong>
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                {visibleStructures.map((s) => (
+                  <button key={s.structure_id} className="btn btn-sm" onClick={() => setSelectedId(s.structure_id)}>
+                    {s.name_zh} ({s.name_en})
                   </button>
                 ))}
               </div>
-            )}
-            {quizFeedback && (
-              <div className={`notice-banner small ${quizFeedback.ok ? '' : 'notice-warn'}`}>
-                {quizFeedback.ok ? (
-                  <CheckCircle2 size={14} style={{ verticalAlign: 'middle' }} />
-                ) : (
-                  <XCircle size={14} style={{ verticalAlign: 'middle' }} />
-                )}{' '}
-                {quizFeedback.text}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Weakness & SRS Panel */}
-        {spotterMode === 'weakness' && (
-          <div className="card-subtle stack-sm small">
-            <strong>
-              <BarChart3 size={14} style={{ verticalAlign: 'middle' }} /> 個人解剖跑台弱點與 SRS 排程
-            </strong>
-            {weaknessList.length === 0 ? (
-              <span className="muted">尚無跑台錯題紀錄；完成幾題點選或起止點測驗後將自動統計弱點。</span>
-            ) : (
-              weaknessList.map((w) => (
-                <div key={w.structure!.structure_id} className="row-between">
-                  <span>
-                    {w.structure!.name_zh}（{w.structure!.name_en}）
-                  </span>
-                  <span>
-                    答錯 {w.wrong}/{w.attempts} 次 · 下次複習：{w.nextDueIso.slice(0, 10)}
-                  </span>
-                </div>
-              ))
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Main 3D WebGL Canvas + Educational Inspector */}
-      <div className="reader-layout">
-        {/* Left: Real Three.js WebGL Viewport */}
-        <section className="card stack-sm" style={{ padding: 12 }}>
-          <div
-            ref={mountRef}
-            id="medatlas-3d-viewport"
-            onPointerDown={handleCanvasPointerDown}
-            onPointerUp={handleCanvasPointerUp}
-            style={{
-              width: '100%',
-              height: isFullscreen ? '68dvh' : 520,
-              borderRadius: 10,
-              overflow: 'hidden',
-              cursor: 'grab',
-              touchAction: 'none',
-            }}
-          />
-          <div className="row-between small muted">
-            <span>操作：單指／滑鼠拖曳旋轉 · 雙指縮放與平移 · 輕點構造或用 Apple Pencil 點選檢視細節</span>
-            <span>座標軸：+X 病人左側 · +Y 頭側 · +Z 腹側（無單獨置中失真）</span>
-          </div>
+            </div>
+          ) : (
+            <div
+              ref={mountRef}
+              onPointerDown={handleCanvasPointerDown}
+              onPointerUp={handleCanvasPointerUp}
+              style={{
+                width: '100%',
+                height: isFullscreen ? '78vh' : 500,
+                borderRadius: 10,
+                overflow: 'hidden',
+                cursor: spotterMode === 'hide_name_click' ? 'crosshair' : 'grab',
+                touchAction: 'none',
+                position: 'relative',
+              }}
+            />
+          )}
+          {loadingRegion && <div className="small muted">正在按需載入分區清單與真實 GLB 模型…</div>}
         </section>
 
-        {/* Right: Structure List + Traceable Medical Education Panel */}
-        <aside className="card stack-md" style={{ maxHeight: 580, overflowY: 'auto' }}>
-          {selectedStructure ? (
-            <div className="stack-sm">
+        {/* Right: Active Quiz Card OR Structure Inspector & Manual Verification */}
+        <aside className="card stack-sm">
+          {spotterMode !== 'explore' && activeQuiz ? (
+            <div className="stack-sm" id="atlas-active-quiz-panel">
               <div className="row-between">
-                <div>
-                  <h3 className="section-title" style={{ margin: 0 }}>
-                    {nameDisplay === 'hidden'
-                      ? '（名稱已隱藏 — 跑台模式）'
-                      : nameDisplay === 'en'
-                        ? selectedStructure.name_en
-                        : `${selectedStructure.name_zh}`}
-                  </h3>
-                  {nameDisplay === 'bilingual' && (
-                    <span className="small muted">{selectedStructure.name_en}</span>
-                  )}
+                <strong>
+                  3D 跑台測驗 · 第 {quizIndex + 1} / {quizPool.length} 題
+                  {testMode ? '（測試模式）' : ''}
+                </strong>
+                {spotterMode === 'timed_spotter' && (
+                  <span className={`badge ${timedLeftSec <= 5 ? 'badge-danger' : 'badge-navy'}`}>
+                    剩餘 {timedLeftSec} 秒
+                  </span>
+                )}
+              </div>
+              <div className="small muted">
+                得分：{timedScore.correct} / {timedScore.total}（重複提交不重複計分）
+              </div>
+              <div style={{ fontWeight: 600 }}>{activeQuiz.prompt}</div>
+
+              {activeQuiz.options && (
+                <div className="stack-xs">
+                  {activeQuiz.options.map((opt) => (
+                    <button
+                      key={opt}
+                      className="option-btn"
+                      disabled={quizSubmitted}
+                      onClick={() => {
+                        if (quizSubmitted) return;
+                        const ok = opt === activeQuiz.correctAnswer;
+                        setQuizSubmitted(true);
+                        setTimedScore((sc) => ({ correct: sc.correct + (ok ? 1 : 0), total: sc.total + 1 }));
+                        recordAttempt(activeQuiz.structureId, ok);
+                        setQuizFeedback({
+                          ok,
+                          text: ok
+                            ? `答對！${activeQuiz.correctAnswer}｜${activeQuiz.explanation}`
+                            : `答錯：您選了「${opt}」，正確答案為「${activeQuiz.correctAnswer}」。${activeQuiz.explanation}`,
+                        });
+                      }}
+                    >
+                      {opt}
+                    </button>
+                  ))}
                 </div>
-                <span className="badge badge-navy">
-                  {selectedStructure.laterality === 'right' ? '右側 Right' : '左側 Left'}
+              )}
+
+              {!quizSubmitted && spotterMode === 'hide_name_click' && (
+                <div className="small muted">請直接在左側 3D 模型上點選目標構造（交卷後才顯示解析）。</div>
+              )}
+
+              {quizSubmitted && quizFeedback && (
+                <div className={`notice-banner small ${quizFeedback.ok ? 'notice-ok' : 'notice-warn'}`}>
+                  {quizFeedback.ok ? (
+                    <CheckCircle2 size={14} style={{ verticalAlign: 'middle' }} />
+                  ) : (
+                    <XCircle size={14} style={{ verticalAlign: 'middle' }} />
+                  )}{' '}
+                  {quizFeedback.text}
+                </div>
+              )}
+
+              {quizSubmitted && (
+                <button
+                  className="btn btn-sm btn-primary"
+                  onClick={() => {
+                    if (quizIndex + 1 < quizPool.length) {
+                      const nextIdx = quizIndex + 1;
+                      setQuizIndex(nextIdx);
+                      openQuizCard(quizPool, nextIdx, spotterMode);
+                    } else {
+                      setSpotterMode('explore');
+                      setActiveQuiz(null);
+                      setQuizNotice(
+                        `測驗完成！本輪得分 ${timedScore.correct} / ${quizPool.length}${
+                          testMode ? '（測試模式：正式學習紀錄零變更）' : ''
+                        }。`
+                      );
+                    }
+                  }}
+                >
+                  {quizIndex + 1 < quizPool.length ? '下一題 →' : '完成本輪測驗'}
+                </button>
+              )}
+            </div>
+          ) : selectedStructure ? (
+            <div className="stack-sm small" id="atlas-structure-inspector">
+              <div className="row-between">
+                <strong style={{ fontSize: '1rem' }}>
+                  {nameDisplay === 'hidden'
+                    ? '（已隱藏名稱）'
+                    : nameDisplay === 'en'
+                      ? selectedStructure.name_en
+                      : `${selectedStructure.name_zh} (${selectedStructure.name_en})`}
+                </strong>
+                <span className={`badge ${reviewedIdSet.has(selectedStructure.structure_id) ? 'badge-ok' : 'badge-warn'}`}>
+                  {reviewedIdSet.has(selectedStructure.structure_id) ? '已核對（可出題）' : '待核對（僅檢視）'}
                 </span>
               </div>
 
-              {/* Isolate / Hide / Focus buttons */}
-              <div className="row" style={{ gap: 6 }}>
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                <span className="badge badge-navy">{selectedStructure.system}</span>
+                <span className="badge">側別：{selectedStructure.laterality}</span>
+                <span className="badge">{selectedStructure.fma_ids.join(', ')}</span>
+                {selectedStructure.shared_regions && selectedStructure.shared_regions.length > 1 && (
+                  <span className="badge">跨區共用：{selectedStructure.shared_regions.join(' / ')}</span>
+                )}
+              </div>
+
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                 <button
-                  className={`btn btn-sm ${isolatedId === selectedStructure.structure_id ? 'btn-primary' : ''}`}
+                  className="btn btn-sm btn-primary"
                   onClick={() =>
-                    setIsolatedId((cur) =>
-                      cur === selectedStructure.structure_id ? null : selectedStructure.structure_id
+                    toggleManualReview(
+                      selectedStructure.structure_id,
+                      reviewedIdSet.has(selectedStructure.structure_id)
                     )
                   }
                 >
-                  <Eye size={13} /> {isolatedId === selectedStructure.structure_id ? '取消單獨顯示' : '單獨顯示'}
+                  <ShieldCheck size={13} />{' '}
+                  {reviewedIdSet.has(selectedStructure.structure_id) ? '取消核對狀態' : '本人標記為已核對（納入出題）'}
                 </button>
                 <button
                   className="btn btn-sm"
                   onClick={() =>
-                    setHiddenIds((prev) => ({
-                      ...prev,
-                      [selectedStructure.structure_id]: !prev[selectedStructure.structure_id],
-                    }))
+                    setIsolatedId((cur) => (cur === selectedStructure.structure_id ? null : selectedStructure.structure_id))
                   }
                 >
-                  <EyeOff size={13} /> 隱藏此構造
+                  {isolatedId === selectedStructure.structure_id ? '取消單獨顯示' : '單獨顯示'}
                 </button>
                 <button
                   className="btn btn-sm"
-                  onClick={() => focusCameraOnBounds(selectedStructure.centroid_m, 'anterior', 0.45)}
-                >
-                  <Crosshair size={13} /> 聚焦
-                </button>
-              </div>
-
-              {/* Traceable Educational Data (Section 6) */}
-              <div className="stack-sm small">
-                {selectedStructure.education.origin && (
-                  <div className="card-subtle">
-                    <strong>起點 Origin：</strong>
-                    {selectedStructure.education.origin}
-                  </div>
-                )}
-                {selectedStructure.education.insertion && (
-                  <div className="card-subtle">
-                    <strong>止點 Insertion：</strong>
-                    {selectedStructure.education.insertion}
-                  </div>
-                )}
-                {selectedStructure.education.innervation && (
-                  <div className="card-subtle" style={{ borderLeft: '3px solid var(--med-nerve)' }}>
-                    <strong>神經支配 Innervation：</strong>
-                    {selectedStructure.education.innervation}
-                  </div>
-                )}
-                {selectedStructure.education.action && (
-                  <div className="card-subtle">
-                    <strong>主要動作 Action：</strong>
-                    {selectedStructure.education.action}
-                  </div>
-                )}
-                {selectedStructure.education.blood_supply && (
-                  <div className="card-subtle">
-                    <strong>血液供應 Blood Supply：</strong>
-                    {selectedStructure.education.blood_supply}
-                  </div>
-                )}
-                {selectedStructure.education.landmarks && (
-                  <div className="card-subtle">
-                    <strong>解剖標誌 Landmarks：</strong>
-                    {selectedStructure.education.landmarks.join('、')}
-                  </div>
-                )}
-                {selectedStructure.education.articulations && (
-                  <div className="card-subtle">
-                    <strong>關節連接 Articulations：</strong>
-                    {selectedStructure.education.articulations.join('；')}
-                  </div>
-                )}
-                {selectedStructure.education.muscle_attachments && (
-                  <div className="card-subtle">
-                    <strong>肌肉附著 Muscle Attachments：</strong>
-                    {selectedStructure.education.muscle_attachments.join('、')}
-                  </div>
-                )}
-                {selectedStructure.education.course && (
-                  <div className="card-subtle">
-                    <strong>走向 Course：</strong>
-                    {selectedStructure.education.course}
-                  </div>
-                )}
-                {selectedStructure.education.clinical_correlation && (
-                  <div className="card-subtle" style={{ borderLeft: '3px solid var(--med-artery)' }}>
-                    <strong>臨床關聯 Clinical Correlation：</strong>
-                    {selectedStructure.education.clinical_correlation}
-                  </div>
-                )}
-                <div className="small muted">
-                  <BookOpen size={12} style={{ verticalAlign: 'middle' }} /> 來源追溯：
-                  {selectedStructure.education.sources?.join(' · ')}｜FMA：
-                  {selectedStructure.fma_ids.slice(0, 4).join(', ')}｜頂點數：
-                  {selectedStructure.vertex_count.toLocaleString()}
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="notice-banner small">
-              請直接點擊左側 3D 模型中的任一骨骼、肌肉或動脈，或從下方清單選取構造以檢視起止點、神經支配與臨床關聯。
-            </div>
-          )}
-
-          {/* Structure Directory List */}
-          <div className="stack-sm">
-            <strong className="small">本區域已載入構造（{activeStructures.length} 個）</strong>
-            {activeStructures.map((s) => (
-              <div
-                key={s.structure_id}
-                className="row-between card-subtle"
-                style={{
-                  padding: '6px 10px',
-                  borderColor: selectedId === s.structure_id ? 'var(--brand-navy)' : undefined,
-                  cursor: 'pointer',
-                }}
-                onClick={() => {
-                  setSelectedId(s.structure_id);
-                  focusCameraOnBounds(s.centroid_m, 'anterior', 0.48);
-                }}
-              >
-                <span className="small">
-                  {nameDisplay === 'hidden'
-                    ? `[已隱藏] ${s.system.split(' ')[0]}`
-                    : nameDisplay === 'en'
-                      ? s.name_en
-                      : `${s.name_zh} (${s.name_en})`}
-                </span>
-                <button
-                  className="btn btn-sm"
-                  style={{ minHeight: 26, padding: '2px 6px' }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setHiddenIds((prev) => ({ ...prev, [s.structure_id]: !prev[s.structure_id] }));
+                  onClick={() => {
+                    setHiddenIds((prev) => ({ ...prev, [selectedStructure.structure_id]: true }));
+                    setSelectedId(null);
                   }}
                 >
-                  {hiddenIds[s.structure_id] ? <EyeOff size={12} /> : <Eye size={12} />}
+                  隱藏此構造
+                </button>
+                <button className="btn btn-sm" onClick={() => frameCameraToEntries([selectedStructure], 'anterior')}>
+                  聚焦此構造
                 </button>
               </div>
-            ))}
-          </div>
+
+              {selectedStructure.education.origin && (
+                <div>
+                  <strong>起點（Origin）：</strong> {selectedStructure.education.origin}
+                </div>
+              )}
+              {selectedStructure.education.insertion && (
+                <div>
+                  <strong>止點（Insertion）：</strong> {selectedStructure.education.insertion}
+                </div>
+              )}
+              {selectedStructure.education.innervation && (
+                <div>
+                  <strong>神經支配：</strong> {selectedStructure.education.innervation}
+                </div>
+              )}
+              {selectedStructure.education.action && (
+                <div>
+                  <strong>主要動作：</strong> {selectedStructure.education.action}
+                </div>
+              )}
+              {selectedStructure.education.clinical_correlation && (
+                <div className="card-subtle">
+                  <strong>臨床與解剖重點：</strong> {selectedStructure.education.clinical_correlation}
+                </div>
+              )}
+
+              <div className="muted">
+                模型檔案：{formatMb(selectedStructure.glb_bytes)} · {selectedStructure.face_count.toLocaleString()} 三角面 · 來源：BodyParts3D 4.0 (CC BY 4.0)
+              </div>
+              {spotterStats[selectedStructure.structure_id] && (
+                <div className="muted">
+                  個人練習統計：作答 {spotterStats[selectedStructure.structure_id].attempts} 次、錯{' '}
+                  {spotterStats[selectedStructure.structure_id].wrong} 次
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="stack-sm small">
+              <strong>本區構造清單（點擊聚焦或直接點選左側 3D 模型）</strong>
+              <div className="muted">
+                目前分區：{regionManifest?.name_zh ?? activeRegionId} · 顯示 {visibleStructures.length} 項
+              </div>
+              <div style={{ maxHeight: 410, overflowY: 'auto' }} className="stack-xs">
+                {visibleStructures.map((s) => (
+                  <button
+                    key={s.structure_id}
+                    className="btn btn-sm"
+                    style={{ justifyContent: 'space-between', textAlign: 'left' }}
+                    onClick={() => {
+                      setSelectedId(s.structure_id);
+                      frameCameraToEntries([s], 'anterior');
+                    }}
+                  >
+                    <span>
+                      {nameDisplay === 'hidden'
+                        ? '（已隱藏）'
+                        : nameDisplay === 'en'
+                          ? s.name_en
+                          : `${s.name_zh} (${s.name_en})`}
+                    </span>
+                    <span className={`badge ${reviewedIdSet.has(s.structure_id) ? 'badge-ok' : 'badge-warn'}`}>
+                      {reviewedIdSet.has(s.structure_id) ? '可練' : '待核'}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </aside>
       </div>
-
-      {/* Official CC BY 4.0 Attribution Footer (Section 9) */}
-      <footer className="card-subtle row-between small muted">
-        <span>
-          <ShieldCheck size={14} style={{ verticalAlign: 'middle' }} />{' '}
-          <strong>
-            BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International.
-          </strong>{' '}
-          （保留原始解剖座標轉檔為 GLB；缺失神經未以幾何體冒充）
-        </span>
-        <div className="row" style={{ gap: 10 }}>
-          <a href="./anatomy/ATTRIBUTION.md" target="_blank" rel="noreferrer">
-            ATTRIBUTION.md
-          </a>
-          <a href="./anatomy/anatomy-validation-report.md" target="_blank" rel="noreferrer">
-            驗證報告
-          </a>
-          <a href="./anatomy/missing-structures.json" target="_blank" rel="noreferrer">
-            缺失清單
-          </a>
-        </div>
-      </footer>
     </div>
   );
 };

@@ -1,0 +1,638 @@
+{
+  "manifest_version": "stage12-v1",
+  "generated_at": "2026-12-15T10:24:18.581322+00:00",
+  "region_id": "pelvis_perineum",
+  "name_zh": "骨盆與會陰",
+  "name_en": "Pelvis and Perineum",
+  "license_and_source": {
+    "source_name": "BodyParts3D 4.0 (DBCLS / NBDC LSDB Archive)",
+    "download_page": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
+    "license_url": "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html",
+    "license_update_notice": "https://dbarchive.biosciencedbc.jp/update_histories/180",
+    "license": "CC Attribution 4.0 International (CC BY 4.0)",
+    "attribution": "BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International.",
+    "downloaded_at": "2026-12-14T15:56:58.359113+00:00",
+    "modifications": "Official BodyParts3D 4.0 OBJ files were converted to GLB using trimesh with a single unified rigid-body coordinate transform (mm Z-up -> meters Y-up, det=+1) preserving original relative anatomical positions; system-coded vertex/face colors were assigned for clinical legibility."
+  },
+  "bounds_min_m": [
+    -0.14487,
+    -0.06282,
+    -0.00725
+  ],
+  "bounds_max_m": [
+    0.14475,
+    1.03045,
+    0.20038
+  ],
+  "stats": {
+    "structure_count": 10,
+    "total_glb_bytes": 3331184,
+    "total_face_count": 164946,
+    "missing_count": 2,
+    "systems": {
+      "Skeletal System": 3,
+      "Urinary & Endocrine System": 2,
+      "Digestive System": 1,
+      "Cardiovascular System": 4
+    }
+  },
+  "structures": [
+    {
+      "structure_id": "right_hip_bone",
+      "group_id": "hip_bone",
+      "name_en": "Right Hip Bone",
+      "name_zh": "右側髖骨",
+      "laterality": "right",
+      "system": "Skeletal System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb",
+        "pelvis_perineum"
+      ],
+      "fma_ids": [
+        "FMA16586"
+      ],
+      "official_fma_names": [
+        "right hip bone"
+      ],
+      "source_obj_files": [
+        "FJ3152.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/right_hip_bone.glb",
+      "glb_bytes": 49980,
+      "glb_sha256": "1bc53a888eb3354c9b25943a4e1b28cd812f7b596af0e2f947ffd04181441dca",
+      "vertex_count": 1282,
+      "face_count": 2374,
+      "bounds_min_m": [
+        -0.14487,
+        0.75215,
+        0.00112
+      ],
+      "bounds_max_m": [
+        -0.00279,
+        0.95787,
+        0.13902
+      ],
+      "centroid_m": [
+        -0.0761,
+        0.85989,
+        0.07216
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "由髂骨、坐骨與恥骨融合而成，構成髖臼與骨盆帶。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_hip_bone",
+      "group_id": "hip_bone",
+      "name_en": "Left Hip Bone",
+      "name_zh": "左側髖骨",
+      "laterality": "left",
+      "system": "Skeletal System",
+      "region": "Lower Limb",
+      "region_id": "lower_limb",
+      "shared_regions": [
+        "lower_limb",
+        "pelvis_perineum"
+      ],
+      "fma_ids": [
+        "FMA16587"
+      ],
+      "official_fma_names": [
+        "left hip bone"
+      ],
+      "source_obj_files": [
+        "FJ3288.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/lower_limb/left_hip_bone.glb",
+      "glb_bytes": 49072,
+      "glb_sha256": "93040b635fd78273cddb3f8f35be9d1dd0bc6af67596197d4f09dce926dfb8d8",
+      "vertex_count": 1257,
+      "face_count": 2332,
+      "bounds_min_m": [
+        0.00275,
+        0.75195,
+        0.00131
+      ],
+      "bounds_max_m": [
+        0.14475,
+        0.95809,
+        0.13909
+      ],
+      "centroid_m": [
+        0.07623,
+        0.85993,
+        0.0722
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "由髂骨、坐骨與恥骨融合而成，構成髖臼與骨盆帶。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_sacrum",
+      "group_id": "sacrum",
+      "name_en": "Sacrum",
+      "name_zh": "薦骨",
+      "laterality": "midline",
+      "system": "Skeletal System",
+      "region": "Pelvis and Perineum",
+      "region_id": "pelvis_perineum",
+      "shared_regions": [
+        "pelvis_perineum",
+        "back_spine"
+      ],
+      "fma_ids": [
+        "FMA16202"
+      ],
+      "official_fma_names": [
+        "sacrum"
+      ],
+      "source_obj_files": [
+        "FJ3393.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/pelvis_perineum/midline_sacrum.glb",
+      "glb_bytes": 204736,
+      "glb_sha256": "77ec12337eb738127af84c70c69f50c3399b4e9f364fbef0c7acdc6ea06036ea",
+      "vertex_count": 5293,
+      "face_count": 9922,
+      "bounds_min_m": [
+        -0.05959,
+        0.78284,
+        -0.00725
+      ],
+      "bounds_max_m": [
+        0.0582,
+        0.9272,
+        0.0814
+      ],
+      "centroid_m": [
+        -0.00065,
+        0.87532,
+        0.03331
+      ],
+      "simplified": false,
+      "education": {
+        "category": "bone",
+        "clinical_correlation": "由 5 節薦椎融合而成，兩側與髂骨構成薦髂關節。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_urinary_bladder",
+      "group_id": "urinary_bladder",
+      "name_en": "Urinary Bladder",
+      "name_zh": "膀胱",
+      "laterality": "midline",
+      "system": "Urinary & Endocrine System",
+      "region": "Pelvis and Perineum",
+      "region_id": "pelvis_perineum",
+      "shared_regions": [
+        "pelvis_perineum"
+      ],
+      "fma_ids": [
+        "FMA15900"
+      ],
+      "official_fma_names": [
+        "urinary bladder"
+      ],
+      "source_obj_files": [
+        "FJ3149.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/pelvis_perineum/midline_urinary_bladder.glb",
+      "glb_bytes": 5728,
+      "glb_sha256": "ba9afe730b482c61554dd8a25ebdffdcfcae75292ef8f1cb7a4ac15384d8a5c3",
+      "vertex_count": 127,
+      "face_count": 226,
+      "bounds_min_m": [
+        -0.03415,
+        0.78973,
+        0.05653
+      ],
+      "bounds_max_m": [
+        0.03262,
+        0.82999,
+        0.12824
+      ],
+      "centroid_m": [
+        -0.00086,
+        0.81133,
+        0.08374
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "位於恥骨聯合後方腹膜下空間，排尿由副交感骨盆內臟神經（S2–S4）主導。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_rectum",
+      "group_id": "rectum",
+      "name_en": "Rectum",
+      "name_zh": "直腸",
+      "laterality": "midline",
+      "system": "Digestive System",
+      "region": "Pelvis and Perineum",
+      "region_id": "pelvis_perineum",
+      "shared_regions": [
+        "pelvis_perineum"
+      ],
+      "fma_ids": [
+        "FMA14544"
+      ],
+      "official_fma_names": [
+        "rectum"
+      ],
+      "source_obj_files": [
+        "FJ2571.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/pelvis_perineum/midline_rectum.glb",
+      "glb_bytes": 44328,
+      "glb_sha256": "170634999fbdf6bf1a1d76e6797194799ca522f828355facea5baeb29ebe4332",
+      "vertex_count": 1121,
+      "face_count": 2118,
+      "bounds_min_m": [
+        -0.02621,
+        0.75733,
+        0.01128
+      ],
+      "bounds_max_m": [
+        0.03543,
+        0.87392,
+        0.07358
+      ],
+      "centroid_m": [
+        0.00154,
+        0.82362,
+        0.04089
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "起自 S3 水平，齒狀線上下之血供、淋巴回流與神經支配截然不同。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "midline_prostate",
+      "group_id": "prostate",
+      "name_en": "Prostate",
+      "name_zh": "攝護腺",
+      "laterality": "midline",
+      "system": "Urinary & Endocrine System",
+      "region": "Pelvis and Perineum",
+      "region_id": "pelvis_perineum",
+      "shared_regions": [
+        "pelvis_perineum"
+      ],
+      "fma_ids": [
+        "FMA9600"
+      ],
+      "official_fma_names": [
+        "prostate"
+      ],
+      "source_obj_files": [
+        "FJ3139.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/pelvis_perineum/midline_prostate.glb",
+      "glb_bytes": 9844,
+      "glb_sha256": "5b351fc2ee9de29e64571095c50c40f3034cca879c3ee98c09a9746f542c57cd",
+      "vertex_count": 223,
+      "face_count": 442,
+      "bounds_min_m": [
+        -0.01783,
+        0.77208,
+        0.0645
+      ],
+      "bounds_max_m": [
+        0.01646,
+        0.79244,
+        0.09646
+      ],
+      "centroid_m": [
+        -0.00066,
+        0.78324,
+        0.07974
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "位於膀胱頸下方包繞尿道攝護腺部（BodyParts3D 4.0 為成年男性基準模型）。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_common_iliac_artery",
+      "group_id": "common_iliac_artery",
+      "name_en": "Right Common Iliac Artery",
+      "name_zh": "右側總髂動脈",
+      "laterality": "right",
+      "system": "Cardiovascular System",
+      "region": "Pelvis and Perineum",
+      "region_id": "pelvis_perineum",
+      "shared_regions": [
+        "pelvis_perineum"
+      ],
+      "fma_ids": [
+        "FMA14765"
+      ],
+      "official_fma_names": [
+        "right common iliac artery"
+      ],
+      "source_obj_files": [
+        "FJ2055.obj",
+        "FJ2130.obj",
+        "FJ2133.obj",
+        "FJ2137.obj",
+        "FJ2143.obj",
+        "FJ2158.obj",
+        "FJ2159.obj",
+        "FJ2163.obj",
+        "FJ2164.obj",
+        "FJ2169.obj",
+        "FJ2170.obj",
+        "FJ2172.obj",
+        "FJ2179.obj",
+        "FJ3565.obj",
+        "FJ3567.obj",
+        "FJ3569.obj",
+        "FJ3604.obj",
+        "FJ3614.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/pelvis_perineum/right_common_iliac_artery.glb",
+      "glb_bytes": 1479332,
+      "glb_sha256": "8f914b5cf7b823bf1adb919f7988fb8663a4e900708274cdd7ceb3309adc3c56",
+      "vertex_count": 37183,
+      "face_count": 73616,
+      "bounds_min_m": [
+        -0.12054,
+        -0.06282,
+        0.02745
+      ],
+      "bounds_max_m": [
+        0.01018,
+        1.03045,
+        0.20038
+      ],
+      "centroid_m": [
+        -0.05971,
+        0.50114,
+        0.10318
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "於 L4 源自腹主動脈分叉，再分為內、外髂動脈。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_common_iliac_artery",
+      "group_id": "common_iliac_artery",
+      "name_en": "Left Common Iliac Artery",
+      "name_zh": "左側總髂動脈",
+      "laterality": "left",
+      "system": "Cardiovascular System",
+      "region": "Pelvis and Perineum",
+      "region_id": "pelvis_perineum",
+      "shared_regions": [
+        "pelvis_perineum"
+      ],
+      "fma_ids": [
+        "FMA14766"
+      ],
+      "official_fma_names": [
+        "left common iliac artery"
+      ],
+      "source_obj_files": [
+        "FJ2065.obj",
+        "FJ2067.obj",
+        "FJ2069.obj",
+        "FJ2073.obj",
+        "FJ2074.obj",
+        "FJ2078.obj",
+        "FJ2079.obj",
+        "FJ2081.obj",
+        "FJ2082.obj",
+        "FJ2085.obj",
+        "FJ2086.obj",
+        "FJ2087.obj",
+        "FJ2089.obj",
+        "FJ3464.obj",
+        "FJ3466.obj",
+        "FJ3468.obj",
+        "FJ3511.obj",
+        "FJ3529.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/pelvis_perineum/left_common_iliac_artery.glb",
+      "glb_bytes": 1473320,
+      "glb_sha256": "160b5d81c2fb900b1a5ae807846a633d36021ac5bf4b5c6020756159cecdec66",
+      "vertex_count": 36992,
+      "face_count": 73370,
+      "bounds_min_m": [
+        0.00091,
+        -0.06281,
+        0.01172
+      ],
+      "bounds_max_m": [
+        0.12052,
+        1.03044,
+        0.20038
+      ],
+      "centroid_m": [
+        0.05934,
+        0.50456,
+        0.10233
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "於 L4 源自腹主動脈分叉，再分為內、外髂動脈。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "right_internal_iliac_artery",
+      "group_id": "internal_iliac_artery",
+      "name_en": "Right Internal Iliac Artery",
+      "name_zh": "右側內髂動脈",
+      "laterality": "right",
+      "system": "Cardiovascular System",
+      "region": "Pelvis and Perineum",
+      "region_id": "pelvis_perineum",
+      "shared_regions": [
+        "pelvis_perineum"
+      ],
+      "fma_ids": [
+        "FMA18809"
+      ],
+      "official_fma_names": [
+        "right internal iliac artery"
+      ],
+      "source_obj_files": [
+        "FJ3569.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/pelvis_perineum/right_internal_iliac_artery.glb",
+      "glb_bytes": 7516,
+      "glb_sha256": "e249f11d2683d84dcb68fc730d00e421078b022a8d8411a6b0ea934b5b4b83a3",
+      "vertex_count": 201,
+      "face_count": 276,
+      "bounds_min_m": [
+        -0.03603,
+        0.85036,
+        0.02745
+      ],
+      "bounds_max_m": [
+        -0.02723,
+        0.91077,
+        0.11247
+      ],
+      "centroid_m": [
+        -0.03179,
+        0.88286,
+        0.08025
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "骨盆腔與會陰主要動脈血供來源。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    },
+    {
+      "structure_id": "left_internal_iliac_artery",
+      "group_id": "internal_iliac_artery",
+      "name_en": "Left Internal Iliac Artery",
+      "name_zh": "左側內髂動脈",
+      "laterality": "left",
+      "system": "Cardiovascular System",
+      "region": "Pelvis and Perineum",
+      "region_id": "pelvis_perineum",
+      "shared_regions": [
+        "pelvis_perineum"
+      ],
+      "fma_ids": [
+        "FMA18810"
+      ],
+      "official_fma_names": [
+        "left internal iliac artery"
+      ],
+      "source_obj_files": [
+        "FJ3468.obj"
+      ],
+      "glb_relative_url": "./anatomy/models/pelvis_perineum/left_internal_iliac_artery.glb",
+      "glb_bytes": 7328,
+      "glb_sha256": "840637240a89eab100361f09159931ca3734258ae448818f93d7254064acb15a",
+      "vertex_count": 194,
+      "face_count": 270,
+      "bounds_min_m": [
+        0.02227,
+        0.84534,
+        0.01172
+      ],
+      "bounds_max_m": [
+        0.03354,
+        0.90987,
+        0.10145
+      ],
+      "centroid_m": [
+        0.02768,
+        0.87874,
+        0.06848
+      ],
+      "simplified": false,
+      "education": {
+        "category": "vessel",
+        "clinical_correlation": "骨盆腔與會陰主要動脈血供來源。",
+        "sources": [
+          "BodyParts3D 4.0 (DBCLS, CC BY 4.0) — FMA Concept & Geometry",
+          "Moore Clinically Oriented Anatomy / Gray's Anatomy for Students (教學摘要，待本人核對)"
+        ]
+      },
+      "technical_status": "converted_ok",
+      "anatomical_verification_status": "pending_manual_review"
+    }
+  ],
+  "missing_structures": [
+    {
+      "group_id": "uterus_and_ovaries",
+      "name_en": "Uterus and Ovaries",
+      "name_zh": "子宮與卵巢",
+      "system": "Reproductive System",
+      "region": "Pelvis and Perineum",
+      "region_id": "pelvis_perineum",
+      "reason": "官方 BodyParts3D 4.0 為成年男性解剖基準資料集，未收錄女性骨盆生殖器官。",
+      "z_anatomy_evaluation": {
+        "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
+        "candidate_license": "CC BY-SA 4.0（與 BodyParts3D CC BY 4.0 不同，未經對位核對不得混用）",
+        "integration_gate": "待後續獨立授權與座標對位稽核；目前保留缺件，絕不以幾何體或 AI 圖冒充。"
+      }
+    },
+    {
+      "group_id": "coccyx",
+      "name_en": "Coccyx",
+      "name_zh": "尾骨",
+      "system": "Skeletal System",
+      "region": "Pelvis and Perineum",
+      "region_id": "pelvis_perineum",
+      "reason": "在官方 BodyParts3D 4.0 概念表中查無獨立尾骨 OBJ 模型。",
+      "z_anatomy_evaluation": {
+        "candidate_source": "https://github.com/Z-Anatomy/Models-of-human-anatomy",
+        "candidate_license": "CC BY-SA 4.0（與 BodyParts3D CC BY 4.0 不同，未經對位核對不得混用）",
+        "integration_gate": "待後續獨立授權與座標對位稽核；目前保留缺件，絕不以幾何體或 AI 圖冒充。"
+      }
+    }
+  ]
+}
