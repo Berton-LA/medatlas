@@ -24,7 +24,7 @@ if errorlevel 1 (
 )
 for /L %%i in (1,1,25) do (
   curl.exe -fsS --noproxy "*" -m 2 http://127.0.0.1:11435/api/version >nul 2>nul && goto ready
-  timeout /t 1 /nobreak >nul
+  powershell.exe -NoProfile -NonInteractive -Command "Start-Sleep -Seconds 1"
 )
 :failed
 echo Cannot start the local service. Check port 11435 and Ollama.
@@ -35,5 +35,6 @@ powershell.exe -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop
 if errorlevel 1 goto failed
 echo Return to MedAtlas and retry. This window can now be closed.
 echo Run again after signing out or restarting Windows.
-timeout /t 7
+powershell.exe -NoProfile -NonInteractive -Command "Start-Sleep -Seconds 5"
 endlocal
+exit /b 0
