@@ -55,6 +55,12 @@ export function mergeSyncEventLogs(
 
   for (const rem of remoteEvents) {
     if (byId.has(rem.eventId)) {
+      const prior=byId.get(rem.eventId)!
+      if(rem.entityType==='coach'&&rem.eventId.startsWith('finish-')&&prior.deviceId!==rem.deviceId&&
+        JSON.stringify(prior.payload)!==JSON.stringify(rem.payload)){
+        conflicts.push({id:'coach-conflict-'+rem.eventId,entityId:rem.entityId,entityType:'coach',
+          localVersion:prior.payload,remoteVersion:rem.payload,detectedAt:new Date().toISOString(),resolved:false})
+      }
       duplicateSkippedIds.push(rem.eventId);
       continue;
     }

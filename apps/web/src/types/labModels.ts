@@ -328,7 +328,7 @@ export interface LabPracticeAttempt {
   errorReason?: string;
   outcome: LabAttemptOutcome;
   needsManualReview?: boolean;
-  confidence: 1 | 2 | 3;
+  confidence: 1 | 2 | 3 | null;
   usedHintsCount: number;
   durationMs: number;
   createdAt: string;
@@ -352,7 +352,7 @@ export interface LabVisualSrsState {
   unseenAttempts: number;
   unseenCorrect: number;
   avgDurationMs: number;
-  lastConfidence: 1 | 2 | 3;
+  lastConfidence: 1 | 2 | 3 | null;
   totalHintsUsed: number;
   confusedWithCounts: Record<string, number>;
 }

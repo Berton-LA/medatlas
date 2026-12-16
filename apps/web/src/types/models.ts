@@ -280,6 +280,8 @@ export interface Question {
   knowledgePointIds: string[];
   stem: string;
   options: QuestionOption[];
+  studyPaths?: string[]; // subject / unit / chapter / concept
+  imageDataUrl?: string;
   originalAnswerLabels: string[];
   scoringRule: ScoringRule;
   difficulty: 1 | 2 | 3;
@@ -304,11 +306,13 @@ export interface AttemptRecord {
   creditType: 'earned' | 'bonus_all_credit' | 'incorrect';
   pointsEarned: number;
   pointsPossible: number;
-  confidence: 1 | 2 | 3; // 1=低, 2=中, 3=高
+  confidence: 1 | 2 | 3 | null; // 1=低, 2=中, 3=高
   usedHint: boolean;
   exposureType: ExposureType;
   errorReasons: ErrorReason[];
   durationMs: number;
+  measured?: boolean;
+  firstOpened?: number;
   questionVersion: string;
   mode: 'study' | 'recall' | 'mock_exam' | 'wrong_review' | 'spotter';
   mockSessionId?: string;
@@ -355,6 +359,7 @@ export interface SyncEvent {
     | 'subtitle'
     | 'pending_tutor_question'
     | 'anki_card'
+    | 'coach'
     | 'drive_whitelist';
   entityId: string;
   op: 'upsert' | 'delete';

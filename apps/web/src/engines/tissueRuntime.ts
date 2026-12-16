@@ -1,0 +1,152 @@
+import * as ort from 'onnxruntime-web/wasm'
+import wasm from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url'
+import {models,libraries,findings} from './tissueStore'
+import {matchSlides} from './atlasReference'
+import {sha,partition,citations,texture,fingerprint} from './atlasScan'
+import {computeImageDHash64} from './labAtlasEngine'
+import {inspectFrame} from './practiceAudit'
+import {isHeld} from './practiceMasks'
+import {safeForNewTarget,covers,allowedImage} from './labReview'
+import {validBox} from './ospeScope'
+import {db} from '../db/medatlasDb'
+import type {Spec,Rect} from './atlasTargets'
+import {weights,url,version,type Library,type View,type Finding,fields,vector,titleLabels,excludeRefs,rank,candidate,currentFinding} from './tissueMatch'
+
+type Progress=(message:string)=>void
+let session:ort.InferenceSession|undefined
+async function verify(blob:Blob){
+ if(blob.size!==24451943||await sha(blob)!==weights)throw Error('模型版本或檔案校驗不符')
+}
+export async function install(signal:AbortSignal,file?:File){
+ let blob:Blob
+ if(file)blob=file
+ else{
+  const r=await fetch(url,{signal:AbortSignal.any([signal,AbortSignal.timeout(120000)]),credentials:'omit',referrerPolicy:'no-referrer'})
+  if(!r.ok)throw Error('下載失敗，請改從檔案載入')
+  blob=await r.blob()
+ }
+ await verify(blob);signal.throwIfAborted()
+ await models.put({id:weights,blob})
+}
+async function model(){
+ if(session)return session
+ const local=await models.get(weights)
+ if(!local)throw Error('請先準備模型')
+ await verify(local.blob)
+ ort.env.wasm.numThreads=1
+ ort.env.wasm.wasmPaths={wasm:new URL(wasm,document.baseURI).href}
+ session=await ort.InferenceSession.create(new Uint8Array(await local.blob.arrayBuffer()),{executionProviders:['wasm']})
+ return session
+}
+async function describe(img:ImageBitmap,rects:Rect[],signal:AbortSignal,masks:Rect[]=[]){
+ const net=await model(),n=224,size=n*n,cv=document.createElement('canvas')
+ cv.width=cv.height=n
+ const ctx=cv.getContext('2d',{willReadFrequently:true})!
+ ctx.imageSmoothingQuality='high'
+ const out:View[]=[]
+ for(const rect of rects){
+  signal.throwIfAborted()
+  const {u,v,w,h}=rect
+  ctx.fillStyle='#808080';ctx.fillRect(0,0,n,n)
+  ctx.drawImage(img,u*img.width,v*img.height,w*img.width,h*img.height,0,0,n,n)
+  for(const m of masks)ctx.fillRect(n*(m.u-u)/w,n*(m.v-v)/h,n*m.w/w,n*m.h/h)
+  const x=ctx.getImageData(0,0,n,n).data,data=new Float32Array(3*size)
+  for(let c=0;c<3;c++)for(let i=0;i<size;i++)data[c*size+i]=(x[i*4+c]/255-[.485,.456,.406][c])/[.229,.224,.225][c]
+  const t=new ort.Tensor('float32',data,[1,3,n,n])
+  const y=await net.run({pixel_values:t})
+  try{out.push({rect,vec:vector(y.last_hidden_state.data as Float32Array)})}
+  finally{t.dispose();Object.values(y).forEach(v=>v.dispose())}
+  await new Promise(r=>setTimeout(r,0))
+ }
+ return out
+}
+export async function indexBook(file:File,images:Spec[],signal:AbortSignal,progress:Progress){
+ const scope=partition(images[0].courseId),book=await sha(file)
+ const lib:Library={id:book,scope,book,file:file.name,version,pages:[],refs:[],revision:crypto.randomUUID()}
+ const lines:{page:number;lines:string[]}[]=[],cache=new Map<string,View[]>()
+ const matched=await matchSlides(file,images,progress,async p=>{
+  signal.throwIfAborted()
+  lines.push({page:p.page,lines:p.lines})
+  lib.pages.push({page:p.page,title:p.lines.slice(0,2).join(' ').slice(0,100),label:'',images:p.images.map(({hash,spots})=>({hash,spots}))})
+  for(const {hash,blob} of p.images){
+   const img=await createImageBitmap(blob).catch(()=>null)
+   if(!img)continue
+   try{
+    if(Math.min(img.width,img.height)<190)continue
+    const perceptual=await computeImageDHash64(blob)
+    if(!perceptual)continue
+    const views=cache.get(hash)||await describe(img,fields.slice(0,2),signal)
+    cache.set(hash,views)
+    lib.refs.push({id:hash+'-'+p.page,book,file:file.name,page:p.page,hash,perceptual,views,label:''})
+   }finally{img.close()}
+  }
+ })
+ if(!lib.refs.length)throw Error('未找到可供比對的圖片')
+ const labels=titleLabels(lines)
+ lib.pages.forEach((p,i)=>{p.label=labels[i]})
+ lib.refs.forEach(r=>{r.label=lib.pages.find(p=>p.page===r.page)!.label})
+ signal.throwIfAborted()
+ await libraries.put(lib)
+ await citations.bulkPut(matched)
+ return lib
+}
+async function scan(s:Spec,lib:Library,signal:AbortSignal,f:Finding){
+ const blob=s.imageBlob!,hash=await sha(blob)
+ if(!allowedImage(s)||s.sha256?.toLowerCase()!==hash)throw Error('原圖版本或用途不符')
+ const img=await createImageBitmap(blob),original=new Image(),src=URL.createObjectURL(blob)
+ try{
+  original.src=src;await original.decode()
+  const {frame,result}=inspectFrame(s,original),q=texture(frame,fields[0])
+  if((isHeld(result.issue)&&!safeForNewTarget(s))||s.spotterSafety?.safe===false||q.contrast<7||q.edge<1.4||Math.min(img.width,img.height)<190){
+   f.reason='請檢查遮罩、影像品質及解析度';return
+  }
+  const masks:Rect[]=[...s.annotations.filter(m=>m.kind==='answer_mask') as Rect[],...(safeForNewTarget(s)?[]:result.masks),
+   ...result.arrows.map(a=>({u:a.x,v:a.y,w:a.w,h:a.h}))].filter(validBox)
+  const dh=await computeImageDHash64(blob)
+  if(!dh)throw Error('無法確認影像指紋')
+  const refs=excludeRefs(lib,hash,dh)
+  const views=await describe(img,fields,signal,masks)
+  let match=rank(views,refs),dual=false
+  // Class retrieval only. A detached PPTX with no declared embedded labels can
+  // corroborate an unusually strong masked consensus. Never use this as a pin.
+  if(match?.reason==='相似度不足'&&match.score>=.72&&match.score-match.other>=.1&&match.votes===views.length&&
+    !s.hasEmbeddedAnswerText&&!s.annotations.some(m=>m.kind==='answer_mask')&&masks.length&&
+    lib.pages.some(p=>p.images.some(im=>im.hash===hash&&im.spots.some(a=>a.kind==='arrow')))){
+   const check=rank(await describe(img,fields,signal),refs)
+   if(check&&!check.reason&&check.label===match.label&&check.votes===views.length&&check.score-check.other>=.1){
+    match={...check,rect:match.rect};dual=true
+   }
+  }
+  f.match=match
+  f.reason=match?.reason??'排除同頁與近重複圖片後，參考類別未滿三種'
+  if(match&&!f.reason){
+   const note=(dual?'遮罩版與講義原圖各 11/11 視野一致 · 原圖指標 · ':'')+'DINOv2 跨頁相似視野 · p.'+match.page+' · 相似度 '+match.score.toFixed(3)+' · 領先 '+(match.score-match.other).toFixed(3)+' · '+match.votes+'/11 個視野支持。相似度不代表正確率。'
+   f.targets.push(candidate(s,lib,match.label,match.page,match.rect,'view',note))
+  }
+  for(const p of lib.pages)for(const a of p.images.filter(im=>im.hash===hash))for(const {rect,name,kind} of a.spots){
+   if(kind!=='arrow'||masks.some(m=>covers(m,{u:rect.u+rect.w/2,v:rect.v+rect.h/2},.006)))continue
+   const hit=candidate(s,lib,name,p.page,rect,kind,'同圖講義箭尖 · p.'+p.page+' · 鄰近文字配對待確認，不列入跨頁辨識。')
+   if(!f.targets.some(t=>t.id===hit.id))f.targets.push(hit)
+  }
+ }finally{img.close();URL.revokeObjectURL(src)}
+}
+export async function compare(src:Spec[],lib:Library,signal:AbortSignal,progress:Progress){
+ let failed=0
+ for(const [i,s] of src.entries()){
+  signal.throwIfAborted()
+  const start=performance.now(),id=JSON.stringify([lib.scope,s.id])
+  if(lib.scope!==partition(s.courseId)||(await libraries.get(lib.scope))?.revision!==lib.revision)throw Error('索引或帳號已變更')
+  progress('正在比對 '+(i+1)+' / '+src.length)
+  const old=await findings.get(id)
+  if(old&&currentFinding(old,s,lib))continue
+  const f:Finding={id,scope:lib.scope,specimen:s.id,fingerprint:fingerprint(s),library:lib.revision,reason:'',targets:[],seconds:0}
+  try{
+   await scan(s,lib,signal,f);signal.throwIfAborted()
+   const now=await db.labSpecimens.get(s.id)
+   if(!now||!currentFinding(f,now,lib))throw Error('原圖已變更')
+   f.seconds=(performance.now()-start)/1000
+   await findings.put(f)
+  }catch(e){signal.throwIfAborted();failed++;if(src.length===1)throw e}
+ }
+ return failed
+}

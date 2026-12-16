@@ -1,3 +1,5 @@
+import {CoachHub} from './CoachHub'
+import {QuickNotes,useJournal} from './CoachNotes'
 import {ExplanationCard} from './ExplanationCard'
 import {questionLesson} from '../engines/lesson'
 import React, { useMemo, useState } from 'react';
@@ -8,7 +10,6 @@ import {
   Download,
   ExternalLink,
   Timer,
-  ShieldAlert,
   BarChart3,
   Plus,
 } from 'lucide-react';
@@ -40,7 +41,9 @@ import { generateEventId } from '../engines/syncEngine';
 import { MOEX_MIN_ROC_YEAR, getCurrentTaipeiRocYear } from '../engines/moexExamEngine';
 import { MoexOfficialImportPanel } from './MoexOfficialImportPanel';
 
-interface Props {
+export interface Props {
+  stationCourse?:(id:string)=>void;
+  route?:{page:number;status?:string;material?:string;at?:number};
   questions: Question[];
   examPapers: ExamPaper[];
   knowledgePoints: KnowledgePoint[];
@@ -80,7 +83,19 @@ const ERROR_REASON_LABELS: Record<ErrorReason, string> = {
   disputed: '試題爭議',
 };
 
-export const QuestionBankCenter: React.FC<Props> = ({
+export const QuestionBankCenter: React.FC<Props> = props=>{
+ const {j,error}=useJournal()
+ const [page,open]=useState<number|undefined>(props.route?.page??(props.initialMode==='mock_exam'?3:undefined))
+ React.useEffect(()=>{if(j?.runs.some(r=>!r.finished)&&page===undefined)open(7)},[j,page])
+ if(error)return <div role="alert">無法確認進行中的考試 · {error}</div>
+ if(!j)return <p>載入題庫…</p>
+ if(page!==undefined||j.runs.some(r=>!r.finished))return <CoachHub props={{...props,route:{...props.route,page:page??0}}} classic={()=>open(undefined)}/>
+ return <><div className="coach card cbar" style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+ {['智慧組卷','章節複習','題庫搜尋','模擬考','我的錯題本','我的標籤','學習分析','歷次考試','題庫管理與匯出'].map((v,i)=><button key={v} onClick={()=>open(i)}>{v}</button>)}
+ </div><Classic {...props} initialMode={props.initialMode==='mock_exam'?'study':props.initialMode} launch={()=>open(3)}/></>
+}
+const Classic: React.FC<Props&{launch:()=>void}> = ({
+  launch,
   questions,
   examPapers,
   knowledgePoints,
@@ -110,19 +125,12 @@ export const QuestionBankCenter: React.FC<Props> = ({
 
   const [currentIdx, setCurrentIdx] = useState(0);
   const [selectedLabels, setSelectedLabels] = useState<string[]>([]);
-  const [confidence, setConfidence] = useState<1 | 2 | 3>(2);
+  const [confidence, setConfidence] = useState<1 | 2 | 3 | null>(null);
   const [usedHint, setUsedHint] = useState(false);
   const [reviewed, setReviewed] = useState<Question>();
   const submitted=!!reviewed;
   const [selectedErrorReasons, setSelectedErrorReasons] = useState<ErrorReason[]>([]);
   const [lastFeedback, setLastFeedback] = useState<string | null>(null);
-  const [startedAtMs, setStartedAtMs] = useState(Date.now());
-
-  // Mock Exam state (hides all hints & answers before submit)
-  const [mockAnswers, setMockAnswers] = useState<Record<string, string[]>>({});
-  const [mockReview, setMockReview] = useState<Question[]>();
-  const mockSubmitted=!!mockReview;
-
   // Real exam score entry form
   const [realTitle, setRealTitle] = useState('');
   const [realScore, setRealScore] = useState('');
@@ -184,6 +192,20 @@ export const QuestionBankCenter: React.FC<Props> = ({
   ]);
 
   const activeQuestion = reviewed ?? filteredQuestions[currentIdx] ?? filteredQuestions[0];
+  const clock=React.useRef({ms:0,opened:Date.now(),last:0})
+  const updateTime=()=>{const t=clock.current,now=Date.now()
+    if(t.last&&now-t.last<5000)t.ms+=Math.max(0,now-t.last)
+    t.last=document.hidden?0:now
+  }
+  React.useEffect(()=>{
+    if(submitted||!activeQuestion||!['study','wrong_review'].includes(mode))return
+    clock.current={ms:0,opened:Date.now(),last:document.hidden?0:Date.now()}
+    setConfidence(null);setSelectedLabels([])
+    const timer=setInterval(updateTime,1000)
+    document.addEventListener('visibilitychange',updateTime)
+    return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',updateTime)}
+  },[activeQuestion?.id,mode,submitted])
+  const saving=React.useRef(false)
   const report = useMemo(
     () => computePerformanceReport(attempts, questions, knowledgePoints),
     [attempts, questions, knowledgePoints]
@@ -202,6 +224,8 @@ export const QuestionBankCenter: React.FC<Props> = ({
 
   const handleSubmitSingle = async () => {
     if (!activeQuestion || selectedLabels.length === 0) return;
+    if(saving.current||submitted)return
+    updateTime()
     const evalRes = evaluateAnswer(
       activeQuestion.scoringRule,
       selectedLabels,
@@ -232,7 +256,7 @@ export const QuestionBankCenter: React.FC<Props> = ({
       usedHint,
       exposureType,
       errorReasons: evalRes.creditType === 'incorrect' ? selectedErrorReasons : [],
-      durationMs: Math.max(1000, Date.now() - startedAtMs),
+      durationMs: clock.current.ms, measured:true,firstOpened:clock.current.opened,
       questionVersion: 'v1',
       mode: mode === 'wrong_review' ? 'wrong_review' : 'study',
       createdAt: new Date().toISOString(),
@@ -266,40 +290,9 @@ export const QuestionBankCenter: React.FC<Props> = ({
         `已更新知識點排程：下次複習間隔 ${srsRes.nextState.stabilityDays} 天`;
     }
 
-    await onRecordAttempt(attempt, nextSrs);
+    saving.current=true;try{await onRecordAttempt(attempt, nextSrs)}finally{saving.current=false}
     setReviewed(activeQuestion);
     setLastFeedback(feedbackMsg);
-  };
-
-  const handleSubmitMockExam = async () => {
-    const sessionId = generateEventId('mock');
-    for (const q of filteredQuestions) {
-      const chosen = mockAnswers[q.id] ?? [];
-      const evalRes = evaluateAnswer(q.scoringRule, chosen, q.pointsWeight ?? 1.25);
-      const exposureType: ExposureType = seenQuestionIds.has(q.id) ? 'seen_exact' : 'unseen';
-      await onRecordAttempt({
-        id: generateEventId('att'),
-        eventId: generateEventId('evt_mock_att'),
-        deviceId,
-        questionId: q.id,
-        knowledgePointIds: q.knowledgePointIds,
-        selectedLabels: chosen,
-        isCorrect: evalRes.isCorrectForScore,
-        creditType: evalRes.creditType,
-        pointsEarned: evalRes.pointsEarned,
-        pointsPossible: evalRes.pointsPossible,
-        confidence: 2,
-        usedHint: false,
-        exposureType,
-        errorReasons: [],
-        durationMs: 30_000,
-        questionVersion: 'v1',
-        mode: 'mock_exam',
-        mockSessionId: sessionId,
-        createdAt: new Date().toISOString(),
-      });
-    }
-    setMockReview(filteredQuestions);
   };
 
   const handleExportAnki = () => {
@@ -320,7 +313,7 @@ export const QuestionBankCenter: React.FC<Props> = ({
     setReviewed(undefined);
     setSelectedErrorReasons([]);
     setLastFeedback(null);
-    setStartedAtMs(Date.now());
+    setConfidence(null);
   };
 
   return (
@@ -341,9 +334,7 @@ export const QuestionBankCenter: React.FC<Props> = ({
           <button
             className={`btn btn-sm ${mode === 'mock_exam' ? 'btn-primary' : ''}`}
             onClick={() => {
-              setMode('mock_exam');
-              setMockReview(undefined);
-              setMockAnswers({});
+              launch();
             }}
           >
             <Timer size={15} /> 計時模考（交卷前隱藏提示）
@@ -396,7 +387,7 @@ export const QuestionBankCenter: React.FC<Props> = ({
 
       {/* Filters (Study / Wrong Review / Mock) */}
       {mode !== 'analytics' && mode !== 'moex_import' && (
-        <div onChangeCapture={()=>{setReviewed(undefined);setSelectedLabels([]);setMockReview(undefined);setUsedHint(false)}} className="card row" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <div onChangeCapture={()=>{setReviewed(undefined);setSelectedLabels([]);setConfidence(null);setUsedHint(false)}} className="card row" style={{ flexWrap: 'wrap', gap: 8 }}>
           <select
             className="select"
             style={{ width: 140 }}
@@ -564,6 +555,7 @@ export const QuestionBankCenter: React.FC<Props> = ({
                 })}
               </div>
 
+              <QuickNotes key={activeQuestion.id} id={activeQuestion.id}/>
               {/* Pre-answer Confidence + Hint (Study mode only) */}
               {!submitted && (
                 <div className="row-between card-subtle">
@@ -709,86 +701,6 @@ export const QuestionBankCenter: React.FC<Props> = ({
               )}
             </>
           )}
-        </section>
-      )}
-
-      {/* Timed Mock Exam Mode */}
-      {mode === 'mock_exam' && (
-        <section className="card stack-md">
-          <div className="row-between">
-            <div className="stack-sm" style={{ gap: 2 }}>
-              <h2 className="section-title" style={{ margin: 0 }}>
-                <ShieldAlert size={18} /> 計時模考模式（含保留模考卷；交卷前嚴格隱藏解答與家教提示）
-              </h2>
-              <span className="small muted">
-                共 {filteredQuestions.length} 題 · 已作答 {Object.keys(mockAnswers).length} 題
-              </span>
-            </div>
-            {!mockSubmitted ? (
-              <button className="btn btn-primary" onClick={handleSubmitMockExam}>
-                正式交卷並依申覆規則計分
-              </button>
-            ) : (
-              <span className="badge badge-ok">已交卷，成績已寫入分析儀表板</span>
-            )}
-          </div>
-
-          {(mockReview??filteredQuestions).map((q, idx) => {
-            const chosen = mockAnswers[q.id] ?? [];
-            const evalRes = mockSubmitted
-              ? evaluateAnswer(q.scoringRule, chosen, q.pointsWeight ?? 1.25)
-              : null;
-            return (
-              <div key={q.id} className="card-subtle stack-sm">
-                <div className="row-between">
-                  <strong>
-                    第 {idx + 1} 題 · {q.yearSessionLabel}
-                  </strong>
-                  {evalRes && (
-                    <span
-                      className={`badge ${
-                        evalRes.creditType === 'earned'
-                          ? 'badge-ok'
-                          : evalRes.creditType === 'bonus_all_credit'
-                            ? 'badge-warn'
-                            : 'badge-danger'
-                      }`}
-                    >
-                      {evalRes.pointsEarned} / {evalRes.pointsPossible} 分（{evalRes.creditType}）
-                    </span>
-                  )}
-                </div>
-                <div>{q.stem}</div>
-                <div className="row" style={{ gap: 8 }}>
-                  {q.options.map((opt) => {
-                    const active = chosen.includes(opt.label);
-                    return (
-                      <button
-                        key={opt.optionId}
-                        disabled={mockSubmitted}
-                        className={`btn btn-sm ${active ? 'btn-active' : ''}`}
-                        onClick={() => {
-                          setMockAnswers((prev) => {
-                            const cur = prev[q.id] ?? [];
-                            const next =
-                              q.scoringRule.type === 'any_or_combo'
-                                ? cur.includes(opt.label)
-                                  ? cur.filter((x) => x !== opt.label)
-                                  : [...cur, opt.label]
-                                : [opt.label];
-                            return { ...prev, [q.id]: next };
-                          });
-                        }}
-                      >
-                        ({opt.label}) {opt.text}
-                      </button>
-                    );
-                  })}
-                </div>
-                {evalRes&&<ExplanationCard lesson={questionLesson(q,chosen,SOURCE_LABELS[q.sourceCategory])} jump={onJumpToMaterial}/>}
-              </div>
-            );
-          })}
         </section>
       )}
 

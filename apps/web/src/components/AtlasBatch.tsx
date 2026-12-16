@@ -3,11 +3,12 @@ import {type Spec,type Attempt,type Target,type Item} from '../engines/atlasTarg
 import {analysis,queue,fingerprint,jobId,scan,partition,modelVersion,type Analysis,type Queue} from '../engines/atlasScan'
 import {allowedImage} from '../engines/labReview'
 import {localModels,type LocalModel} from './labVision'
+import {TissuePanel} from './TissuePanel'
 import {Audit} from './AtlasAudit'
 import {db} from '../db/medatlasDb'
 
-export function Batch({images,course,chosen,active,filtered,results,change,attempts,formal,pending,ai,go}:{
- images:Spec[];course:Spec['courseId'];chosen:string[];active?:Spec;filtered:Spec[];results:Analysis[];change:(a:Analysis)=>void;attempts:Attempt[];formal:Item[];pending:Target[];ai:number;go:()=>void}){
+export function Batch({jump,reload,images,course,chosen,active,filtered,results,change,attempts,formal,pending,ai,go}:{
+ jump:(s:Spec,id:string)=>void;reload:()=>Promise<void>;images:Spec[];course:Spec['courseId'];chosen:string[];active?:Spec;filtered:Spec[];results:Analysis[];change:(a:Analysis)=>void;attempts:Attempt[];formal:Item[];pending:Target[];ai:number;go:()=>void}){
  const scope=partition(course)
  const [job,set]=useState<Queue>(),[model,pick]=useState<LocalModel>('qwen3-vl:2b'),[detail,mode]=useState(true)
  const [range,choose]=useState(chosen.length?'已勾選':'本張'),[filter,limit]=useState('尚未處理'),[night,schedule]=useState('')
@@ -82,6 +83,7 @@ export function Batch({images,course,chosen,active,filtered,results,change,attem
  return <section className="card stack-sm">
   <h3>AI 批次分析</h3>
   <div className="atl-row">{['本張','已勾選','本次範圍','本科圖庫'].map(x=><button disabled={busy} aria-pressed={x===range} key={x} onClick={()=>choose(x)}>{x}</button>)}</div>
+  {course==='histology'&&<TissuePanel key={scope} images={images} src={eligible} busy={busy} jump={jump} reload={reload} pending={pending}/>}
   <div className="atl-row">
    <select aria-label="處理方式" disabled={busy} value={filter} onChange={e=>limit(e.target.value)}>{['尚未處理','僅失敗','低品質或待核對','全部重新分析'].map(x=><option key={x}>{x}</option>)}</select>
    <select aria-label="分析模型" disabled={busy} value={model} onChange={e=>pick(e.target.value as LocalModel)}>{localModels.map(m=><option key={m}>{m}</option>)}</select>

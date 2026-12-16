@@ -1,0 +1,61 @@
+import {useEffect,useState,useRef} from 'react'
+import {type Library,type Finding,url,weights,version} from '../engines/tissueMatch'
+import {models,libraries,resultsFor} from '../engines/tissueStore'
+import {partition} from '../engines/atlasScan'
+import {names,type Spec,type Target} from '../engines/atlasTargets'
+
+export function TissuePanel({images,src,busy,reload,jump,pending}:{images:Spec[];src:Spec[];busy:boolean;reload:()=>Promise<void>;jump:(s:Spec,id:string)=>void;pending:Target[]}){
+ const scope=partition('histology')
+ const [lib,set]=useState<Library>(),[lines,show]=useState<Finding[]>([]),[ready,ok]=useState(false)
+ const [status,say]=useState(''),[running,run]=useState(false),[labels,change]=useState<string[]>([])
+ const ctrl=useRef<AbortController|null>(null)
+ async function refresh(){
+  const l=await libraries.get(scope),rows=await resultsFor(scope,images)
+  if(scope!==partition('histology'))return
+  ok(!!await models.get(weights));show(rows)
+  if(l?.version===version){set(l);change(l.pages.map(p=>p.label))}
+ }
+ useEffect(()=>{void refresh().catch(e=>say(String(e)));return()=>ctrl.current?.abort()},[scope,images])
+ async function task(fn:(signal:AbortSignal)=>Promise<string>){
+  if(ctrl.current||busy)return
+  const c=ctrl.current=new AbortController()
+  const work=async()=>{const msg=await fn(c.signal);say(msg)}
+  run(true);say('準備中…')
+  try{
+   if(navigator.locks)await navigator.locks.request('medatlas-local-scan',{ifAvailable:true},async l=>{if(!l)throw Error('另有分析進行中');await work()})
+   else await work()
+  }catch(e){say(c.signal.aborted?'已取消，已完成的結果保留':String(e))}
+  finally{ctrl.current=null;run(false);await refresh();await reload()}
+ }
+ const install=(file?:File)=>task(async sig=>{say('校驗免費模型…');await (await import('../engines/tissueRuntime')).install(sig,file);return '模型已存於本機'})
+ const locked=busy||running
+ const byId=new Map(src.map(s=>[s.id,s])),rows=lines.filter(f=>byId.has(f.specimen))
+ const dirty=lib?.pages.some((p,i)=>p.label!==labels[i])
+ return <details className="tissue"><summary>講義輔助辨識 · DINOv2 {ready?'已就緒':'免費本機模型'}</summary>
+ <p>先匯入組織學講義，檢查各頁分類，再比對上方範圍。圖片與特徵僅留本機。跨頁比對排除原圖、同頁與近重複圖。講義箭尖單獨列出。所有建議均待核、不計分。</p>
+ {!ready&&<div className="atl-row"><button disabled={locked} onClick={()=>void install()}>下載免費模型（24.5 MB）</button><a href={url} rel="noreferrer" target="_blank">另存權重</a>
+ <label>或載入模型<input aria-label="載入 DINOv2" type="file" accept=".onnx" disabled={locked} onChange={e=>{const f=e.target.files?.[0];if(f)void install(f);e.target.value=''}}/></label></div>}
+ <div className="atl-row"><label>{lib?'替換參考講義':'建立參考索引'}<input type="file" aria-label="建立講義影像索引" accept=".pptx" disabled={!images.length||locked||!ready} onChange={e=>{
+  const file=e.target.files?.[0];e.target.value=''
+  if(file)void task(async sig=>{const l=await (await import('../engines/tissueRuntime')).indexBook(file,images,sig,say);return '已建立 '+l.refs.length+' 筆參考影像'})
+ }}/></label>
+ {lib&&<button disabled={!ready||locked||!src.length||dirty} onClick={()=>void task(async sig=>{
+  const failed=await (await import('../engines/tissueRuntime')).compare(src,lib,sig,say)
+  return '比對完成 · 失敗 '+failed+' 張'+(failed?'，請重試':'')
+ })}>跨頁比對／續跑 · {src.length} 張</button>}
+ {running&&<button onClick={()=>ctrl.current?.abort()}>取消比對</button>}</div>
+ <p role="status">{status}</p>
+ {lib&&<><details><summary>{lib.file} · 參考頁與分類 · {lib.refs.filter(r=>r.label).length} / {lib.refs.length}</summary>
+ <p>頁標題只提供初步分類。請排除示意圖、混合頁或測試頁，清空該列即不採用。儲存後需重新比對。</p>
+ {lib.pages.map((p,i)=><div className="atl-row" key={p.page}><input disabled={locked} aria-label={'分類頁 '+p.page} value={labels[i]||''} maxLength={80} onChange={e=>change(labels.map((v,j)=>i===j?e.target.value:v))}/>p.{p.page} · {p.title}</div>)}
+ <button disabled={!dirty||locked} onClick={()=>void task(async()=>{
+  if((await libraries.get(scope))?.revision!==lib.revision)throw Error('索引已變更')
+  const pages=lib.pages.map((p,i)=>({...p,label:labels[i].trim()}))
+  await libraries.put({...lib,pages,revision:crypto.randomUUID(),refs:lib.refs.map(r=>({...r,label:pages.find(p=>p.page===r.page)!.label}))})
+  return '已更新參考頁'
+ })}>儲存參考分類</button></details>
+ <b>已比對 {rows.length} / {src.length} · 跨頁保留 {rows.filter(f=>!f.reason).length} · 暫不判定 {rows.filter(f=>f.reason).length}</b>
+ <div style={{maxHeight:350,overflow:'auto'}}>{rows.map(f=><div key={f.id} className="atl-row">{byId.get(f.specimen)!.sourceMaterialTitle} · {f.reason||'跨頁可複核'} · {f.seconds.toFixed(1)} 秒
+ {f.targets.filter(t=>pending.some(p=>p.id===t.id)).map(t=><button key={t.id} onClick={()=>jump(byId.get(f.specimen)!,t.id)}>{t.atlas?.suggestion?.source==='view'?'相似視野':'講義箭尖'} · {names(t)[0]} p.{t.sourcePageNum}</button>)}</div>)}</div></>}
+ </details>
+}

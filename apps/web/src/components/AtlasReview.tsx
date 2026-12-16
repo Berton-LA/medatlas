@@ -26,7 +26,7 @@ export async function approve(s:Spec,p:Target,orig:Target|undefined,merge?:Targe
  updated.spotterSafety={safe:true,sha:s.sha256,masks:maskVersion(updated)}
  const base=merge?mergePoints(p,merge):p
  const final:Target={...base,updatedAt:now,structureId:key(base),verificationStatus:'verified',needsHigherMagOriginal:false,
-  atlas:{...base.atlas!,replaces:(merge||orig)?.updatedAt,levels:base.atlas?.levels||['other'],theoryOnly:false,source:base.atlas?.source==='material'?'material':'human',tier:base.atlas?.source==='material'?1:2,imageVersion:s.driveVersion||s.sha256}}
+  atlas:{...base.atlas!,suggestion:undefined,replaces:(merge||orig)?.updatedAt,levels:base.atlas?.levels||['other'],theoryOnly:false,source:base.atlas?.source==='material'?'material':'human',tier:base.atlas?.source==='material'?1:2,imageVersion:s.driveVersion||s.sha256}}
  if(!validMark(final)||final.points.some(t=>maskBlocks(updated,t)))throw Error('遮罩蓋住目標或有效區域不符')
  return db.transaction('rw',[db.labSpecimens,db.labExtendedSpotterPoints,db.labOspeQuestions],async()=>{
   const fresh=await db.labSpecimens.get(s.id)
@@ -122,7 +122,7 @@ export function ReviewEditor({s,initial,points,scan,onDone,next,allLevels,citati
     <p>{v.lines.join(' · ')||'此頁未擷取到文字'}</p>
     <button onClick={()=>changes({sourceRef:v.file,sourcePageNum:v.page})}>填入教材出處</button>
    </details>)}
-   {meta.note&&<p>{meta.note}</p>}
+   {meta.note&&<p>{meta.note}</p>}{meta.suggestion&&<strong>虛線框僅供參考。請在原圖自行標出位置並填寫可見依據。</strong>}
    {(['nameEn','nameZh','topic','identificationClues','differentialPoints','sourceRef'] as const).map((k,i)=><label key={k}>{['英文名稱','中文名稱','考點單元','圖中實際可見依據','鑑別特徵','來源'][i]}<input value={p[k]||''} placeholder={k==='topic'?s.unitName:''} onChange={e=>changes({[k]:e.target.value})}/></label>)}
    <label>別名、縮寫（逗號分隔）<input key={p.id} defaultValue={p.aliases.join(', ')} onChange={e=>changes({aliases:split(e.target.value)})}/></label>
    <label>主要層級<select value={meta.levels[0]||'other'} onChange={e=>info({levels:distinct([e.target.value,...meta.levels.slice(1)])})}>{Object.entries(allLevels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>

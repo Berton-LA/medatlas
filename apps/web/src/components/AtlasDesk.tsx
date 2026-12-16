@@ -6,6 +6,7 @@ import {practiceImage} from '../engines/ospeCourses'
 import {drafts,usableDraft} from '../engines/slidePractice'
 import type {LabCourseConfig,LabVisualSrsState} from '../types/labModels'
 import {matchSlides,type Citation} from '../engines/atlasReference'
+import {resultsFor} from '../engines/tissueStore'
 import {Batch} from './AtlasBatch'
 import {ReviewEditor} from './AtlasReview'
 import {Catalogue,Coverage} from './AtlasInsights'
@@ -32,6 +33,7 @@ export function AtlasDesk(props:Props){
  const [f,filter]=useState<Criteria>(()=>{try{return {...emptyFilter,...JSON.parse(localStorage.getItem('ospe-scope-'+scope)||'{}')}}catch{return emptyFilter}})
  const [format,type]=useState<Format>('single'),[source,select]=useState(0),[mode,setMode]=useState('正式模擬'),[priority,setPriority]=useState<Priority>('random'),[count,size]=useState(10),[seconds,clock]=useState(30),[balanced,balance]=useState(true)
  const [session,begin]=useState<Station[]>([])
+ const [assisted,assist]=useState<Target[]>([])
  const [refs,setRefs]=useState<Citation[]>([]),[ppt,progress]=useState(''),[reading,busy]=useState(false)
  const [query,search]=useState('')
  const files=useMemo(()=>images.filter(practiceImage),[images])
@@ -41,6 +43,7 @@ export function AtlasDesk(props:Props){
   const [a,b,c,d]=await Promise.all([analysis.where('scope').equals(scope).toArray(),entries.where('scope').equals(scope).toArray(),drafts.bulkGet(files.map(keyFor)),citations.where('scope').equals(scope).toArray()])
   if(scope!==partition(course.id))return
   load(a);change(b);setRefs(d)
+  if(course.id==='histology')assist((await resultsFor(scope,files)).flatMap(f=>f.targets))
   older(c.flatMap((pack,i)=>{
    const s=files[i]
    return usableDraft(s,pack).map((h,n)=>{
@@ -56,7 +59,7 @@ export function AtlasDesk(props:Props){
  const formal=useMemo(()=>files.flatMap(s=>checked(s,points.filter(p=>p.specimenId===s.id),questions)),[files,points,questions])
  const terms=changes.filter(x=>x.status==='term').map(x=>x.point)
  const replaced=new Set(changes.map(c=>c.id)),keyOf=(p:Target)=>scope+'/'+(p.atlas?.originKey||p.id)
- const pending=[...results.flatMap(a=>a.targets),...legacy,...points.filter(p=>p.verificationStatus==='pending')].filter(p=>!replaced.has(keyOf(p))).concat(
+ const pending=[...assisted,...results.flatMap(a=>a.targets),...legacy,...points.filter(p=>p.verificationStatus==='pending')].filter(p=>!replaced.has(keyOf(p))).concat(
   changes.filter(c=>c.status==='edit'||c.status==='high').map(c=>c.point)).filter(p=>byId.get(p.specimenId)?.sha256===p.imageVersionHash)
  const unique=distinct([...Object.keys(levels),...points.concat(terms,pending).flatMap(p=>p.atlas?.levels||[])])
  const allLevels=Object.fromEntries(unique.map(k=>[k,levels[k]||k]))
@@ -113,7 +116,7 @@ export function AtlasDesk(props:Props){
    <small>章節及考試範圍決定待分析原圖。器官系統、層級與指定構造用來篩選考點，不會誘導模型。範圍記在這台裝置。</small>
    {warning&&<output>{warning}</output>}
   </div>
-  <div hidden={page!=='批次分析'}><Batch course={course.id} images={images} chosen={chosen} active={s} filtered={filtered} results={results} formal={formal} pending={pending} attempts={attempts} ai={suggestions.length} change={a=>load(prev=>[...prev.filter(v=>v.id!==a.id),a])} go={()=>{const a=matches.find(p=>p.verificationStatus==='pending');if(a)jump(byId.get(a.specimenId)!,a.id);else tab('考點複核')}}/></div>
+  <div hidden={page!=='批次分析'}><Batch reload={reload} jump={jump} course={course.id} images={images} chosen={chosen} active={s} filtered={filtered} results={results} formal={formal} pending={pending} attempts={attempts} ai={suggestions.length} change={a=>load(prev=>[...prev.filter(v=>v.id!==a.id),a])} go={()=>{const a=matches.find(p=>p.verificationStatus==='pending');if(a)jump(byId.get(a.specimenId)!,a.id);else tab('考點複核')}}/></div>
   {page==='考點複核'&&<section className="card stack-sm">
    <div className="atl-row"><b>AI 考點複核中心</b><select aria-label="可靠度" value={reviewFilter} onChange={e=>status(e.target.value)}>{['全部','L1','L2','L3','L4','L5','排除'].map(v=><option key={v}>{v}</option>)}</select>
    <input value={query} placeholder="搜尋檔名、構造或別名" onChange={e=>search(e.target.value)}/><span>{matches.length} 點</span></div>

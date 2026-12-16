@@ -6,7 +6,7 @@
 //   GLB models are served from the explicit per-region `medatlas-anatomy-pack-v1` cache when offline.
 
 const SHELL_CACHE_PREFIX = 'medatlas-v2-shell-';
-const SHELL_CACHE_NAME = 'medatlas-v2-shell-v2';
+const SHELL_CACHE_NAME = 'medatlas-v2-shell-v3';
 const ANATOMY_PACK_CACHE_NAME = 'medatlas-anatomy-pack-v1';
 
 const SHELL_ASSETS = [

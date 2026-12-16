@@ -30,6 +30,8 @@ export function Lens({s,targets=[],masks=[],cursor=[],onDraw,areas=false,raw=fal
  const inner=<div className="atl-original" ref={layer} style={clip?{width:100/clip.w+'%',transform:'translate('+(-clip.u*100)+'%,'+(-clip.v*100)+'%)'}:{}}>
   {url&&<img onLoad={e=>measure(e.currentTarget.naturalWidth/e.currentTarget.naturalHeight)} draggable={false} src={url} alt="作答影像" style={{width:'100%',display:'block'}}/>}
   <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" className="atl-over">
+   {areas&&visible&&targets.map(t=>{const b=t.atlas?.suggestion?.rect
+    return b&&t.verificationStatus==='pending'?<rect key={'guide'+t.id} x={b.u*1000} y={b.v*1000} width={b.w*1000} height={b.h*1000} fill="none" stroke="#67e8f9" strokeDasharray="14 6" strokeWidth={5}/>:null})}
    {!raw&&[...s.annotations.filter(m=>m.kind==='answer_mask') as Rect[],...masks].map((b,i)=><rect key={i} x={b.u*1000-1} y={b.v*1000-1} width={b.w*1000+2} height={b.h*1000+2} fill="#172332"/>)}
    {visible&&targets.map((p,i)=>{
     const kind=forceMany?'arrow':markKind(p)

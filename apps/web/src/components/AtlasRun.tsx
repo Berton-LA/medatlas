@@ -2,12 +2,13 @@ import {useEffect,useRef,useState} from 'react'
 import {answers,formats,grade,imgKey,key,level,levels,markKind,names,type XY,type Target,type Station,type Item,type Attempt,type Spec,type Verdict} from '../engines/atlasTargets'
 import {patch} from '../engines/atlasScan'
 import {Lens,selection} from './AtlasLens'
+import {StationNotes} from './CoachStation'
 import {ExplanationCard} from './ExplanationCard'
 import {db} from '../db/medatlasDb'
 import {usable} from '../engines/atlasTargets'
 import {maskVersion} from '../engines/labReview'
 export const reasons=['完全不認識','相似構造混淆','組織層次錯誤','器官判斷錯誤','定位錯誤','英文拼字問題','作答時間不足','題目或答案存在爭議']
-type Response={text:string;loc:XY[];note?:string;form?:string}
+type Response={confidence?:1|2|3;text:string;loc:XY[];note?:string;form?:string}
 type Result={a:Item;kind:Station['kind'];answer:Response;reason:Verdict;prompt:string;attempt:Attempt}
 const blank=():Response=>({text:'',loc:[]})
 const reverse=(k:string)=>k==='reverse'||k==='seek'
@@ -52,6 +53,7 @@ function Debrief({r,official,go}:{r:Result;official:boolean;go?:(id:string,page:
     <small>來源　{p.sourceRef||'未連結'} {p.sourcePageNum?'· 標註頁 '+p.sourcePageNum:''}</small>
    </div>
   </div>
+  {rank!==3&&<StationNotes item={r.a} prompt={prompt} answer={terms}/>}
   <ExplanationCard lesson={{id:[s.id,s.sha256,s.updatedAt,p,kind],answer:rank===3?'模型推測，尚待確認 '+terms:terms,selection:response,prompt,source:label+' · '+p.sourceRef,
    principle:rank===3?'暫定推測，不是標準答案。':clue,contrast:reference,pin:tip,spec:s,accepted:names(p),material:s.sourceMaterialId,terms:names(p)[0],
    practiceObservation:rank===3?'模型候選（待核對） '+clue:undefined}} jump={go}/>
@@ -81,7 +83,7 @@ export function AtlasRun({deck,mode,seconds,record,attempts,all,onExit,go}:{deck
     mode:mode==='正式模擬'?'ospe_exam':'ospe_practice',origin:p.origin,extendedSpotterPointId:a.original?undefined:p.id,questionId:p.linkedQuestionId,
     assessmentKind:rev?'reverse_locate':'naming',isUnseenImage:!attempts.some(t=>t.originImageGroupId===imgKey(s))&&!result.some(r=>imgKey(r.a.s)===imgKey(s))&&!st.items.slice(0,j).some(t=>imgKey(t.s)===imgKey(s)),
     userAnswer:answer.text||answer.loc.map(z=>[z.u,z.v].join(',')).join(' / '),expectedAnswer:answers(a,k)[0],
-    confusedWithLabel:reason.outcome==='incorrect'?answer.text:undefined,outcome:reason.outcome,needsManualReview:reason.review,confidence:2,usedHintsCount:0,
+    confusedWithLabel:reason.outcome==='incorrect'?answer.text:undefined,outcome:reason.outcome,needsManualReview:reason.review,confidence:answer.confidence??null,usedHintsCount:0,
     durationMs:Math.round((Date.now()-started.current)/st.items.length),createdAt:new Date().toISOString(),
     reviewSnapshot:{sha:s.sha256,pins:p.points,click:answer.loc[0],explanation:p.identificationClues,regions:p.acceptedRegions,prompt}}
    return {answer,reason,prompt,a,kind:k,attempt}
@@ -139,6 +141,7 @@ export function AtlasRun({deck,mode,seconds,record,attempts,all,onExit,go}:{deck
        })
        put(j,{loc,form:shape})
       }:undefined}/>}
+     <div className="atl-row">信心 {(['猜測','有印象','非常確定'] as const).map((v,n)=><button key={v} aria-pressed={values[j]?.confidence===n+1} onClick={()=>put(j,{confidence:values[j]?.confidence===n+1?undefined:(n+1) as 1|2|3})}>{v}</button>)}</div>
      {!rev&&<input className="input" aria-label={'答案 '+(j+1)} autoComplete="off" placeholder="輸入中文或英文名稱" value={values[j]?.text||''} onChange={e=>put(j,{text:e.target.value})}/>}
      {['compare','contrast','stain'].includes(k)&&<textarea aria-label="形態依據" placeholder="記下可見依據，交卷後對照自評，名稱獨立判分" value={values[j]?.note||''} onChange={e=>put(j,{note:e.target.value})}/>}
     </section>

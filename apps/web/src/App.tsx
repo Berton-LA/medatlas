@@ -50,6 +50,8 @@ import type {
 } from './types/models';
 import { parseAuthorizedVttOrSrt } from './engines/videoBookmarkEngine';
 import { generateEventId } from './engines/syncEngine';
+import {ExamDeadline} from './components/ExamDeadline'
+import {DashboardLaunch} from './components/CoachHub'
 import { HomeDashboard } from './components/HomeDashboard';
 import { CourseKnowledgeBase } from './components/CourseKnowledgeBase';
 import { MedicalLabCenter } from './components/MedicalLabCenter';
@@ -69,6 +71,7 @@ export default function App() {
   const [agendaCourse,setAgendaCourse]=useState<import('./types/labModels').LabCourseId>()
   const [agendaSearch,setAgendaSearch]=useState('')
   const [labCenterSubTab, setLabCenterSubTab] = useState<LabCenterSubTab>('import_drive');
+  const [route,toBank]=useState<{page:number;status?:string;material?:string;at?:number}>()
   const [qbankInitialMode, setQbankInitialMode] = useState<
     'study' | 'mock_exam' | 'wrong_review' | 'analytics'
   >('study');
@@ -463,6 +466,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      {tab!=='qbank'&&<ExamDeadline device={settings.deviceId} refresh={loadAllFromDb}/>}
       <header className="topbar">
         <div className="brand-lockup">
           <div className="brand-mark">M</div>
@@ -499,7 +503,7 @@ export default function App() {
           </button>
           <button
             className={`nav-tab ${tab === 'qbank' ? 'active' : ''}`}
-            onClick={() => setTab('qbank')}
+            onClick={() => {toBank(undefined);setQbankInitialMode('study');setTab('qbank')}}
           >
             <ClipboardCheck size={16} /> 題庫與模考
           </button>
@@ -540,6 +544,7 @@ export default function App() {
 
       <main className="main-content">
         {tab === 'home' && (
+          <><DashboardLaunch props={{questions,examPapers,knowledgePoints,attempts,srsStates}} open={(page,status)=>{toBank({page,status});setTab('qbank')}}/>
           <HomeDashboard
             goStudy={(query,lab)=>{
               setAgendaCourse(lab)
@@ -568,7 +573,7 @@ export default function App() {
               setTab('reader');
             }}
             onStartFatigueDrill={() => {
-              setQbankInitialMode('study');
+              toBank(undefined);setQbankInitialMode('study');
               setTab('qbank');
             }}
             onOpenLab={(sub) => {
@@ -581,7 +586,7 @@ export default function App() {
               setTab('lab_center');
             }}
             onUpdateSettings={handleUpdateSettings}
-          />
+          /></>
         )}
 
         {tab === 'courses' && (
@@ -603,7 +608,7 @@ export default function App() {
             }}
             onOpenFetchedMaterial={handleOpenFetchedMaterial}
             onOpenQbank={(mode) => {
-              setQbankInitialMode(mode);
+              toBank(undefined);setQbankInitialMode(mode);
               setTab('qbank');
             }}
             onOpen3dLab={(sub) => {
@@ -641,7 +646,7 @@ export default function App() {
         )}
 
         {tab === 'reader' && (
-          <ReaderWorkspace
+          <ReaderWorkspace relatedQuestions={(material,at)=>{toBank({page:2,material,at});setTab('qbank')}}
             isOnline={isOnline}
             materials={materials}
             versions={versions}
@@ -683,7 +688,7 @@ export default function App() {
         )}
 
         {tab === 'qbank' && (
-          <QuestionBankCenter
+          <QuestionBankCenter route={route} stationCourse={id=>{setAgendaCourse(id as import('./types/labModels').LabCourseId);setLabCenterSubTab('gallery');setTab('lab_center')}}
             questions={questions}
             examPapers={examPapers}
             knowledgePoints={knowledgePoints}

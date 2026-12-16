@@ -1,4 +1,6 @@
 import JSZip from 'jszip'
+import {spots} from './lectureSpots'
+import type {Spot} from './tissueMatch'
 import {sha,partition} from './atlasScan'
 import {distinct,type Spec} from './atlasTargets'
 
@@ -10,7 +12,8 @@ const parse=(xml:string)=>{
 }
 const nodes=(doc:Document|Element,name:string)=>Array.from(doc.getElementsByTagNameNS('*',name))
 const rel=(el:Element,name:string)=>Array.from(el.attributes).find(a=>a.localName===name&&a.namespaceURI?.endsWith('/relationships'))?.value
-export async function matchSlides(file:File,images:Spec[],progress:(label:string)=>void){
+export type LecturePage={page:number;lines:string[];images:{hash:string;blob:Blob;spots:Spot[]}[]}
+export async function matchSlides(file:File,images:Spec[],progress:(label:string)=>void,visit?:(p:LecturePage)=>Promise<void>){
  if(!images.length)throw Error('請先匯入圖庫原圖')
  if(file.size>256*1024**2)throw Error('請先將講義分成小於 256 MB 的檔案')
  const scope=partition(images[0].courseId)
@@ -29,16 +32,20 @@ export async function matchSlides(file:File,images:Spec[],progress:(label:string
   const doc=await read('ppt/slides/'+part)
   const lines=distinct(nodes(doc,'p').map(n=>nodes(n,'t').map(t=>t.textContent).join('').trim().slice(0,300))).slice(0,60)
   const refs=await relations('ppt/slides/_rels/'+part+'.rels')
-  const pageHashes=new Set<string>()
+  const pageHashes=new Set<string>(),marks=visit?spots(doc):undefined,embedded:LecturePage['images']=[]
+
   for(const picture of nodes(doc,'pic')){
    const blip=nodes(picture,'blip')[0],path=blip?refs.get(rel(blip,'embed')||''):undefined
    if(!path||!/^(\.\.\/|\/ppt\/)media\/[^/]+\.(?:jpe?g|png|webp|gif|bmp|tiff?)$/i.test(path))continue
    const entry=zip.file('ppt/media/'+path.split('/').at(-1))
    if(!entry)continue
-   if(!cache.has(path))cache.set(path,await sha(await entry.async('blob')))
+   const blob=visit||!cache.has(path)?await entry.async('blob'):undefined
+   if(!cache.has(path))cache.set(path,await sha(blob!))
    const hash=cache.get(path)!
+   if(visit&&blob)embedded.push({hash,blob,spots:marks?.get(picture)||[]})
    if(known.has(hash))pageHashes.add(hash)
   }
+  if(visit)await visit({page:index+1,lines,images:embedded})
   for(const hash of pageHashes)out.push({id:JSON.stringify([scope,hash,file.name,index+1]),scope,hash,file:file.name,page:index+1,lines})
  }
  if(scope!==partition(images[0].courseId))throw Error('帳號已切換')

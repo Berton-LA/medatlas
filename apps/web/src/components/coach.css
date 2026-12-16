@@ -1,0 +1,29 @@
+.coach{--cc:#174a63;--ce:#cedde8;color:#153951;min-width:0;overflow-wrap:anywhere}
+.coach *,.tissue *{max-width:100%;box-sizing:border-box;min-width:0}
+.coach button,.coach select,.coach input:not([type=checkbox]),.coach textarea{padding:9px 12px;line-height:1.45;border:1px solid var(--ce);border-radius:9px;background:white;color:var(--cc);font:inherit}
+.coach button{cursor:pointer;white-space:normal;min-height:38px;font-weight:550}
+.coach button:hover{border-color:#168574}
+.coach button:disabled{opacity:.52;cursor:default}
+.coach button[aria-pressed=true],.coach button[aria-current=true],.coach button.btn-primary{background:var(--cc);border-color:var(--cc);color:white}
+.coach input[type=checkbox]{width:19px;height:19px;vertical-align:middle;accent-color:var(--cc)}
+.coach input[type=number]{width:94px}
+.coach input[type=color]{padding:2px;width:48px;height:40px}
+.coach textarea{display:block;width:100%;min-height:74px}
+.coach .opt,.coach .stem{text-align:left;line-height:1.65}
+.coach .stem{flex:1;border:0;font-size:1.06em;padding-left:4px;white-space:pre-line}
+.coach .tag{padding:5px 10px;font-size:.92em}
+.coach .search{flex:1 0 255px}
+.coach .cbar{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:5px 0}
+.coach .choices,.coach .numbers{max-height:230px;overflow:auto}
+.coach .cgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:12px}
+.coach .calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
+.coach .calendar button{font-size:.8em;padding:6px 1px}
+.coach article,.coach details,.tissue{background:white;border:1px solid #dce6ef;padding:14px;border-radius:12px}
+.coach .review-box{background:#fffbec;border-left:3px solid #d2a24c;padding:16px;line-height:1.65}
+.coach small{color:#48637b;line-height:1.68}
+.coach summary,.tissue summary{cursor:pointer;font-weight:600;color:#174a63}
+.coach .bar{display:grid;grid-template-columns:1fr 1fr 1fr;align-items:center;width:100%;font-size:.89em;border:0;gap:8px;text-align:left}
+.coach meter{width:100%;height:15px}
+.coach :focus-visible{outline:3px solid #32a7aa}
+.coach p,.tissue p{line-height:1.62;margin:6px 0}
+@media(max-width:680px){.coach article,.coach details,.tissue{padding:10px}.coach .cnav{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px}.coach .cnav button{flex:none}.coach button{min-height:43px}.coach input,.coach select{font-size:16px}.coach .cbar{gap:5px}.coach .cgrid{grid-template-columns:1fr}}

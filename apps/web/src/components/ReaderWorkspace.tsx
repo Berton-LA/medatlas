@@ -117,6 +117,7 @@ interface Props {
   activePageNum: number;
   activeStep: 1 | 2 | 3 | 4 | 5;
   jumpToBookmark?: VideoBookmark | null;
+  relatedQuestions?:(id:string,page:number)=>void;
   onSelectMaterial: (materialId: string, pageNum: number) => void;
   onChangeStep: (step: 1 | 2 | 3 | 4 | 5) => void;
   onSaveInkLayer: (layer: InkLayer) => Promise<void>;
@@ -147,7 +148,7 @@ export const ReaderWorkspace: React.FC<Props> = ({
   activePageNum,
   activeStep,
   jumpToBookmark,
-  onSelectMaterial,
+  onSelectMaterial,relatedQuestions,
   onChangeStep,
   onSaveInkLayer,
   onSaveBookmark,
@@ -1077,6 +1078,7 @@ export const ReaderWorkspace: React.FC<Props> = ({
               ))}
             </select>
 
+            {activeMaterial&&relatedQuestions&&<button className="btn btn-sm" onClick={()=>relatedQuestions(activeMaterial.id,pageNum)}>本頁相關題庫</button>}
             {materialVersions.length > 0 && (
               <select
                 className="select"
