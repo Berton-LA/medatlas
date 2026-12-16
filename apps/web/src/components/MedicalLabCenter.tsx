@@ -53,7 +53,7 @@ import { materialAction } from '../engines/driveAction';
 import { db } from '../db/medatlasDb';
 import { LabMicroscopeViewer } from './LabMicroscopeViewer';
 import {SlidePractice} from './SlidePractice'
-import {eligiblePoints,checkedMasks} from '../engines/labReview'
+import {eligiblePoints,checkedMasks,legacyPracticePoints} from '../engines/labReview'
 import {ospeCourses,supportsOspe,practiceImage} from '../engines/ospeCourses'
 import { LabOspeSimulator, WrongReview } from './LabOspeSimulator';
 import { LabDriveFolderImporter } from './LabDriveFolderImporter';
@@ -256,6 +256,8 @@ export const MedicalLabCenter: React.FC<Props> = ({
 
       if (isVerified) {
         reasonById.set(s.id, `已核對 ${verifiedPts.length} 針點，可進入正式跑台`);
+      } else if (legacyPracticePoints(s,pts).length) {
+        reasonById.set(s.id,'舊版針點可自測。正式計分前請補核對原圖與舊箭頭。')
       } else if (pts.length === 0 && !maskReady) {
         reasonById.set(s.id, '尚無針點且尚未確認遮罩 → 請展開一站式核對');
       } else if (pts.length === 0) {
@@ -1321,6 +1323,10 @@ export const MedicalLabCenter: React.FC<Props> = ({
       {/* SUBTAB 3: OSPE Timed Spotter Simulator */}
       {subTab === 'ospe' && activeCourse && (
         <LabOspeSimulator key={selectedCourseId} jump={onJumpToReaderPage} inventory={inventory} practiceKey={practiceKey}
+          reviewSlide={id=>{
+            setActiveSpecimenId(id);setSelectedUnitFilter('all');setPinsOnly(true)
+            setGalleryStatusFilter('all');setGalleryBatchIds([]);setSubTab('gallery')
+          }}
           courseConfig={activeCourse}
           specimens={courseSpecimens}
           questions={courseQuestions}

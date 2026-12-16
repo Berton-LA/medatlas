@@ -1,4 +1,4 @@
-import {eligiblePoints,checkedMasks} from '../engines/labReview'
+import {eligiblePoints,checkedMasks,legacyPracticePoints} from '../engines/labReview'
 import {VisionHelp} from './VisionHelp'
 import {discover,markedView,relocated} from './spotterCheck'
 import {getExpectedMaterialAccountKey} from '../engines/driveAction'
@@ -126,8 +126,9 @@ export function LabReview(props:Props){
   const verifiedPts = points.filter((p) => p.verificationStatus === 'verified' && p.imageVersionHash === s.sha256);
   const blockers: string[] = [];
   const usable = eligiblePoints(s,points)
+  const legacy = legacyPracticePoints(s,points)
   if (!checkedMasks(s)) blockers.push('請確認遮罩有效，無字圖片也需確認')
-  if (verifiedPts.length && !usable.length) blockers.push('請核對圖片版本、針尖位置、倍率與遮罩，確認後重新儲存')
+  if (verifiedPts.length && !usable.length && !legacy.length) blockers.push('請核對圖片版本、針尖位置、倍率與遮罩，確認後重新儲存')
   if (!allowedImage(s)) blockers.push('此圖為參考圖／答案表或缺少版本雜湊，不可進入正式出題');
   if (verifiedPts.length === 0) blockers.push('尚未有已核對的針點（請勾選既有待核或新增候選針點）');
   if(!safeForNewTarget(s)) {
@@ -156,7 +157,8 @@ export function LabReview(props:Props){
       <strong>{examReady ? '出題狀態：已通過本人核對' : '正式計分前需核對：'}</strong>
       {examReady ? '請到正式跑台選「已核對針點」，單一構造即可出題。' : blockers.join('；')}
     </div>
-    {!examReady && (
+          {!!legacy.length && <p>這張有 {legacy.length} 個舊版核對針點。只需比對原圖與遮罩預覽，確認無誤後勾選「本人已核對」並儲存，不必重建針點。</p>}
+      {!examReady && !legacy.length && (
       <div className="muted" style={{ marginTop: 4 }}>
         <strong>下一步：</strong>1. 檢視或點圖調整針尖與橘框遮罩 → 2. 勾選欲通過的針點 → 3. 手動勾選「本人已核對」後點儲存（系統絕不代勾）。
       </div>
@@ -337,7 +339,7 @@ function Check({inventory,s,points,pins,masks,busy,save,questions,sheet,model,se
    try{await save({snapshot:s,points,picked,added:added.map(i=>options[i]),masks:selected,topic,inspected,noText})}
    catch(e){report(note(e))}
    finally{setSaving(false);confirm(false)}
-  }}>儲存核對（新增或通過 {picked.length+added.length} 點）</button>
+  }}>{!picked.length&&!added.length&&legacyPracticePoints(s,points).length?'儲存既有針點的遮罩與原圖核對':<>儲存核對（新增或通過 {picked.length+added.length} 點）</>}</button>
   <div role="alert">{error}</div>
  </fieldset></>
 }

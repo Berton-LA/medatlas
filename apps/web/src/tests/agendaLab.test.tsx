@@ -80,3 +80,23 @@ it('renders the stored timetable, switches to tasks and remembers completed item
     expect(JSON.parse(localStorage.getItem(planKey+'.progress')!).done).toHaveLength(1)
   }finally{await act(async()=>root.unmount())}
 })
+it('uses legacy confirmations only in a separate self-test, never writes to SRS',async()=>{
+  const {host,root}=mount()
+  const write=vi.fn()
+  const old={...s,spotterSafety:undefined}
+  try{
+    const render=(spec:LabSlideSpecimen)=>act(async()=>root.render(
+      <LabOspeSimulator courseConfig={{id:'histology',examScopes:[]} as unknown as LabCourseConfig}
+       specimens={[spec]} questions={[]} extendedPoints={[pt]} priorAttempts={[]} onRecordAttempt={write}/>))
+    await render({...old,spotterSafety:{sha:'v',safe:false,masks:''}})
+    expect(host.querySelector('#btn-legacy-round')).toBeNull()
+    await render(old)
+    expect(host.querySelector<HTMLButtonElement>('#btn-start-ospe-run')!.disabled).toBe(true)
+    await act(async()=>host.querySelector<HTMLButtonElement>('#btn-legacy-round')!.click())
+    expect(host.querySelector('img')).toBeTruthy()
+    expect(host.textContent).not.toContain('秘密標字')
+    await act(async()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent?.includes('交卷並'))!.click())
+    expect(host.textContent).toContain('本輪自測')
+    expect(write).not.toHaveBeenCalled()
+  }finally{await act(async()=>root.unmount())}
+})

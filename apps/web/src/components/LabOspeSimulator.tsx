@@ -1,6 +1,6 @@
 import {practiceImage,supportsOspe} from '../engines/ospeCourses'
 import {ExplanationCard,stationLesson} from './ExplanationCard'
-import { alternatives,eligiblePoints,namesOf,safeForNewTarget,independentGroups, maskBlocks, recordIfLearning } from '../engines/labReview'
+import { alternatives,eligiblePoints,legacyPracticePoints,namesOf,safeForNewTarget,independentGroups, maskBlocks, recordIfLearning } from '../engines/labReview'
 import { allowedSub, validBox, HISTO_TOPICS, matchesTopic, validPin, validRegion } from '../engines/ospeScope';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -45,6 +45,7 @@ interface Props {
   jump?:(id:string,page:number)=>void;
   inventory?:import('../engines/driveMaterialLibrary').DriveInventoryReport|null;
   practiceKey?:SessionKey;
+  reviewSlide?:(id:string)=>void;
   courseConfig: LabCourseConfig;
   specimens: LabSlideSpecimen[];
   questions: LabOspeQuestion[];
@@ -227,7 +228,7 @@ function buildStationFromExtendedPoint(
 
 export const LabOspeSimulator: React.FC<Props> = ({
   courseConfig,jump,
-  practiceKey,
+  practiceKey,reviewSlide,
   inventory,
   specimens,
   questions,
@@ -269,7 +270,9 @@ export const LabOspeSimulator: React.FC<Props> = ({
   const [results, setResults] = useState<StationAnswerRecord[]>([]);
   const stationStartMsRef = useRef<number>(Date.now());
   const imgRef = useRef<HTMLImageElement | null>(null);
-  const [sandbox,setSandbox]=useState(false)
+  const [manualSandbox,setSandbox]=useState(false)
+  const [legacyRound,setLegacyRound]=useState(false)
+  const sandbox=legacyRound||manualSandbox
   const [single,setSingle]=useState(false)
   const [cross,setCross]=useState(false)
   const [structure,choose]=useState('')
@@ -301,6 +304,17 @@ export const LabOspeSimulator: React.FC<Props> = ({
   const specMap = useMemo(() => new Map(specimens.map((s) => [s.id, s])), [specimens]);
 
   // Build eligible question pool according to drillMode
+  const legacyPool = useMemo(()=>extendedPoints.flatMap(pt=>{
+    const spec=specMap.get(pt.specimenId)
+    if(!spec||spec.courseId!==courseConfig.id||!legacyPracticePoints(spec,[pt]).length||
+       (selectedScopeId!=='all'&&spec.examScopeId!==selectedScopeId)||
+       (selectedTopics&&(!selectedTopics.length||!matchesTopic(selectedTopics,pt.topic))))return []
+    if(practiceFocus==='unseen_only'&&!isUnseenTransferSpecimen(spec,priorAttempts))return []
+    if(practiceFocus==='wrong_only'&&!priorAttempts.some(a=>a.specimenId===spec.id&&a.outcome!=='correct'))return []
+    if(practiceFocus==='confusable_only'&&!spec.differentialPoints?.trim()&&!pt.differentialPoints?.trim())return []
+    return [buildStationFromExtendedPoint(pt,spec,false)]
+  }),[extendedPoints,specMap,courseConfig.id,selectedScopeId,selectedTopics,practiceFocus,priorAttempts])
+  const legacyImages=[...new Set(legacyPool.map(item=>item.specimen.id))]
   const { eligiblePool:basePool, blockedReasons } = useMemo(() => {
     const ok: ActiveStationItem[] = [];
     const byImage=new Map<string,LabExtendedSpotterPoint[]>()
@@ -389,6 +403,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
         }
         const local=byImage.get(spec.id)||[]
         if(!eligiblePoints(spec,local).includes(pt)){
+          if (legacyPracticePoints(spec,[pt]).length){blocked.push('舊版針點可自測，正式計分前須補核對原圖及舊箭頭');continue}
           blocked.push('請先核對針點、倍率、洩題文字及舊箭頭');continue
         }
         const original=questions.filter(q=>q.specimenId===spec.id&&q.courseId===spec.courseId&&q.imageVersionHash===spec.sha256&&
@@ -465,9 +480,11 @@ export const LabOspeSimulator: React.FC<Props> = ({
     return ()=>window.clearInterval(id)
   },[phase,paused,currentIdx,secondsPerStation])
 
-  const handleStartExam = (again?:ActiveStationItem) => {
-    if (!again&&eligiblePool.length === 0) return;
-    const pool=(again?[again]:eligiblePool).map(a=>a.extendedPoint?
+  const handleStartExam = (again?:ActiveStationItem,legacy=false) => {
+    const source=again?[again]:legacy?legacyPool:eligiblePool
+    if (!source.length) return
+    setLegacyRound(legacy)
+    const pool=source.map(a=>a.extendedPoint?
       buildStationFromExtendedPoint(a.extendedPoint,a.specimen,a.isReverseLocate):a)
     filterErrors(false)
     setFailed(0)
@@ -635,6 +652,16 @@ export const LabOspeSimulator: React.FC<Props> = ({
             {DRILL_MODE_LABELS[drillMode]} · 可計分 {eligiblePool.length} 站
           </span>
         </div>
+        {!!legacyPool.length&&<div className="card-subtle stack-sm">
+          <div className="row" style={{gap:8,flexWrap:'wrap'}}>
+            <button className="btn btn-primary" id="btn-legacy-round" onClick={()=>handleStartExam(undefined,true)}>
+              開始舊版針點自測 · {Math.min(stationCount,legacyPool.length)} 站
+            </button>
+            {reviewSlide&&legacyImages.map((id,i)=><button className="btn btn-sm" key={id}
+              onClick={()=>reviewSlide(id)}>複核第 {i+1} 張</button>)}
+          </div>
+          <small>有 {legacyPool.length} 個針點已核對答案和遮罩，但缺少新版原圖與舊箭頭檢查。自測保留原遮罩，僅顯示本輪結果，不寫入成績。正式計分前請逐圖檢查並儲存核對。</small>
+        </div>}
         {supportsOspe(courseConfig.id)&&<div className="card-subtle stack-sm">
           <div className="row" style={{flexWrap:'wrap',gap:8}}>
             <button className="btn" onClick={()=>setPractice('free')}>AI 自由練習 · 全圖庫</button>
@@ -876,7 +903,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
             <span className="badge badge-navy">
               第 {sanitized.stationNumber} / {stations.length} 站
             </span>
-            <span className="badge">{DRILL_MODE_LABELS[drillMode]}</span>
+            <span className="badge">{legacyRound?'舊版針點自測':DRILL_MODE_LABELS[drillMode]}</span>
             <span className="badge">
               {OSPE_QUESTION_TYPE_LABELS[activeStation.question.questionType]}
             </span>
@@ -1111,11 +1138,11 @@ export const LabOspeSimulator: React.FC<Props> = ({
             <CheckCircle2 size={18} style={{ verticalAlign: 'middle' }} /> OSPE 模擬跑台成績與答案揭曉
           </h2>
           <div className="small muted">
-            {sandbox?'測試完成 · 本輪不計分、不寫入學習紀錄':<>得分 {correctCount} / {results.length} ｜ {failed?'有 '+failed+' 筆紀錄或排程未完整儲存':'已記錄作答及複習排程'}</>}
+            {legacyRound?<>本輪自測 {correctCount} / {results.length} · 未寫入學習紀錄</>:sandbox?'測試完成 · 本輪不計分、不寫入學習紀錄':<>得分 {correctCount} / {results.length} ｜ {failed?'有 '+failed+' 筆紀錄或排程未完整儲存':'已記錄作答及複習排程'}</>}
             <label><input type="checkbox" checked={wrongOnly} onChange={e=>filterErrors(e.target.checked)}/>只看錯題、空白及待覆核</label>
           </div>
         </div>
-        <button className="btn btn-sm btn-primary" onClick={() => setPhase('setup')}>
+        <button className="btn btn-sm btn-primary" onClick={() => {setLegacyRound(false);setPhase('setup')}}>
           <RotateCcw size={14} /> 重新設定跑台
         </button>
       </div>
@@ -1162,7 +1189,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
               {r.selfEvalNote && <div className="notice-banner notice-warn small">{r.selfEvalNote}</div>}
               <StationReview s={s} r={snap}/>
               <ExplanationCard jump={jump} lesson={stationLesson(s,st.question,sub,st.extendedPoint,snap,r.userAnswer)}/>
-              {again.length?<button className="btn btn-sm" onClick={()=>{setDrillMode('same_image_alt_structure');handleStartExam(buildStationFromExtendedPoint(again[0],s,false))}}>再考同圖其他位置</button>:
+              {!legacyRound&&again.length?<button className="btn btn-sm" onClick={()=>{setDrillMode('same_image_alt_structure');handleStartExam(buildStationFromExtendedPoint(again[0],s,false))}}>再考同圖其他位置</button>:
                <small>略過換題 · 同圖沒有另一個已核對且可安全出題的構造。</small>}
               {(r.needsManualReview || r.outcome === 'partial' || r.outcome === 'incorrect') && (
                 <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
