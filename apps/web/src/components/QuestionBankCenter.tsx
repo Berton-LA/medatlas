@@ -1,3 +1,5 @@
+import {ExplanationCard} from './ExplanationCard'
+import {questionLesson} from '../engines/lesson'
 import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
@@ -110,14 +112,16 @@ export const QuestionBankCenter: React.FC<Props> = ({
   const [selectedLabels, setSelectedLabels] = useState<string[]>([]);
   const [confidence, setConfidence] = useState<1 | 2 | 3>(2);
   const [usedHint, setUsedHint] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
+  const [reviewed, setReviewed] = useState<Question>();
+  const submitted=!!reviewed;
   const [selectedErrorReasons, setSelectedErrorReasons] = useState<ErrorReason[]>([]);
   const [lastFeedback, setLastFeedback] = useState<string | null>(null);
   const [startedAtMs, setStartedAtMs] = useState(Date.now());
 
   // Mock Exam state (hides all hints & answers before submit)
   const [mockAnswers, setMockAnswers] = useState<Record<string, string[]>>({});
-  const [mockSubmitted, setMockSubmitted] = useState(false);
+  const [mockReview, setMockReview] = useState<Question[]>();
+  const mockSubmitted=!!mockReview;
 
   // Real exam score entry form
   const [realTitle, setRealTitle] = useState('');
@@ -179,7 +183,7 @@ export const QuestionBankCenter: React.FC<Props> = ({
     wrongQuestionIds,
   ]);
 
-  const activeQuestion = filteredQuestions[currentIdx] ?? filteredQuestions[0];
+  const activeQuestion = reviewed ?? filteredQuestions[currentIdx] ?? filteredQuestions[0];
   const report = useMemo(
     () => computePerformanceReport(attempts, questions, knowledgePoints),
     [attempts, questions, knowledgePoints]
@@ -263,7 +267,7 @@ export const QuestionBankCenter: React.FC<Props> = ({
     }
 
     await onRecordAttempt(attempt, nextSrs);
-    setSubmitted(true);
+    setReviewed(activeQuestion);
     setLastFeedback(feedbackMsg);
   };
 
@@ -295,7 +299,7 @@ export const QuestionBankCenter: React.FC<Props> = ({
         createdAt: new Date().toISOString(),
       });
     }
-    setMockSubmitted(true);
+    setMockReview(filteredQuestions);
   };
 
   const handleExportAnki = () => {
@@ -313,7 +317,7 @@ export const QuestionBankCenter: React.FC<Props> = ({
     setCurrentIdx((i) => (i + 1 < filteredQuestions.length ? i + 1 : 0));
     setSelectedLabels([]);
     setUsedHint(false);
-    setSubmitted(false);
+    setReviewed(undefined);
     setSelectedErrorReasons([]);
     setLastFeedback(null);
     setStartedAtMs(Date.now());
@@ -329,7 +333,7 @@ export const QuestionBankCenter: React.FC<Props> = ({
             onClick={() => {
               setMode('study');
               setCurrentIdx(0);
-              setSubmitted(false);
+              setReviewed(undefined);
             }}
           >
             智慧練習（排除保留模考卷）
@@ -338,7 +342,7 @@ export const QuestionBankCenter: React.FC<Props> = ({
             className={`btn btn-sm ${mode === 'mock_exam' ? 'btn-primary' : ''}`}
             onClick={() => {
               setMode('mock_exam');
-              setMockSubmitted(false);
+              setMockReview(undefined);
               setMockAnswers({});
             }}
           >
@@ -349,7 +353,7 @@ export const QuestionBankCenter: React.FC<Props> = ({
             onClick={() => {
               setMode('wrong_review');
               setCurrentIdx(0);
-              setSubmitted(false);
+              setReviewed(undefined);
             }}
           >
             錯題分析與補強
@@ -392,7 +396,7 @@ export const QuestionBankCenter: React.FC<Props> = ({
 
       {/* Filters (Study / Wrong Review / Mock) */}
       {mode !== 'analytics' && mode !== 'moex_import' && (
-        <div className="card row" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <div onChangeCapture={()=>{setReviewed(undefined);setSelectedLabels([]);setMockReview(undefined);setUsedHint(false)}} className="card row" style={{ flexWrap: 'wrap', gap: 8 }}>
           <select
             className="select"
             style={{ width: 140 }}
@@ -505,7 +509,7 @@ export const QuestionBankCenter: React.FC<Props> = ({
                 <div className="row">
                   <span className="badge badge-navy">{activeQuestion.yearSessionLabel}</span>
                   <span className="badge">{SOURCE_LABELS[activeQuestion.sourceCategory]}</span>
-                  {activeQuestion.scoringRule.type !== 'single' && (
+                  {submitted && activeQuestion.scoringRule.type !== 'single' && (
                     <span className="badge badge-warn">
                       特殊給分規則：{activeQuestion.scoringRule.type}
                     </span>
@@ -524,18 +528,16 @@ export const QuestionBankCenter: React.FC<Props> = ({
               <div style={{ fontSize: '1.04rem', fontWeight: 600 }}>{activeQuestion.stem}</div>
 
               {activeQuestion.scoringRule.type === 'any_or_combo' && (
-                <div className="small muted">本題依更正規則支援單選或複選組合（例如 B、D 或 BD）。</div>
+                <div className="small muted">本題支援單選及複選組合。</div>
               )}
 
               <div className="stack-sm">
                 {activeQuestion.options.map((opt) => {
                   const isSel = selectedLabels.includes(opt.label);
-                  const isAccepted = activeQuestion.scoringRule.acceptedOptionLabels.some((a) =>
-                    a.includes(opt.label)
-                  );
+                  const isAccepted = evaluateAnswer(activeQuestion.scoringRule,[opt.label]).isCorrectForScore;
                   let cls = 'option-btn';
                   if (submitted) {
-                    if (isAccepted) cls += ' correct';
+                    if (isAccepted || (isSel&&evaluateAnswer(activeQuestion.scoringRule,selectedLabels).isCorrectForScore)) cls += ' correct';
                     else if (isSel) cls += ' wrong';
                   } else if (isSel) {
                     cls += ' selected';
@@ -630,6 +632,7 @@ export const QuestionBankCenter: React.FC<Props> = ({
                     </button>
                   </div>
 
+                  <ExplanationCard lesson={questionLesson(activeQuestion,selectedLabels,SOURCE_LABELS[activeQuestion.sourceCategory])} jump={onJumpToMaterial}/>
                   {lastFeedback && <div className="notice-banner small">{lastFeedback}</div>}
 
                   {/* Error reason selection when wrong */}
@@ -730,7 +733,7 @@ export const QuestionBankCenter: React.FC<Props> = ({
             )}
           </div>
 
-          {filteredQuestions.map((q, idx) => {
+          {(mockReview??filteredQuestions).map((q, idx) => {
             const chosen = mockAnswers[q.id] ?? [];
             const evalRes = mockSubmitted
               ? evaluateAnswer(q.scoringRule, chosen, q.pointsWeight ?? 1.25)
@@ -782,6 +785,7 @@ export const QuestionBankCenter: React.FC<Props> = ({
                     );
                   })}
                 </div>
+                {evalRes&&<ExplanationCard lesson={questionLesson(q,chosen,SOURCE_LABELS[q.sourceCategory])} jump={onJumpToMaterial}/>}
               </div>
             );
           })}

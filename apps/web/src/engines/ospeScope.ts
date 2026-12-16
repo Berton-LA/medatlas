@@ -13,7 +13,12 @@ export function validBox(b?: OspeSubQuestion['targetBox']) {
 export function validRegion(r: OspeAcceptedRegion) {
   if (!r.confirmedByUser) return false;
   if (r.kind==='box') return validBox(r.box);
-  return r.kind==='polygon' && !!r.polygon && r.polygon.length>=3 && r.polygon.every(validPin);
+  const pts=r.polygon
+  if(r.kind!=='polygon'||!pts||pts.length<3||!pts.every(validPin))return false
+  return Math.abs(pts.reduce((sum,a,i)=>{
+    const b=pts[(i+1)%pts.length]
+    return sum+a.u*b.v-a.v*b.u
+  },0))>1e-10
 }
 export function allowedSub(s: OspeSubQuestion, selected: string[], reverse: boolean) {
   if (!s.verifiedByUser || !matchesTopic(selected,s.topic)) return false;

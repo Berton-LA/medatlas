@@ -39,7 +39,7 @@ export async function importTopicIndex(db:MedAtlasDatabase,d:Index,addLinks:bool
     const cfg=await db.labCourseConfigs.get('histology');
     if(!cfg) throw Error('請先開啟組織學實驗');
     for (const p of d.pages) {
-      const s=await db.labSpecimens.where('sha256').equals(p.sha).first();
+      const s=await db.labSpecimens.where('sha256').equals(p.sha).filter(row=>row.courseId==='histology').first();
       if (!s || s.courseId!=='histology' || s.sourceType!=='local_upload' || !s.imageBlob ||
         s.sourceMaterialTitle!==p.file || s.verificationStatus!=='unverified_gallery_only' ||
         s.unitName!=='未分類／待核對' || s.annotations.length || s.sourcePageOrSlideNum!=null || s.isReferenceOnly) continue;

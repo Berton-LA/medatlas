@@ -1,3 +1,4 @@
+import {allowCloudInference} from '../engines/aiPolicy'
 import {useEffect,useEffectEvent,useRef,useState,type RefObject} from 'react'
 import {localModels,type LocalModel} from './labVision'
 import {localAnswer,checkLocal,batch,initialStats,type Inputs,type Scope,type Card} from './qwenPractice'
@@ -114,7 +115,7 @@ export function LocalResults({model,s,image,inventory,masks,targets,useText}:Pro
     <small>{{cached:'已讀取本機快取',saved:'已保存在本機',uncertain:'證據不足，未保存',unsaved:'未保存，請檢查儲存空間'}[result.source]} · 以原始解答為準</small>
    </>}
   {(notice||result)&&<div><button className="btn btn-sm" onClick={()=>{set(undefined);tell('');retry(n=>n+1)}}>重新本機判讀</button></div>}
-  {block?<small>{block}</small>:review?
+  {!allowCloudInference?<details><summary>僅限本機</summary>雲端 AI 已停用。</details>:block?<small>{block}</small>:review?
    <GeminiAnswers s={s} inventory={inventory} round={review} image={image} targets={targets} masks={masks}/>:
    <details><summary style={{cursor:'pointer'}}>以 Gemini 複核這一張</summary>
     <StartPractice single pool={[s]} inventory={inventory} begin={pair} disabled={false} title="確認並送出單張複核"/>

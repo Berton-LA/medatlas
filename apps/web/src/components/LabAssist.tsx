@@ -26,7 +26,7 @@ export function ChapterShelf({bind,links={}}:{bind?:(c:Chapter,url:string,title:
  }}>綁定單片</button>:<span>目錄</span>}</div>)}</div></div>
 }
 let cache:Sheet[]=[]
-export function PinHelper({sha,blob,seeds=[],initial,onDraft}:{sha:string;blob?:Blob;seeds?:Hint[];initial?:Sheet[];onDraft:(h:Hint,p:Pin)=>void}){
+export function PinHelper({course,sha,blob,seeds=[],initial,onDraft}:{course?:import("../types/labModels").LabCourseId;sha:string;blob?:Blob;seeds?:Hint[];initial?:Sheet[];onDraft:(h:Hint,p:Pin)=>void}){
  const [pages,P]=useState(initial||cache),[url,U]=useState(''),[ai,V]=useState<Hint[]>([]),[idx,I]=useState(-1),[pos,X]=useState<Pin>(),[busy,B]=useState(false),[note,N]=useState(''),[zoom,Z]=useState(1)
  const img=useRef<HTMLImageElement>(null),req=useRef<AbortController|null>(null)
  useEffect(()=>{if(!blob)return;const u=URL.createObjectURL(blob);U(u);return()=>{URL.revokeObjectURL(u);req.current?.abort()}},[blob])
@@ -36,7 +36,7 @@ export function PinHelper({sha,blob,seeds=[],initial,onDraft}:{sha:string;blob?:
  if(busy||!img.current)return
  const c=new AbortController();req.current=c;B(true);N(run?'本機分析中…':'檢查視覺能力…')
  const t=setTimeout(()=>c.abort(),run?180000:10000)
- try{const results=await checkVision(run?img.current:undefined,c.signal)
+ try{const results=await checkVision(run?img.current:undefined,c.signal,course)
  if(run){V(results);I(-1);X(undefined)}
  N(run?'本機提出 '+results.length+' 個待核對位置':'qwen3-vl:2b 支援看圖，尚未傳送圖片')}
  catch(e){N((c.signal.aborted?'已取消或逾時':msg(e))+'。請確認本機 11435、模型及瀏覽器權限。仍可使用標籤。')}

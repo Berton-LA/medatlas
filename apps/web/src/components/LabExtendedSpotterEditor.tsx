@@ -297,12 +297,8 @@ export const LabExtendedSpotterEditor: React.FC<Props> = ({
       .map((s) => s.trim())
       .filter(Boolean);
 
-    const nextStatus =
-      origin === 'ai_suggested' || topic !== (existing?.topic ?? '')
-        ? 'pending'
-        : existing?.verificationStatus === 'verified'
-          ? 'verified'
-          : 'pending';
+    // Changes to coordinates, regions or answers always require a fresh review.
+    const nextStatus = 'pending';
 
     const point: LabExtendedSpotterPoint = {
       id: existing?.id ?? `extpt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -312,6 +308,7 @@ export const LabExtendedSpotterEditor: React.FC<Props> = ({
       unitName: specimen.unitName,
       topic:topic || undefined,
       origin,
+      structureId: (nameEn.trim() || nameZh.trim()).normalize('NFKC').toLowerCase(),
       verificationStatus: nextStatus,
       nameZh: nameZh.trim(),
       nameEn: nameEn.trim(),
@@ -330,13 +327,7 @@ export const LabExtendedSpotterEditor: React.FC<Props> = ({
     };
 
     await onSaveExtendedPoint(point);
-    setStatusMsg(
-      `已自動儲存考點「${point.nameZh || point.nameEn}」（狀態：${
-        point.verificationStatus === 'verified'
-          ? '已核對'
-          : '待核對 — 需按下「核對通過」才可納入正式模擬跑台'
-      }）。`
-    );
+    setStatusMsg('已儲存待核對考點「'+(point.nameZh || point.nameEn)+'」，請核對針點及圖像遮罩。');
     setErrorMsg(null);
     resetForm();
   };
@@ -587,10 +578,10 @@ export const LabExtendedSpotterEditor: React.FC<Props> = ({
         </div>
       </div>
 
-      {!studentPreview && specimen.courseId==='histology' && !specimen.isReferenceOnly && (
+      {!studentPreview && !specimen.isReferenceOnly && (
         <details className="card-subtle">
           <summary>半自動標註與本機視覺 AI</summary>
-          <PinHelper key={specimen.id+specimen.sha256} sha={specimen.sha256} blob={specimen.imageBlob}
+          <PinHelper course={specimen.courseId} key={specimen.id+specimen.sha256} sha={specimen.sha256} blob={specimen.imageBlob}
             onDraft={(h,[u,v])=>{
               if(editingId||nameZh||nameEn||draftPoints.length||draftRegions.length||draftPolyPts.length||identificationClues||differentialPoints||aliasesText||functionAndExtension||sharedGroupId||topic){
                 setErrorMsg('請先儲存或清除編輯中的考點。');return

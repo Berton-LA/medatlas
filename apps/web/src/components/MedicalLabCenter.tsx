@@ -52,6 +52,7 @@ import {
 import { materialAction } from '../engines/driveAction';
 import { db } from '../db/medatlasDb';
 import { LabMicroscopeViewer } from './LabMicroscopeViewer';
+import {ospeCourses,supportsOspe} from '../engines/ospeCourses'
 import { LabOspeSimulator, WrongReview } from './LabOspeSimulator';
 import { LabDriveFolderImporter } from './LabDriveFolderImporter';
 import { LabExtendedSpotterEditor } from './LabExtendedSpotterEditor';
@@ -152,6 +153,8 @@ export const MedicalLabCenter: React.FC<Props> = ({
 
   // Quick OSPE Question Builder state
   const [newQType, setNewQType] = useState<OspeQuestionType>('identify_tissue');
+  const [sources, setSources] = useState<import('../types/models').Material[]>([]);
+  React.useEffect(()=>{void db.materials.toArray().then(setSources).catch(()=>setSources([]))},[]);
   const [newQPrompt, setNewQPrompt] = useState('請辨認此切片之主要組織類型（中英文皆可）');
   const [newQAnswers, setNewQAnswers] = useState('');
   const [newQExplain, setNewQExplain] = useState('');
@@ -373,7 +376,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
           bytes,
           mimeType: file.type || 'image/jpeg',
           courseId: selectedCourseId,
-          unitName: importUnitName || '上皮組織',
+          unitName: importUnitName || '未分類／待核對',
           examScopeId: activeCourse?.examScopes[0]?.id,
           sourceType: 'local_upload',
           sourceMaterialTitle: file.name,
@@ -389,7 +392,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
             bytes: m.bytes,
             mimeType: m.mimeType,
             courseId: selectedCourseId,
-            unitName: importUnitName || '上皮組織',
+            unitName: importUnitName || '未分類／待核對',
             examScopeId: activeCourse?.examScopes[0]?.id,
             sourceType: 'gdrive_pptx_image',
             sourceMaterialTitle: `${file.name} (${m.fileName})`,
@@ -407,7 +410,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
             bytes: m.bytes,
             mimeType: m.mimeType,
             courseId: selectedCourseId,
-            unitName: importUnitName || '上皮組織',
+            unitName: importUnitName || '未分類／待核對',
             examScopeId: activeCourse?.examScopes[0]?.id,
             sourceType: 'gdrive_docx_image',
             sourceMaterialTitle: `${file.name} (${m.fileName})`,
@@ -520,6 +523,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
     }
     const now = new Date().toISOString();
     const q: LabOspeQuestion = {
+      imageVersionHash: activeSpecimen.sha256,
       id: `ospeq_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       courseId: activeSpecimen.courseId,
       examScopeId: activeSpecimen.examScopeId,
@@ -678,7 +682,10 @@ export const MedicalLabCenter: React.FC<Props> = ({
               key={c.id}
               className={`btn btn-sm ${selectedCourseId === c.id ? 'btn-primary' : ''}`}
               onClick={() => {
-                setSelectedCourseId(c.id); setPinsOnly(false); setGalleryBatchIds([]);
+                setSelectedCourseId(c.id); setPracticeKey(undefined);
+                setNewQPrompt('請依圖辨認'+ospeCourses[c.id].task); setNewQAnswers(''); setNewQExplain('');
+                setNewQType(c.id==='histology'?'identify_tissue':'identify_arrow_structure');
+                setPackNameInput(c.titleZh+'離線包'); setImportUnitName('未分類／待核對'); setPinsOnly(false); setGalleryBatchIds([]);
                 setSelectedUnitFilter('all');
                 setActiveSpecimenId('');
               }}
@@ -1007,8 +1014,8 @@ export const MedicalLabCenter: React.FC<Props> = ({
                 </div>
               </div>
 
-                {selectedCourseId==='histology'&&activeSpecimen&&<LabReview specimen={activeSpecimen} inventory={inventory} practiceKey={practiceKey} questions={courseQuestions}
-                  queue={filteredCourseSpecimens.filter(s=>galleryBatchIds.includes(s.id))} extendedPoints={extendedPoints}
+                {supportsOspe(selectedCourseId)&&activeSpecimen&&<LabReview key={selectedCourseId} specimen={activeSpecimen} inventory={inventory} practiceKey={practiceKey} questions={courseQuestions}
+                  queue={filteredCourseSpecimens.filter(s=>galleryBatchIds.includes(s.id))} attempts={courseAttempts} extendedPoints={extendedPoints}
                   onSelect={setActiveSpecimenId} onRefresh={reloadLabDb}/>}
 
               {/* Thumbnail Strip */}
@@ -1148,6 +1155,13 @@ export const MedicalLabCenter: React.FC<Props> = ({
                   {/* Metadata Verification & Quick OSPE Question Builder */}
                   <div className="grid-2">
                     <div className="card stack-sm small">
+                      <label>解析參考教材
+                       <select className="select" value={activeSpecimen.sourceMaterialId||''}
+                        onChange={e=>void handleSaveSpecimen({...activeSpecimen,sourceMaterialId:e.target.value||undefined,updatedAt:new Date().toISOString()})}>
+                        <option value="">未連結教材</option>
+                        {sources.map(m=><option key={m.id} value={m.id}>{m.title}</option>)}
+                       </select>
+                      </label>
                       <strong>切片中繼資料核對（核對答案與遮罩後才允許進入正式跑台）</strong>
                       <div className="grid-2" style={{ gap: 6 }}>
                         <input
@@ -1273,7 +1287,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
 
       {/* SUBTAB 3: OSPE Timed Spotter Simulator */}
       {subTab === 'ospe' && activeCourse && (
-        <LabOspeSimulator key={selectedCourseId} inventory={inventory} practiceKey={practiceKey}
+        <LabOspeSimulator key={selectedCourseId} jump={onJumpToReaderPage} inventory={inventory} practiceKey={practiceKey}
           courseConfig={activeCourse}
           specimens={courseSpecimens}
           questions={courseQuestions}

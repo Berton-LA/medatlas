@@ -5,8 +5,8 @@ import type {DriveInventoryReport as Inventory,DriveInventoryItem as Item} from 
 import type {LabSlideSpecimen as Spec,LabOspeQuestion} from '../types/labModels'
 
 const error=(e:unknown)=>e instanceof Error?e.message:'無法讀取解答'
-type Props={tags?:Record<number,string>;s:Spec;nums:number[];questions:LabOspeQuestion[];sheet?:SessionKey;inventory?:Inventory|null;manual:boolean}
-export function PracticeAnswers({tags,s,nums,questions,sheet,inventory,manual}:Props){
+type Props={pointers?:Record<number,{u:number;v:number}[]>;tags?:Record<number,string>;s:Spec;nums:number[];questions:LabOspeQuestion[];sheet?:SessionKey;inventory?:Inventory|null;manual:boolean}
+export function PracticeAnswers({pointers,tags,s,nums,questions,sheet,inventory,manual}:Props){
  const [key,setSheet]=useState<SessionKey>()
  const [busy,wait]=useState(true),[message,report]=useState('')
  const epoch=useRef(0)
@@ -16,7 +16,7 @@ export function PracticeAnswers({tags,s,nums,questions,sheet,inventory,manual}:P
  const remote=canLookUp(s,inventory)
  const [selected,choose]=useState('')
  const choice=choices.find(d=>target(d)===selected)||automatic||choices.length===1&&choices[0]||undefined
- const need=nums.some(n=>!references(s,n,questions).length)
+ const need=nums.some(n=>!references(s,n,questions,undefined,pointers?.[n]).length)
  const read=useCallback(async(job:()=>Promise<SessionKey>)=>{
   const id=++epoch.current
   wait(true);report('')
@@ -61,10 +61,10 @@ export function PracticeAnswers({tags,s,nums,questions,sheet,inventory,manual}:P
   void lookup().catch(e=>{if(id===epoch.current){report(error(e));wait(false)}})
   return ()=>{active.current++}
  },[s,inventory,sheet,indexed,need,manual,drive,refresh,remote])
- const matched=nums.every(n=>references(s,n,questions,key).length>0)
+ const matched=nums.every(n=>references(s,n,questions,key,pointers?.[n]).length>0)
  return <div className="stack-xs">
   {nums.map(n=>{
-   const refs=references(s,n,questions,key)
+   const refs=references(s,n,questions,key,pointers?.[n])
    return <div key={n}><strong>{tags?.[n]&&tags[n]+' · '}第 {n} 題</strong>
     {refs.length?refs.map((r,j)=><div key={j}>{r.answer} ｜ {r.source}</div>):
      busy?' · 正在查找解答…':

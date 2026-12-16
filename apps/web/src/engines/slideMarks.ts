@@ -6,11 +6,11 @@ type Stamp = { digit:number; bits:Uint8Array }
 export function isStructure(value:unknown):value is string {
  if(typeof value!=='string'||value.length>90)return false
  const s=value.normalize('NFKC').trim().toLowerCase().replace(/[\p{P}\s_]+/gu,' ').trim()
- return /[\p{L}]/u.test(s) && !/^(?:(?:structure|tissue|cell|organ|object|label|answer|arrow|point|region|area|unknown|unsure|test|placeholder|sample|image|question|number|target|histology|background|unidentified|none|null|n a|not sure|not visible|構造|組織|細胞|結構|未知|不確定|箭頭|題號|未辨識|答案|位置|標記|q|no|第)\s*(?:\d+|[a-z])?\s*題?|\d+\s*題|[a-z])$/u.test(s)
+ return /[\p{L}]/u.test(s) && !/^(?:(?:center|centre|cyan ring|middle|structure|tissue|cell|organ|object|label|answer|arrow|point|region|area|unknown|unsure|test|placeholder|sample|image|question|number|target|histology|background|unidentified|none|null|n a|not sure|not visible|構造|組織|細胞|結構|未知|不確定|箭頭|題號|未辨識|答案|位置|標記|q|no|第)\s*(?:\d+|[a-z])?\s*題?|\d+\s*題|[a-z])$/u.test(s)
 }
 export function hasEvidence(clue?:string) {
  const s=clue?.trim()||''
- return s.length>=5&&!/位置未核對|^(?:visible (?:clue|evidence)|no clue|unknown|not sure|structure|tissue|none|n\/a|uncertain|not visible)[. ]*$/i.test(s)
+ return s.length>=5&&!/位置未核對|^(?:center|centre|middle|visible (?:clue|evidence)|no clue|unknown|not sure|structure|tissue|none|n\/a|uncertain|not visible)[. ]*$/i.test(s)
 }
 function ink(r:number,g:number,b:number){
  if(Math.min(r,g,b)>226&&Math.max(r,g,b)-Math.min(r,g,b)<25)return 1
@@ -18,7 +18,7 @@ function ink(r:number,g:number,b:number){
  if(b>110&&r>70&&g<85&&b>g+75&&r>g+60)return 3
  return 0
 }
-export function pinIssue(f:PixelFrame,u:number,v:number,arrows:SlideArrow[]=[]){
+export function pinIssue(f:PixelFrame,u:number,v:number,arrows:SlideArrow[]=[],curve=false){
  if(!Number.isFinite(u)||!Number.isFinite(v)||Math.min(u,v,1-u,1-v)<=.02)return '邊界'
  if(arrows.some(a=>u>=a.x&&u<=a.x+a.w&&v>=a.y&&v<=a.y+a.h))return '箭頭'
  const {data,width,height}=f,x=Math.floor(width*u),y=Math.floor(height*v)
@@ -33,6 +33,7 @@ export function pinIssue(f:PixelFrame,u:number,v:number,arrows:SlideArrow[]=[]){
    min=Math.min(l,min);max=Math.max(l,max)
   }
  }
+ if(curve)return max-min<24?'背景或缺少曲線':''
  if(dark/n>.78||light/n>.9||max-min<9)return '背景或缺少紋理'
  if(paint/n>.3)return '疑似文字或標記'
  return ''

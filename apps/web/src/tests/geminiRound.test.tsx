@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto'
+// Exercise the preserved legacy UI against the existing mock service only.
+// Production forbids metered services. ospeLocalAI.test.ts covers the default.
+vi.mock('../engines/aiPolicy',()=>({allowCloudInference:true}))
 import {afterEach,it,expect,vi} from 'vitest'
 import {act,StrictMode} from 'react'
 import {createRoot} from 'react-dom/client'

@@ -1,4 +1,5 @@
 import type {LabSlideSpecimen as Spec} from '../types/labModels'
+import {ospeCourses} from './ospeCourses'
 import {withPointers} from './practicePointers'
 import {analyzePractice,type AuditIssue,type AuditResult} from './practiceMasks'
 import {slideFrame,findArrows} from './slideMarks'
@@ -23,9 +24,10 @@ export function inspectFrame(s:Spec,img:HTMLImageElement,focus?:number[]){
   let frame
   try{frame=slideFrame(img,size)}catch{throw new InspectionError('frame')}
   try{
-   const detected=findArrows(frame,!focus&&!s.isReferenceOnly)
+   const detected=ospeCourses[s.courseId].arrows?findArrows(frame,!focus&&!s.isReferenceOnly):[]
    const audit=analyzePractice(s,frame,detected,focus)
-   const result=focus?audit:withPointers(frame,audit)
+   if(s.courseId==='physiology'&&audit.issue==='textPage'&&frame.data.some((v,i)=>i%4===0&&v<120))audit.issue='check'
+   const result=focus||!ospeCourses[s.courseId].arrows?audit:withPointers(frame,audit)
    if(size===1800)return {frame,result}
    // A lower-resolution retry is useful for review but may hide small text.
    return {frame,result:{...result,retry:true,issue:result.issue==='ok'||result.issue==='check'?'excess' as const:result.issue}}

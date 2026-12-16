@@ -10,14 +10,14 @@ import {googleAuthManager} from './googleAuthManager'
 const cache=new Dexie('MedAtlasPracticeAnswers')
 cache.version(1).stores({keys:'scope'})
 const keys=cache.table<{scope:string;sheet:SessionKey},string>('keys')
-type Source=Pick<Spec,'sourceFolderPath'|'id'|'importBatchId'|'sha256'>
+type Source=Partial<Pick<Spec,'courseId'>>&Pick<Spec,'sourceFolderPath'|'id'|'importBatchId'|'sha256'>
 export const target=(d:Item)=>d.resolvedTargetId||d.id
 function configuredRoot(){
  try{return parseGoogleDriveFolderRef(localStorage.getItem('medatlas_private_drive_folder_ref_local_only')||'')}
  catch{return null}
 }
 export function scopeFor(s:Source,inventory?:Inventory|null,account=getExpectedMaterialAccountKey()){
- return JSON.stringify(['histology',account||'',inventory?.rootFolderId||configuredRoot()?.folderId||'',
+ return JSON.stringify([s.courseId||'histology',account||'',inventory?.rootFolderId||configuredRoot()?.folderId||'',
   folderId(s.sourceFolderPath)||['single',s.id,s.sha256]])
 }
 const pathOf=(s:string)=>folderId(s).split('/').pop()||''
@@ -72,7 +72,7 @@ export async function cachedKey(s:Source,inv?:Inventory|null){
  if(row&&sheetApplies(row.sheet,s,inv))return row.sheet
 }
 export function bindDriveKey(key:SessionKey,doc:Item,inv?:Inventory|null,version?:string,modifiedTime?:string):SessionKey{
- return {...key,scope:scopeFor({id:'',sha256:'',sourceFolderPath:key.folder},inv),
+ return {...key,scope:key.scope||scopeFor({id:'',sha256:'',sourceFolderPath:key.folder},inv),
   docId:target(doc),driveVersion:version||doc.version,modifiedTime:modifiedTime||doc.modifiedTime}
 }
 export async function parsePracticeFile(s:Source,inv:Inventory|null|undefined,bytes:Uint8Array,name:string,version:string){

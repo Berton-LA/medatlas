@@ -1,3 +1,4 @@
+import {allowCloudInference} from '../engines/aiPolicy'
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckSquare,
@@ -187,7 +188,7 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
         material: activeMaterial,
         includesHandwrittenNotes: strokesCount > 0 && false,
         textPayload: [selectedPassage, freeInput, currentPageText.slice(0, 600)].join('\n'),
-        cloudAiEnabled: settings.cloudAiEnabled,
+        cloudAiEnabled: allowCloudInference&&settings.cloudAiEnabled,
       }),
     [activeMaterial, strokesCount, selectedPassage, freeInput, currentPageText, settings.cloudAiEnabled]
   );
@@ -203,7 +204,7 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
       resolveAiStatusDisplay({
         ollamaProbe,
         selectedLocalModel: ollamaModel || ollamaProbe?.models[0]?.name,
-        cloudAiEnabled: settings.cloudAiEnabled,
+        cloudAiEnabled: allowCloudInference&&settings.cloudAiEnabled,
         cloudProvider,
         cloudApiKeyPresent: activeCloudKey.length > 0,
         cloudAuditAllowed: cloudAudit.allowed,
@@ -285,7 +286,7 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
     const modelObj = activeProbe.models.find((m) => m.name === chosenLocalModel);
     const canUseCloud =
       !canUseLocal &&
-      settings.cloudAiEnabled &&
+      allowCloudInference && settings.cloudAiEnabled &&
       cloudProvider !== 'none' &&
       activeCloudKey.length > 0 &&
       cloudAudit.allowed;
@@ -890,12 +891,12 @@ export const AiTutorSidebarPanel: React.FC<Props> = ({
           <label className="row small" style={{ gap: 6, cursor: 'pointer' }}>
             <input
               type="checkbox"
-              checked={settings.cloudAiEnabled}
+              disabled={!allowCloudInference} checked={allowCloudInference&&settings.cloudAiEnabled}
               onChange={(e) => onUpdateSettings({ cloudAiEnabled: e.target.checked })}
             />
-            啟用雲端備援（API 額度依專案而定，切片 Gemini 需另行配對，可能計費）
+            零額外費用模式 · 雲端 AI 已停用，保留原設定
           </label>
-          {settings.cloudAiEnabled && (
+          {allowCloudInference&&settings.cloudAiEnabled && (
             <div className="stack-sm">
               <select
                 className="select"

@@ -1,3 +1,6 @@
+import {discover,markedView,relocated} from './spotterCheck'
+import {getExpectedMaterialAccountKey} from '../engines/driveAction'
+import {ospeCourses} from '../engines/ospeCourses'
 import {SlideAnalysis} from './SlideAnalysis'
 import {PracticeAnswers} from './PracticeAnswers'
 import {findArrows,slideFrame,type SlideArrow} from '../engines/slideMarks'
@@ -9,11 +12,11 @@ import type { LabSlideSpecimen as Spec, LabExtendedSpotterPoint as Point } from 
 import { db } from '../db/medatlasDb'
 import { readHints,inspectVision,localModels,type LocalModel,type Sheet } from './labVision'
 import { HISTO_TOPICS } from '../engines/ospeScope'
-import { allowedImage,keyFor,mergeCandidates,proposeMasks,reviewPlan,type Pack,type Review,type Candidate } from '../engines/labReview'
+import { allowedImage,safeForNewTarget,keyFor,mergeCandidates,proposeMasks,reviewPlan,type Pack,type Review,type Candidate } from '../engines/labReview'
 
 const note=(e:unknown)=>e instanceof Error?e.message:String(e)
 const toggle=<T,>(a:T[],v:T)=>a.includes(v)?a.filter(x=>x!==v):[...a,v]
-type Props={inventory?:import('../engines/driveMaterialLibrary').DriveInventoryReport|null;questions?:LabOspeQuestion[];practiceKey?:SessionKey;specimen:Spec;extendedPoints:Point[];queue:Spec[];onRefresh:()=>Promise<void>;onSelect:(id:string)=>void}
+type Props={attempts?:import('../types/labModels').LabPracticeAttempt[];inventory?:import('../engines/driveMaterialLibrary').DriveInventoryReport|null;questions?:LabOspeQuestion[];practiceKey?:SessionKey;specimen:Spec;extendedPoints:Point[];queue:Spec[];onRefresh:()=>Promise<void>;onSelect:(id:string)=>void}
 
 export async function confirmReview(r:Review,store=db){
  await store.transaction('rw',[store.labSpecimens,store.labExtendedSpotterPoints,store.labOspeQuestions],async()=>{
@@ -37,6 +40,7 @@ export function LabReview(props:Props){
  const [focusing,setFocusing]=useState(false)
  const [busy,setBusy]=useState(false)
  const [paused,pause]=useState(false)
+ const [progress,updateProgress]=useState([0,0])
  const [errors,fail]=useState<string[]>([])
  const [storedAnswer,setStoredAnswer]=useState<SessionKey>()
  const [pack,setPack]=useState<Pack>()
@@ -55,22 +59,31 @@ export function LabReview(props:Props){
   return ()=>{live=false}
  },[s,props.inventory,props.practiceKey])
  const effectiveSheet=[storedAnswer,props.practiceKey].find(k=>sheetApplies(k,s,props.inventory))
- const run=async(list:Spec[])=>{
+ const [scope,selectScope]=useState('')
+ const misses=new Map<string,number>()
+ for(const a of props.attempts||[])if(a.outcome!=='correct')misses.set(a.specimenId,(misses.get(a.specimenId)||0)+1)
+ const range=queue.filter(item=>!scope||item.examScopeId===scope||item.examNumberTag===scope).sort((a,b)=>(misses.get(b.id)||0)-(misses.get(a.id)||0))
+ const run=async(list:Spec[],resume=true)=>{
+  const account=getExpectedMaterialAccountKey()
   if(ctrl.current||focusing||!list.length)return
   const batch=new AbortController()
   ctrl.current=batch
-  gate.current=false;pause(false);setBusy(true);fail([]);status('')
+  updateProgress([0,list.length]);gate.current=false;pause(false);setBusy(true);fail([]);status('')
   let ok=0,empty=0,rejected=0,skips=0,reason=''
   const failed:string[]=[]
   try{
-   for(const item of list){
+   for(const [index,item] of list.entries()){
+    updateProgress([index,list.length])
     while(gate.current&&!batch.signal.aborted)await new Promise(resolve=>setTimeout(resolve,250))
     if(batch.signal.aborted)break
     if(!allowedImage(item)){skips++;continue}
+    if(account!==getExpectedMaterialAccountKey()){reason='帳號已變更';break}
+    const draftKey=keyFor(item)
+    if(resume&&(await drafts.get(draftKey))?.model===model){skips++;continue}
     const request=new AbortController()
     const cancel=()=>request.abort()
     batch.signal.addEventListener('abort',cancel)
-    const timer=window.setTimeout(cancel,180000)
+    const timer=window.setTimeout(cancel,600000)
     const url=URL.createObjectURL(item.imageBlob!)
     try{
      report('本機分析 '+(ok+empty+skips+failed.length+1)+' / '+list.length+' · '+item.sourceMaterialTitle)
@@ -78,9 +91,10 @@ export function LabReview(props:Props){
      image.src=url
      await image.decode()
      request.signal.throwIfAborted()
-     const result=await inspectVision(image,request.signal,true,model)
+     const result=await discover(item,image,model,request.signal,props.extendedPoints)
      request.signal.throwIfAborted()
-     await drafts.put({...result,screened:true,key:keyFor(item),sha:item.sha256})
+     if(account!==getExpectedMaterialAccountKey()){reason='帳號已變更';break}
+     await drafts.put({...result,model,screened:true,key:draftKey,sha:item.sha256})
      rejected+=result.rejected||0
      if(result.pins.length)ok++
      else empty++
@@ -95,7 +109,7 @@ export function LabReview(props:Props){
      batch.signal.removeEventListener('abort',cancel)
     }
    }
-  }finally{
+  }catch(e){reason=note(e)}finally{
    ctrl.current=null;setBusy(false);pause(false);fail(failed);bump(n=>n+1)
    report((batch.signal.aborted||list.length>ok+empty+skips+failed.length?'已停止':'完成')+' · 有待核對針點 '+ok+' 張，無可用針點 '+empty+' 張，排除 '+rejected+' 個候選，略過 '+skips+'，失敗 '+failed.length+'，未處理 '+(list.length-ok-empty-skips-failed.length)+' '+reason)
   }
@@ -103,17 +117,16 @@ export function LabReview(props:Props){
  const sheet=sheets.find(h=>h.sha===s.sha256)
  const points=props.extendedPoints.filter(p=>p.specimenId===s.id)
  const prior=pack?.key===key&&pack.sha===s.sha256?pack:undefined
- const current=prior?.screened?prior:undefined
+ const current=prior?.screened&&prior.model===model?prior:undefined
  const {pins,labels}=mergeCandidates(s,points,sheet,current)
  const pending=points.filter(p=>p.verificationStatus==='pending')
- const retry=queue.filter(a=>errors.includes(a.id))
+ const retry=range.filter(a=>errors.includes(a.id))
   const verifiedPts = points.filter((p) => p.verificationStatus === 'verified' && p.imageVersionHash === s.sha256);
-  const existingMasks = s.annotations.filter((a) => a.kind === 'answer_mask');
   const blockers: string[] = [];
   if (!allowedImage(s)) blockers.push('此圖為參考圖／答案表或缺少版本雜湊，不可進入正式出題');
   if (verifiedPts.length === 0) blockers.push('尚未有已核對的針點（請勾選既有待核或新增候選針點）');
-  if (s.verificationStatus !== 'mask_confirmed_exam_ready' && existingMasks.length === 0) {
-    blockers.push('尚未確認答案遮罩（若原圖無文字，請於下方手動勾選「原圖確無答案文字」）');
+  if(!safeForNewTarget(s)) {
+    blockers.push('請核對原圖標字、舊箭頭與遮罩；無法安全遮蓋時請勿通過');
   }
   const examReady = blockers.length === 0 && s.verificationStatus === 'mask_confirmed_exam_ready';
 
@@ -155,8 +168,12 @@ export function LabReview(props:Props){
    <label>本機模型 <select disabled={busy||focusing} value={model} onChange={e=>chooseModel(e.target.value as LocalModel)}>
      {localModels.map(m=><option key={m} value={m}>{m}</option>)}
    </select>（需已安裝）</label>
-   <button className="btn btn-primary" disabled={busy||focusing||!queue.length} onClick={()=>void run(queue)}>只送本機 AI 分析已選 {queue.length} 張</button>
-   {busy&&<><button className="btn" onClick={()=>{gate.current=!gate.current;pause(gate.current)}}>{paused?'繼續':'本張完成後暫停'}</button>
+   <label>考試範圍 <select disabled={busy} value={scope} onChange={e=>selectScope(e.target.value)}><option value="">全部已選</option>
+    {[...new Set(queue.flatMap(t=>[t.examScopeId,t.examNumberTag]))].filter(Boolean).map(t=><option key={t}>{t}</option>)}</select></label>
+   <small>{ospeCourses[s.courseId].task} · 優先處理範圍內常錯題。每個候選另以遮罩全圖及局部圖複核，可能需數分鐘。保持此分頁開啟。</small>
+   <button className="btn btn-primary" disabled={busy||focusing||!range.length} onClick={()=>void run(range)}>批次尋找可考構造／續跑 · {range.length} 張</button>
+   <button className="btn" disabled={busy||focusing} onClick={()=>void run([s],false)}>重新判讀這張圖</button>
+   {busy&&<><progress aria-label="尋找構造進度" value={progress[0]} max={progress[1]}/><button className="btn" onClick={()=>{gate.current=!gate.current;pause(gate.current)}}>{paused?'繼續':'本張完成後暫停'}</button>
     <button className="btn" onClick={()=>ctrl.current?.abort()}>取消分析</button></>}
    {!busy&&!!retry.length&&<button className="btn" onClick={()=>void run(retry)}>重試已選失敗項目 ({retry.length})</button>}
   </div>
@@ -173,7 +190,7 @@ export function LabReview(props:Props){
   <div className="small">{s.sourceMaterialTitle} {s.sourcePageOrSlideNum} ｜ {sheet?'已配對標籤':sheets.length?'本圖無相符索引':'未載入索引'} ｜ {current?'模型草稿 · 待核對 '+current.pins.length+' 點 · 排除 '+(current.rejected||0)+' 點':prior?'舊草稿已保留但未通過新版篩選，請重新分析':'尚無本機模型草稿'}</div>
   {current&&!current.maskScanned&&<small>本次模型只回傳針點，未檢查文字遮罩。請對照原圖或載入標籤。</small>}
   {current&&!pins.length&&<small>沒有可新增的候選。可直接前往 OSPE 自由練習，或依原圖箭頭自行核對。</small>}
-  {allowedImage(s)?<Check key={JSON.stringify([key,s.updatedAt,points.map(p=>[p.id,p.updatedAt]),labels,pins])}
+  {allowedImage(s)?<Check key={JSON.stringify([model,key,s.updatedAt,points.map(p=>[p.id,p.updatedAt]),labels,pins])}
    inventory={props.inventory} model={model} setFocusing={setFocusing} questions={props.questions} sheet={effectiveSheet} s={s} points={points} pins={pins} masks={proposeMasks(s,labels)} busy={busy}
    save={async r=>{status('');await confirmReview(r);status('✓ 已儲存核對結果：'+s.sourceMaterialTitle+' '+(s.sourcePageOrSlideNum||'')+'（可於正式跑台出題）');await props.onRefresh()}}/>:<p>參考圖、答案表、缺檔或無版本資訊的圖不可核對。</p>}
  </details>
@@ -194,6 +211,8 @@ function Check({inventory,s,points,pins,masks,busy,save,questions,sheet,model,se
  const [added,add]=useState<number[]>([])
  const [options,edit]=useState(pins)
  const [moving,move]=useState(-1)
+ const [rejected,reject]=useState<number[]>([])
+ const [detail,detailAt]=useState(-1)
  const [hidden,hide]=useState<number[]>([])
  const [preview,show]=useState(true)
  const [zoom,scale]=useState(false)
@@ -222,10 +241,10 @@ function Check({inventory,s,points,pins,masks,busy,save,questions,sheet,model,se
   const timer=window.setTimeout(()=>c.abort(),180000)
   setFocusing(true);focus(i);notify('');reset()
   try{
-   const result=await inspectVision(image.current,c.signal,true,model,a)
+   const result=await inspectVision(image.current,c.signal,true,model,a,s.courseId)
    c.signal.throwIfAborted()
    const fresh=result.pins.filter(h=>!options.some(o=>o.name===h.name&&o.pin&&h.pin&&Math.hypot(o.pin[0]-h.pin[0],o.pin[1]-h.pin[1])<.012))
-   edit([...options,...fresh])
+   edit([...options,...fresh.map(h=>({...h,status:'資料不足',clue:'僅局部判讀，需依教材訂正名稱 · '+h.clue}))])
    notify('A'+(i+1)+(fresh.length?' 新增 '+fresh.length+' 個待核對的局部候選，尚未儲存。':' 附近沒有新的可靠候選，請查看原圖。'))
   }catch(e){notify(c.signal.aborted?'局部分析已取消或逾時':note(e))}
   finally{clearTimeout(timer);request.current=null;setFocusing(false);focus(-1)}
@@ -237,7 +256,7 @@ function Check({inventory,s,points,pins,masks,busy,save,questions,sheet,model,se
    <button className="btn" onClick={()=>{reset();show(!preview)}}>{preview?'對照原圖':'遮罩預覽'}</button>
    <button className="btn" onClick={()=>scale(!zoom)}>{zoom?'適合視窗':'放大兩倍'}</button>
    <label>新考點單元 <input list="lab9-units" value={topic} onChange={e=>setTopic(e.target.value)}/></label>
-   <datalist id="lab9-units">{HISTO_TOPICS.map(t=><option key={t}>{t}</option>)}</datalist>
+   <datalist id="lab9-units">{(s.courseId==='histology'?HISTO_TOPICS:[]).map(t=><option key={t}>{t}</option>)}</datalist>
   </div>
   <p>自動遮罩 {selected.length} / {masks.length} 個，另保留原有 {all.length-selected.length} 個。點橘框可排除或復原，缺漏請在原編輯器補畫。{moving>=0?' 點圖移動 N'+(moving+1):''}</p>
   <div style={{overflow:'auto',maxHeight:'58vh'}}>
@@ -245,14 +264,15 @@ function Check({inventory,s,points,pins,masks,busy,save,questions,sheet,model,se
     {url&&<img ref={image} src={url} alt="原圖核對" style={{display:'block',width:'100%',height:'auto'}} onLoad={e=>{
      ready(true)
      try{
-      const detected=findArrows(slideFrame(e.currentTarget))
+      const detected=ospeCourses[s.courseId].arrows?findArrows(slideFrame(e.currentTarget)):[]
       found(detected);setNumbers(detected.map(arrowNumbers))
      }catch{found([])}
     }} onError={()=>{ready(false);report('原圖讀取失敗')}}
      onClick={e=>{
       if(moving<0)return
       const b=e.currentTarget.getBoundingClientRect()
-      edit(options.map((h,i)=>i!==moving?h:{...h,pin:[(e.clientX-b.left)/b.width,(e.clientY-b.top)/b.height] as [number,number]}))
+      edit(options.map((h,i)=>i!==moving?h:relocated(h,(e.clientX-b.left)/b.width,(e.clientY-b.top)/b.height)))
+      add(added.filter(n=>n!==moving));detailAt(moving)
       reset();move(-1)
      }}/>}
     {preview&&[...s.annotations.filter(a=>a.kind==='answer_mask'),...masks].map(a=>{
@@ -272,30 +292,41 @@ function Check({inventory,s,points,pins,masks,busy,save,questions,sheet,model,se
     return <div key={i} className="stack-xs">
      <label>A{i+1} 題號 <input style={{width:'7em'}} placeholder="待辨識" value={numbers[i]||''} onChange={e=>setNumbers(numbers.map((n,j)=>j===i?e.target.value:n))}/></label>
      {!nums.length&&<small>輸入題號後可查找解答。</small>}
-     <SlideAnalysis s={s} point={a} image={image} inventory={inventory}/>
+     <SlideAnalysis key={model} localModel={model} s={s} point={a} image={image} inventory={inventory}/>
      <button className="btn btn-sm" onClick={()=>{
       reset();edit([...options,{name:'',pin:[a.u,a.v],from:'原圖箭頭'}])
      }}>以 A{i+1} 位置新增待填構造</button>
      <button className="btn btn-sm" onClick={()=>void inspectTip(a,i)}>只送本機 AI 分析 A{i+1} 局部</button>
     </div>
    })}
-   {!!allNums.length&&<PracticeAnswers s={s} inventory={inventory} manual={false} sheet={sheet} questions={questions||[]} nums={allNums}/>}
+   {!!allNums.length&&<PracticeAnswers pointers={Object.fromEntries(allNums.map(n=>[n,arrows.filter((_,j)=>groupNumbers(numbers[j]||'').includes(n))]))} s={s} inventory={inventory} manual={false} sheet={sheet} questions={questions||[]} nums={allNums}/>}
   </section>}
   {points.filter(p=>p.verificationStatus!=='revoked').map((p,i)=><label key={p.id} style={{display:'block'}}>
    <input type="checkbox" disabled={p.verificationStatus!=='pending'||p.imageVersionHash!==s.sha256}
     checked={p.verificationStatus==='verified'||picked.includes(p.id)} onChange={()=>pick(toggle(picked,p.id))}/>
    P{i+1} · {p.nameZh} {p.nameEn} ｜ {p.topic||topic} ｜ {p.imageVersionHash!==s.sha256?'版本變更':p.verificationStatus==='verified'?'已核對':'待核對'}
   </label>)}
+  {detail>=0&&options[detail]?.pin&&loaded&&image.current&&<div className="row">
+   <img alt="候選局部放大" width={220} style={{maxWidth:'100%'}} src={markedView(image.current,{u:options[detail].pin![0],v:options[detail].pin![1]},true,[])}/>
+   <small>N{detail+1} · {s.sourceMaterialTitle} · {options[detail].from}</small>
+  </div>}
+  <button className="btn" onClick={()=>{reset();move(options.length);edit([...options,{name:'',pin:[.5,.5],from:'本人標示'}])}}>新增針點後點圖定位</button>
   {options.map((h,i)=><div key={i} className="row" style={{flexWrap:'wrap',gap:6}}>
-   <label><input type="checkbox" checked={added.includes(i)} onChange={()=>add(toggle(added,i))}/> N{i+1} · {h.extra?'可能未標示':'位置候選'}</label>
-   <input aria-label={'候選名稱 '+(i+1)} placeholder="請填入構造名稱" value={h.name} onChange={e=>edit(options.map((a,n)=>n===i?{...a,name:e.target.value,zh:undefined,clue:undefined}:a))}/>
+   <button className="btn btn-sm" onClick={()=>detailAt(i)}>局部放大</button>
+   <button className="btn btn-sm" onClick={()=>{reset();reject(toggle(rejected,i));add(added.filter(n=>n!==i))}}>{rejected.includes(i)?'撤銷拒絕':'拒絕'}</button>
+   <label><input type="checkbox" disabled={rejected.includes(i)||h.status==='資料不足'||h.status==='來源衝突'} checked={added.includes(i)} onChange={()=>add(toggle(added,i))}/> N{i+1} · {h.extra?'可能未標示':'位置候選'}</label>
+   <input aria-label={'候選名稱 '+(i+1)} placeholder="請填入構造名稱" value={h.name} onChange={e=>edit(options.map((a,n)=>n===i?{...a,name:e.target.value,status:'本人訂正',zh:undefined,clue:undefined,differential:undefined,structureId:undefined}:a))}/>
    <button className="btn btn-sm" onClick={()=>{reset();move(moving===i?-1:i)}}>{moving===i?'取消移動':'移動針點'}</button>
-   <small>位置未核對 · {h.clue||'請對照原圖'}</small>
+   <input aria-label="中文名稱" placeholder="中文名稱" value={h.zh||''} onChange={e=>edit(options.map((a,n)=>n===i?{...a,zh:e.target.value}:a))}/>
+   <input aria-label="構造 ID" placeholder="構造 ID（同構造請用同一 ID）" value={h.structureId??h.name} onChange={e=>edit(options.map((a,n)=>n===i?{...a,structureId:e.target.value}:a))}/>
+   <small>{h.status||'待核對'} · {h.from} · {h.clue||'請對照原圖'} {h.differential}</small>
+   <input aria-label="可見線索" placeholder="可見線索" value={h.clue||''} onChange={e=>edit(options.map((a,n)=>n===i?{...a,clue:e.target.value}:a))}/>
+   <input aria-label="易混構造" placeholder="易混構造與區別" value={h.differential||''} onChange={e=>edit(options.map((a,n)=>n===i?{...a,differential:e.target.value}:a))}/>
   </div>)}
   {!all.length&&!s.hasEmbeddedAnswerText&&<label><input type="checkbox" checked={noText} onChange={e=>none(e.target.checked)}/>原圖確無答案文字</label>}
   <p>遮罩與延伸構造皆為候選。只勾選自己已辨認的構造，儲存會同時核對本張原圖。</p>
-  <label><input type="checkbox" disabled={!preview||!loaded||moving>=0} checked={inspected} onChange={e=>confirm(e.target.checked)}/>本人已核對所選答案、單元、針尖與全部遮罩</label>
-  <button className="btn btn-primary" disabled={!inspected||!preview||!loaded||moving>=0} onClick={async()=>{
+  <label><input type="checkbox" disabled={!preview||!loaded||moving>=0} checked={inspected} onChange={e=>confirm(e.target.checked)}/>本人已核對所選答案、單元、針尖與全部遮罩，確認沒有洩題文字、舊箭頭或遮擋目標</label>
+  <button className="btn btn-primary" disabled={!inspected||!preview||!loaded||moving>=0||saving} onClick={async()=>{
    setSaving(true)
    try{await save({snapshot:s,points,picked,added:added.map(i=>options[i]),masks:selected,topic,inspected,noText})}
    catch(e){report(note(e))}

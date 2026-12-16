@@ -1,3 +1,4 @@
+import {allowCloudInference} from '../engines/aiPolicy'
 import {useEffect,useEffectEvent,useRef,useState,type ReactNode,type RefObject} from 'react'
 import type {LabSlideSpecimen as Spec} from '../types/labModels'
 import type {DriveInventoryReport as Inventory} from '../engines/driveMaterialLibrary'
@@ -36,7 +37,7 @@ export function StartPractice({single=false,children,batchBusy,pool,inventory,be
  return <>
   {!auto&&children}
   <div className="card-subtle stack-xs" style={{display:'grid',gap:8}}>
-   {!single&&<label><input type="checkbox" disabled={busy||batchBusy} checked={auto} onChange={e=>{enable(e.target.checked);confirm('');enter('');tell('')}}/> <strong>每張圖自動用 Gemini 判讀（取代本機模式）</strong></label>}
+   {allowCloudInference&&!single&&<label><input type="checkbox" disabled={busy||batchBusy} checked={auto} onChange={e=>{enable(e.target.checked);confirm('');enter('');tell('')}}/> <strong>每張圖自動用 Gemini 判讀（取代本機模式）</strong></label>}
    {auto&&<>
     {single?<small>僅送本張遮字縮圖與所有針點至 Google。不上傳本機模型的答案。</small>:<small>本輪只配對一次。按「查看對照」時才會把當張遮字縮圖與針點座標送到 Google。多支箭頭一次判讀，無針點時辨識整張組織。跳題不送出。</small>}
     {local&&<label>{single?'本張圖片':'本輪本機圖片（含 PDF、簡報及文件擷取圖）'} <select value={license} disabled={busy} onChange={e=>{choose(e.target.value as License);confirm('')}}>

@@ -527,6 +527,7 @@ export async function confirmSingleOspeQuestion(params: {
   );
   let targetQ = allExisting.find((q) => q.id === stableQuestionId);
 
+  if(targetQ?.imageVersionHash && targetQ.imageVersionHash!==specimen.sha256)throw Error('原圖版本已變更，請重新配對解答')
   const existingVerified = findVerifiedSubQuestionInDb(
     allExisting,
     specimen.id,
@@ -597,6 +598,7 @@ export async function confirmSingleOspeQuestion(params: {
     };
   } else {
     targetQ = {
+      imageVersionHash: specimen.sha256,
       id: stableQuestionId,
       courseId: specimen.courseId,
       examScopeId: specimen.examScopeId,

@@ -1,3 +1,4 @@
+import {allowCloudInference} from '../engines/aiPolicy'
 import {useEffect,useRef,useState,type RefObject} from 'react'
 import {db} from '../db/medatlasDb'
 import type {LabSlideSpecimen as Spec} from '../types/labModels'
@@ -6,19 +7,19 @@ import {auditCloudAiEgress} from '../engines/aiTutorEngine'
 import {allowedImage} from '../engines/labReview'
 import {cropSlide,imagePolicy,requestGemini,model,type Crop,type Guess} from './slideGemini'
 import {scopeFor,target} from '../engines/practiceAnswers'
-import {inspectVision} from './labVision'
+import {inspectVision,type LocalModel} from './labVision'
 
 type Point={u:number;v:number}
-type Props={s:Spec;point:Point;image:RefObject<HTMLImageElement|null>;inventory?:DriveInventoryReport|null}
+type Props={localModel?:LocalModel;s:Spec;point:Point;image:RefObject<HTMLImageElement|null>;inventory?:DriveInventoryReport|null}
 const error=(e:unknown)=>e instanceof Error?e.message:'判讀失敗'
 const cache=new Map<string,Guess>()
-export function SlideAnalysis({s,image,point,inventory}:Props){
+export function SlideAnalysis({localModel,s,image,point,inventory}:Props){
  const [crop,preview]=useState<Crop>()
  const [license,classify]=useState('')
  const [confirmed,confirm]=useState(false),[pin,enter]=useState('')
  const [result,set]=useState<Guess>(),[msg,tell]=useState(''),[busy,wait]=useState(false)
  const job=useRef<AbortController|null>(null)
- const block=imagePolicy(s,inventory)
+ const block=allowCloudInference?imagePolicy(s,inventory):'本版本不使用雲端 AI。'
  const key=JSON.stringify([scopeFor(s,inventory),s.sha256,point.u,point.v,s.annotations.filter(a=>a.kind==='answer_mask'),model])
  const prior=block?undefined:cache.get(key)
  useEffect(()=>()=>job.current?.abort(),[])
@@ -30,10 +31,10 @@ export function SlideAnalysis({s,image,point,inventory}:Props){
   const timer=window.setTimeout(()=>c.abort(),cloud?70000:180000)
   try{
    if(!cloud){
-    const guess=(await inspectVision(image.current,c.signal,true,undefined,point)).pins[0]
+    const guess=(await inspectVision(image.current,c.signal,true,localModel,point,s.courseId)).pins[0]
     if(!guess?.clue)throw Error('本機模型沒有可靠候選，請核對原圖。')
     c.signal.throwIfAborted()
-    set({model:'本機',name:guess.name,clue:guess.clue,differential:'',zh:''})
+    set({model:localModel||'本機',name:guess.name,clue:guess.clue,differential:'',zh:''})
     return
    }
    if(!crop||!confirmed||block)throw Error(block||'請先確認預覽與教材權限')
@@ -55,7 +56,7 @@ export function SlideAnalysis({s,image,point,inventory}:Props){
  }
  const shown=result||prior
  return <details className="card-subtle stack-xs">
-  <summary>箭尖局部判讀 · 本機或 Gemini</summary>
+  <summary>針點局部判讀 · 本機</summary>
   <small>僅供練習。AI 獨立判讀，無法取代原始解答，不會寫入正式題庫。</small>
   <div className="row" style={{flexWrap:'wrap',gap:8}}>
    <button type="button" className="btn" disabled={busy} onClick={()=>void run(false)}>只送本機 AI</button>

@@ -1,0 +1,9 @@
+.lesson{min-width:0;margin:6px 0}
+.lesson-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.lesson-controls .input{flex:1 1 14em;min-width:0}
+.lesson-body{margin-top:10px;background:color-mix(in srgb,#fbbf24 9%,var(--surface,Canvas));border:1px solid #dda12780;border-radius:14px;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:clamp(12px,2vw,22px);line-height:1.75;overflow-wrap:anywhere;font-size:1rem;white-space:pre-line}
+.lesson-body>strong{margin-top:10px;font-size:1.03em}
+.lesson-body>strong:first-child{margin:0}
+.lesson-body small{opacity:.84}
+.lesson-ai{padding:8px 12px;border-inline-start:3px solid #d49a20}
+.lesson-controls select{max-width:100%;min-height:34px;border:1px solid var(--border);border-radius:8px}

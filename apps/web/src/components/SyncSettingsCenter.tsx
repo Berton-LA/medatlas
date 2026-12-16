@@ -1,3 +1,4 @@
+import {allowCloudInference} from '../engines/aiPolicy'
 import React, { useState } from 'react';
 import {
   RefreshCw,
@@ -673,10 +674,10 @@ export const SyncSettingsCenter: React.FC<Props> = ({
         <label className="row small" style={{ cursor: 'pointer' }}>
           <input
             type="checkbox"
-            checked={settings.cloudAiEnabled}
+            disabled={!allowCloudInference} checked={allowCloudInference&&settings.cloudAiEnabled}
             onChange={(e) => onUpdateSettings({ cloudAiEnabled: e.target.checked })}
           />
-          允許「經欄位預覽確認後」使用自備零元雲端 AI（預設關閉；受限簡報與手寫筆記一律禁止外送）
+          零額外費用模式 · 雲端 AI 已停用
         </label>
         {statusMsg && <div className="notice-banner small">{statusMsg}</div>}
       </section>

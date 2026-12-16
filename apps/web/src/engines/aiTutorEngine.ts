@@ -1126,6 +1126,8 @@ export interface StreamLiveMetrics {
  * - Preserves already-generated partial content on interruption (stop / timeout / network error)
  */
 export async function streamOllamaChat(params: {
+  /** Strict local Qwen generation, only for the post-submission tutor. */
+  spotterPrompt?: string;
   baseUrl: string;
   model: string;
   messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string; images?: string[] }>;
@@ -1266,80 +1268,46 @@ export async function streamOllamaChat(params: {
       requestPayload.think = params.think;
     }
 
-    const res = await fetchFn(`${check.normalized}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(requestPayload),
-      signal: controller.signal,
+    const prompt=params.spotterPrompt;
+    params.signal?.throwIfAborted();
+    const res = await fetchFn(check.normalized+(prompt?'/api/generate':'/api/chat'), {
+      method:'POST', headers:{'Content-Type':'application/json'}, signal:controller.signal,
+      credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',
+      body:JSON.stringify(prompt?{
+        model:params.model,raw:true,stream:true,prompt,
+        format:{type:'object',required:['explanation'],properties:{explanation:{type:'string',minLength:18,maxLength:280}},additionalProperties:false},
+        options:{temperature:0,num_predict:640,num_ctx:4096,stop:['<|im_end|>']},
+      }:requestPayload),
     });
-
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      throw new Error(`Ollama /api/chat 失敗 (HTTP ${res.status}): ${errText || res.statusText}`);
-    }
-
-    if (res.body && typeof res.body.getReader === 'function') {
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() ?? '';
-
-        for (const rawLine of lines) {
-          const line = rawLine.trim();
-          if (!line) continue;
-          const chunk = JSON.parse(line) as {
-            message?: { content?: string; thinking?: string };
-            done?: boolean;
-            eval_count?: number;
-            eval_duration?: number;
-            error?: string;
-          };
-          if (chunk.error) throw new Error(`Ollama 模型錯誤：${chunk.error}`);
-          if (chunk.message?.content || chunk.message?.thinking) {
-            emitChunk(chunk.message?.content, chunk.message?.thinking);
-          }
-          if (chunk.done) {
-            evalCount = chunk.eval_count;
-            evalDurationNs = chunk.eval_duration;
-          }
+    if(!res.ok)throw Error('Ollama HTTP '+res.status+(prompt?'':': '+await res.text()));
+    let stopped=false;
+    const consume=(line:string)=>{
+      if(!line.trim())return;
+      const chunk=JSON.parse(line);
+      if(chunk.error)throw Error('Ollama 模型錯誤：'+chunk.error);
+      if(prompt&&(stopped||chunk.model!==params.model))throw Error('模型或回覆不符');
+      if(prompt&&chunk.response)emitChunk(chunk.response);
+      if(!prompt&&(chunk.message?.content||chunk.message?.thinking))emitChunk(chunk.message.content,chunk.message.thinking);
+      if(chunk.done)stopped=chunk.done_reason==='stop';
+      if(chunk.eval_count)evalCount=chunk.eval_count;
+      if(chunk.eval_duration)evalDurationNs=chunk.eval_duration;
+    };
+    if(res.body&&typeof res.body.getReader==='function'){
+      const reader=res.body.getReader(),decoder=new TextDecoder();
+      let buffer='';
+      try{
+        while(true){
+          const {value,done}=await reader.read();
+          if(done)break;
+          buffer+=decoder.decode(value,{stream:true});
+          const lines=buffer.split('\n');
+          buffer=lines.pop()??'';
+          lines.forEach(consume);
         }
-      }
-      if (buffer.trim()) {
-        const tail = JSON.parse(buffer.trim()) as {
-          message?: { content?: string; thinking?: string };
-          eval_count?: number;
-          eval_duration?: number;
-        };
-        if (tail.message?.content || tail.message?.thinking) {
-          emitChunk(tail.message?.content, tail.message?.thinking);
-        }
-        if (tail.eval_count) evalCount = tail.eval_count;
-        if (tail.eval_duration) evalDurationNs = tail.eval_duration;
-      }
-    } else {
-      const textBody = await res.text();
-      for (const rawLine of textBody.split('\n')) {
-        const line = rawLine.trim();
-        if (!line) continue;
-        const chunk = JSON.parse(line) as {
-          message?: { content?: string; thinking?: string };
-          eval_count?: number;
-          eval_duration?: number;
-        };
-        if (chunk.message?.content || chunk.message?.thinking) {
-          emitChunk(chunk.message?.content, chunk.message?.thinking);
-        }
-        if (chunk.eval_count) evalCount = chunk.eval_count;
-        if (chunk.eval_duration) evalDurationNs = chunk.eval_duration;
-      }
-    }
-
+        consume(buffer+decoder.decode());
+      }finally{await reader.cancel().catch(()=>{});}
+    }else (await res.text()).split('\n').forEach(consume);
+    if(prompt&&!stopped)throw Error('模型回覆截斷，已捨棄不完整解析');
     const durationMs = Math.max(1, Date.now() - startedAt);
     const effectiveTokens = evalCount ?? streamedChunkTokens;
     const tokensPerSec =

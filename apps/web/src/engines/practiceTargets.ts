@@ -3,7 +3,7 @@ import type {PixelFrame,SlideArrow} from './slideMarks'
 import {validPin} from './ospeScope'
 import type {PracticeMask} from './practiceMasks'
 
-export type Target={u:number;v:number;number?:number;answer?:string;kind:'original'|'verified'|'tissue'|'draft'}
+export type Target={originalId?:string;revision?:string;u:number;v:number;number?:number;answer?:string;kind:'original'|'verified'|'tissue'|'draft'}
 export function letter(i:number):string{
  return (i>=26?letter(Math.floor(i/26)-1):'')+String.fromCharCode(65+i%26)
 }
@@ -39,28 +39,29 @@ function tissueField(f:PixelFrame,masks:PracticeMask[]){
 
 export function targetsFor(s:Spec,questions:Question[],points:Point[],frame:PixelFrame,masks:PracticeMask[],original:SlideArrow[]):Target[]{
  const verified:Target[]=[]
- function add(p:{u:number;v:number},answer:string,number?:number){
+ function add(p:{u:number;v:number},answer:string,revision:string|undefined,number?:number){
   if(!validPin(p)||!answer.trim()||masked(masks,p.u,p.v))return
   if(verified.some(t=>Math.hypot(t.u-p.u,t.v-p.v)<.009))return
-  verified.push({u:p.u,v:p.v,answer,number,kind:'verified'})
+  verified.push({u:p.u,v:p.v,answer,revision,number,originalId:number?revision:undefined,kind:'verified'})
  }
  for(const q of questions){
-  if(q.specimenId!==s.id||q.courseId!==s.courseId)continue
+  if(s.spotterSafety?.safe===false||(q.imageVersionHash&&q.imageVersionHash!==s.sha256)||q.specimenId!==s.id||q.courseId!==s.courseId)continue
   for(const sub of q.subQuestions){
    if(!sub.verifiedByUser)continue
-   for(const p of sub.locationSpots||[])add(p,sub.acceptedAnswers.filter(Boolean).join(' / '),sub.sourceQuestionNumber)
+   for(const p of sub.locationSpots||[])add(p,sub.acceptedAnswers.filter(Boolean).join(' / '),JSON.stringify([q.id,q.questionType,q.updatedAt,sub,p.id]),sub.sourceQuestionNumber)
   }
  }
  for(const p of points){
   if(p.specimenId!==s.id||p.courseId!==s.courseId||p.verificationStatus!=='verified'||!s.sha256||p.imageVersionHash!==s.sha256)continue
-  for(const spot of p.points)add(spot,[p.nameZh,p.nameEn].filter(Boolean).join(' / '))
+  for(const spot of p.points)add(spot,[p.nameZh,p.nameEn].filter(Boolean).join(' / '),p.id?JSON.stringify([p.id,p.structureId,p.updatedAt,p.acceptedRegions,spot.id]):undefined)
  }
  const found:Target[]=original.filter(a=>validPin(a)&&!masked(masks,a.u,a.v)).map(a=>{
   const match=verified.find(p=>Math.hypot(a.u-p.u,a.v-p.v)<.018&&(!a.number||!p.number||p.number===a.number))
-  return {kind:'original',u:a.u,v:a.v,number:a.number||match?.number,answer:match?.answer}
+  return {kind:'original',u:a.u,v:a.v,number:a.number||match?.number,revision:match?.revision,answer:match?.answer}
  })
  if(found.length)return found
  if(verified.length)return verified
+ if(!['histology','pathology'].includes(s.courseId))return []
  const field=tissueField(frame,masks)
  return field?[field]:[]
 }

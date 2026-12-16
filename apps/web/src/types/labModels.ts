@@ -146,6 +146,8 @@ export interface LabSlideSpecimen {
   /** Embedded answer protection */
   hasEmbeddedAnswerText: boolean;
   answerMaskConfirmed: boolean;
+  /** Reviewed raw image and masks, including pre-existing arrows. */
+  spotterSafety?: {sha:string; masks:string; safe:boolean};
   annotations: LabImageAnnotation[];
   /** Stored image binary inside IndexedDB for offline iPad use */
   imageBlob?: Blob;
@@ -205,6 +207,7 @@ export interface OspeSubQuestion {
 }
 
 export interface LabOspeQuestion {
+  imageVersionHash?: string;
   id: string;
   courseId: LabCourseId;
   examScopeId?: string;
@@ -250,6 +253,7 @@ export interface OspeAcceptedRegion {
 }
 
 export interface LabExtendedSpotterPoint {
+  structureId?: string;
   topic?: string; // independent of the image gallery unit
   id: string;
   specimenId: string;

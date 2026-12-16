@@ -445,7 +445,7 @@ export async function importRealImageSpecimen(params: {
   const now = new Date().toISOString();
 
   // 1. Exact SHA-256 dedupe
-  const exactMatch = await database.labSpecimens.where('sha256').equals(sha256).first();
+  const exactMatch = await database.labSpecimens.where('sha256').equals(sha256).filter(s=>s.courseId===params.courseId).first();
   if (exactMatch) {
     // If blob was evicted by Safari, restore blob silently without duplicating record!
     if (!exactMatch.imageBlob) {
@@ -461,10 +461,14 @@ export async function importRealImageSpecimen(params: {
     const existingByDrive = await database.labSpecimens
       .where('driveFileId')
       .equals(params.driveFileId)
+      .filter(s=>s.courseId===params.courseId && s.sourcePageOrSlideNum===params.sourcePageOrSlideNum)
       .first();
     if (existingByDrive) {
       const updated: LabSlideSpecimen = {
         ...existingByDrive,
+        // Keep annotations for manual comparison, quarantine the new pixels from scoring.
+        verificationStatus: 'unverified_gallery_only',
+        spotterSafety: {safe:false,sha:sha256,masks:''},
         sha256,
         dhash64: dhash64 ?? existingByDrive.dhash64,
         driveVersion: params.driveVersion ?? existingByDrive.driveVersion,
@@ -556,6 +560,7 @@ export function isSpecimenEligibleForFormalOspe(specimen: LabSlideSpecimen): {
   eligible: boolean;
   reason?: string;
 } {
+  if (['answer_sheet','frequency_table'].includes(specimen.imageAssetRole||''))return {eligible:false,reason:'解答卷與統計表不出題'}
   if (specimen.isReferenceOnly) {
     return { eligible: false, reason: '此圖片標記為參考圖（reference），預設排除於計分與正式跑台。' };
   }

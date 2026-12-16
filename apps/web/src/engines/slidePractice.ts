@@ -1,6 +1,7 @@
 import type {LabSlideSpecimen as Spec,LabOspeQuestion} from '../types/labModels'
 import {isStructure,hasEvidence,type SlideArrow} from './slideMarks'
 import {keyFor,mergeCandidates,maskBlocks,type Pack} from './labReview'
+import {practiceImage} from './ospeCourses'
 import Dexie from 'dexie'
 const local=new Dexie('MedAtlasHistologyDrafts9')
 local.version(1).stores({drafts:'key'})
@@ -22,19 +23,27 @@ export function answerKey(folder:string,name:string,version:string,rows:{questio
  return {folder:folderId(folder),name,version,answers,duplicates:[...duplicate]}
 }
 export function canPractice(s:Spec){
- return s.courseId==='histology'&&!!s.imageBlob?.size&&!['answer_sheet','frequency_table'].includes(s.imageAssetRole||'')
+ return practiceImage(s)
 }
 export function usableDraft(s:Spec,p?:Pack){
  if(!canPractice(s)||s.isReferenceOnly||!s.sha256||!p?.screened||p.key!==keyFor(s)||p.sha!==s.sha256)return []
  return mergeCandidates(s,[],undefined,p).pins.filter(h=>h.pin&&isStructure(h.name)&&hasEvidence(h.clue)&&!maskBlocks(s,{u:h.pin[0],v:h.pin[1]}))
 }
-export function references(s:Spec,n:number|undefined,questions:LabOspeQuestion[],key?:SessionKey){
- if(!n||s.isReferenceOnly)return []
- const entries=questions.filter(q=>q.specimenId===s.id&&q.courseId===s.courseId)
+export function references(s:Spec,n:number|undefined,questions:LabOspeQuestion[],key?:SessionKey,pointers?:{u:number;v:number}[]){
+ if(!n||s.isReferenceOnly||s.spotterSafety?.safe===false)return []
+ const entries=questions.filter(q=>q.specimenId===s.id&&q.courseId===s.courseId&&(!q.imageVersionHash||q.imageVersionHash===s.sha256))
   .flatMap(q=>q.subQuestions.filter(sub=>sub.sourceQuestionNumber===n&&sub.verifiedByUser&&sub.acceptedAnswers.some(Boolean))
-  .map(sub=>({answer:sub.acceptedAnswers.join(' / '),source:'本圖已核對答案'})))
+  .flatMap(sub=>{
+    const doc=sub.answerDocId||q.answerDocId,version=sub.answerDocVersion||q.answerDocVersion
+    if(doc&&key?.docId&&doc!==key.docId||version&&key&&version!==key.version)return []
+    if(pointers&&sub.locationSpots?.length&&!pointers.some(p=>sub.locationSpots?.some(t=>Math.hypot(t.u-p.u,t.v-p.v)<.018)))return []
+    const aligned=q.imageVersionHash&&sub.locationSpots?.length&&pointers?.length&&!!sub.id&&(!doc||version)
+    return [{answer:sub.acceptedAnswers.join(' / '),source:aligned?'本圖已核對答案':'原題紀錄 · 圖版或指向待核對'}]
+  }))
  if(key&&(key.folder||key.scope)&&key.folder===folderId(s.sourceFolderPath)&&key.answers.has(n)){
-  entries.push({answer:key.answers.get(n)!,source:key.name+' · '+key.version+'（依題號試配，待核對）'})
+  const candidate=key.answers.get(n)!
+  const conflict=entries.some(x=>!x.answer.split(' / ').includes(candidate))
+  entries.push({answer:candidate,source:key.name+' · '+key.version+(conflict?'（來源衝突，禁止判分）':'（僅原題題號試配，圖片與指向待核對）')})
  }
  return entries
 }

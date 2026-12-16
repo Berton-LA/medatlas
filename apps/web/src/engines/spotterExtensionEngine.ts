@@ -11,6 +11,7 @@
  * - Same original image crops & digital zoom share `originImageGroupId` and count as the SAME source.
  */
 
+import {validBox,validRegion} from './ospeScope'
 import { db, type MedAtlasDatabase } from '../db/medatlasDb';
 import type {
   LabExtendedSpotterPoint,
@@ -73,27 +74,35 @@ export function computeRenderedImageRect(params: {
  * returning null if the tap landed on letterbox padding outside the actual image.
  */
 export function clientPointToNormalizedImageCoords(params: {
+  /** Clockwise quarter turns after cropping. imgRect includes pan and zoom. */
+  rotation?: 0 | 90 | 180 | 270;
+  crop?: {u:number;v:number;w:number;h:number};
   clientX: number;
   clientY: number;
   imgRect: { left: number; top: number; width: number; height: number };
   naturalWidth: number;
   naturalHeight: number;
 }): { u: number; v: number } | null {
+  const crop=params.crop??{u:0,v:0,w:1,h:1};
+  if(![crop.u,crop.v,crop.w,crop.h].every(Number.isFinite)||crop.u<0||crop.v<0||crop.w<=0||crop.h<=0||crop.u+crop.w>1.00001||crop.v+crop.h>1.00001)return null;
+  const w=params.naturalWidth*crop.w,h=params.naturalHeight*crop.h;
+  const swap=params.rotation===90||params.rotation===270;
   const actual = computeRenderedImageRect({
     containerLeft: params.imgRect.left,
     containerTop: params.imgRect.top,
     containerWidth: params.imgRect.width,
     containerHeight: params.imgRect.height,
-    naturalWidth: params.naturalWidth,
-    naturalHeight: params.naturalHeight,
+    naturalWidth: swap?h:w,
+    naturalHeight: swap?w:h,
   });
   if (actual.width <= 0 || actual.height <= 0) return null;
   const u = (params.clientX - actual.left) / actual.width;
   const v = (params.clientY - actual.top) / actual.height;
   if (u < 0 || u > 1 || v < 0 || v > 1) return null;
+  const [x,y]=params.rotation===90?[v,1-u]:params.rotation===180?[1-u,1-v]:params.rotation===270?[1-v,u]:[u,v];
   return {
-    u: Number(u.toFixed(4)),
-    v: Number(v.toFixed(4)),
+    u: Number((crop.u+x*crop.w).toFixed(6)),
+    v: Number((crop.v+y*crop.h).toFixed(6)),
   };
 }
 
@@ -134,7 +143,8 @@ export function evaluateReverseLocateClick(
   acceptedRegions?: OspeAcceptedRegion[],
   legacyTargetBox?: { u: number; v: number; w: number; h: number }
 ): ReverseLocateEvaluation {
-  const confirmedRegions = (acceptedRegions ?? []).filter((r) => r.confirmedByUser);
+  const confirmedRegions = (acceptedRegions ?? []).filter(validRegion);
+  if(!validBox(legacyTargetBox))legacyTargetBox=undefined;
   if (confirmedRegions.length === 0 && !legacyTargetBox) {
     return {
       autoGradable: false,
