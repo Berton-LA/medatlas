@@ -18,6 +18,22 @@ export async function answerKey(sha:string,model:string,targets:Target[],masks:P
  return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('')
 }
 
+// Terminology normalization only. Never infer an English answer from a slide,
+// target, filename or question number. NAER, 高中以下生命科學名詞, renal entries.
+const renalTerms=new Map([
+ ['cortex','皮質'],['medulla','髓質'],['tubule','小管'],['tubules','小管'],
+ ['corpuscle','小體'],['corpuscles','小體'],['pelvis','盂'],['pyramid','錐體'],['pyramids','錐體']
+])
+export function checkedTranslation(name:string,zh:string){
+ const term=name.normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ').replace(/[.。]$/,'')
+ if(/^(renal )?glomerul(us|i)$/.test(term))return '腎絲球'
+ if(term.startsWith('renal ')){
+  const suffix=renalTerms.get(term.slice(6))
+  if(suffix)return '腎'+suffix
+ }
+ return zh.trim()
+}
+
 export function cleanAnswers(raw:unknown,count:number):Answer[]{
  if(!Array.isArray(raw)||raw.length!==count)throw Error('判讀數量與題目不符，已停止配對。')
  return Array.from({length:count},(_,i)=>{
@@ -26,7 +42,7 @@ export function cleanAnswers(raw:unknown,count:number):Answer[]{
   if(!a||!['name','zh','clue','differential'].every(k=>typeof a[k]==='string'&&a[k].length<=300))
    throw Error('判讀代號或格式有誤，已停止配對。')
   if(!isStructure(a.name)||!hasEvidence(a.clue))return {label,name:'',zh:'',clue:'',differential:''}
-  return {label,name:a.name.trim(),zh:a.zh.trim(),clue:a.clue.trim(),differential:a.differential.trim()}
+  return {label,name:a.name.trim(),zh:checkedTranslation(a.name,a.zh),clue:a.clue.trim(),differential:a.differential.trim()}
  })
 }
 export async function readAnswers(key:string,count:number){

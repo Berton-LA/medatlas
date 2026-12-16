@@ -6,7 +6,7 @@ import {createRoot} from 'react-dom/client'
 import {act,StrictMode} from 'react'
 import type {LabSlideSpecimen as Spec} from '../types/labModels'
 import {batch,localAnswer,checkLocal,initialStats} from '../components/qwenPractice'
-import {clearResults} from '../components/practiceCache'
+import {clearResults,checkedTranslation} from '../components/practiceCache'
 import {analyzeSlide,pairRound} from '../components/geminiRound'
 import {model as googleModel} from '../components/slideGemini'
 import {SlidePractice} from '../components/SlidePractice'
@@ -177,4 +177,21 @@ it('does not cache invalid, ungrounded or canceled local answers',async()=>{
  await expect(localAnswer(model,input,image,AbortSignal.abort())).rejects.toThrow()
  expect(requests.length).toBe(0)
  expect((await localAnswer(model,input,image,signal)).source).toBe('saved')
+})
+
+it('normalizes only unambiguous whole terms and never substitutes a more specific structure',()=>{
+ expect(checkedTranslation('Renal tubules','')).toBe('腎小管')
+ expect(checkedTranslation(' renal  cortex. ','')).toBe('腎皮質')
+ expect(checkedTranslation('Glomeruli','')).toBe('腎絲球')
+ expect(checkedTranslation('Renal cortex with vessels','原譯')).toBe('原譯')
+ expect(checkedTranslation('','')).toBe('')
+})
+
+it('asks for original captions only in local reference mode and keeps their text out of cached fields',async()=>{
+ const {requests}=mockServer()
+ await localAnswer(model,{...input,useText:true},image,signal)
+ await localAnswer(model,input,image,signal)
+ expect(JSON.parse(requests[0]).format.properties.A.required).toContain('caption')
+ expect(JSON.parse(requests[1]).format.properties.A.required).not.toContain('caption')
+ expect(requests[0]).not.toContain('PRIVATE')
 })
