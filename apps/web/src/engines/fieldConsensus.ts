@@ -13,6 +13,10 @@ export function fieldConsensus(views:View[],refs:Ref[],bloodOnly=false):Match|un
     (bloodOnly&&raw.label!=='Blood smear')||!refs.some(r=>r.extension&&r.id===raw.ref))return
  const supporting=refs.filter(r=>r.label===raw.label)
  if(new Set(supporting.map(r=>r.book+'-'+r.page)).size<2)return
+ return review(views,refs,raw)
+}
+
+export function centered(views:View[],refs:Ref[]){
  const avg=new Float64Array(768)
  let n=0
  for(const r of refs)for(const v of r.views){
@@ -23,8 +27,13 @@ export function fieldConsensus(views:View[],refs:Ref[],bloodOnly=false):Match|un
   const x=v.vec.map((a,i)=>a-avg[i]/n)
   return {...v,vec:new Float32Array([...unit(x.slice(0,384)),...unit(x.slice(384))])}
  }
+ return {z:views.map(center),bank:refs.map(r=>({...r,views:r.views.map(center)}))}
+}
+
+function review(views:View[],refs:Ref[],raw:Match){
+ const supporting=refs.filter(r=>r.label===raw.label)
  try{
-  const z=views.map(center),bank=refs.map(r=>({...r,views:r.views.map(center)}))
+  const {z,bank}=centered(views,refs)
   const m=rank(z,bank)
   if(!m||m.label!==raw.label||m.score<.60||m.score-m.other<.05||m.votes<7||raw.votes+m.votes<15)return
   if(m.label==='Blood smear'&&(m.votes<10||raw.votes<10))return

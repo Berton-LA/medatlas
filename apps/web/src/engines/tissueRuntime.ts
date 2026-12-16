@@ -1,5 +1,7 @@
+import {stableStain} from './stainConsensus'
+import {corroborated,multiReference} from './multiReference'
 import {cellReview,fieldConsensus} from './fieldConsensus'
-import {sourceFor} from './tissuePack'
+import {sourceFor,compatibleSource} from './tissuePack'
 import {microFocus} from './microFocus'
 import * as ort from 'onnxruntime-web/wasm'
 import wasm from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url'
@@ -100,14 +102,25 @@ export async function scan(s:Spec,lib:Library,signal:AbortSignal,f:Finding){
  try{
   original.src=src;await original.decode()
   const {frame,result}=inspectFrame(s,original),q=texture(frame,fields[0])
-  if((isHeld(result.issue)&&!safeForNewTarget(s))||s.spotterSafety?.safe===false||q.contrast<7||q.edge<1.4||Math.min(img.width,img.height)<190){
+  if((isHeld(result.issue)&&!safeForNewTarget(s))||s.spotterSafety?.safe===false||q.contrast<7||Math.min(img.width,img.height)<190){
    f.reason='請檢查遮罩、影像品質及解析度';return
   }
   const masks:Rect[]=[...s.annotations.filter(m=>m.kind==='answer_mask') as Rect[],...(safeForNewTarget(s)?[]:result.masks),
    ...result.arrows.map(a=>({u:a.x,v:a.y,w:a.w,h:a.h}))].filter(validBox)
+  const auto=safeForNewTarget(s)?[]:result.masks
+  const hard=masks.filter(m=>!auto.includes(m))
+  const localOnly=q.edge<1.4
+  const stain=!s.hasEmbeddedAnswerText&&lib.refs.some(r=>r.auxiliary)?
+   stableStain(frame,hard,auto):{cells:[],blue:false}
+  const qualityReason='請檢查遮罩、影像品質及解析度'
+  // Quiet background: only a locally sharp, multiply corroborated smear
+  // can be considered. No change to the underlying safety/marking gate.
+  if(localOnly&&(stain.cells.length<2||masks.length||isHeld(result.issue)||q.contrast<15)){
+   f.reason=qualityReason;return
+  }
   const dh=await computeImageDHash64(blob)
   if(!dh)throw Error('無法確認影像指紋')
-  const all=excludeRefs(lib,hash,dh),refs=all.filter(r=>!r.extension)
+  const bank=excludeRefs(lib,hash,dh),all=bank.filter(r=>!r.auxiliary),refs=all.filter(r=>!r.extension)
   const views=await describe(img,fields,signal,masks)
   let match=rank(views,refs),dual=false
   // Class retrieval only. A detached PPTX with no declared embedded labels can
@@ -158,10 +171,19 @@ export async function scan(s:Spec,lib:Library,signal:AbortSignal,f:Finding){
     }
    }
   }
+  if(match&&!match.reason&&!corroborated(views,bank,match.label)){
+   match.reason='擴充參考圖無法支持原判讀，請人工確認'
+  }else if((localOnly||!match||match.reason)&&match?.reason!=='兩組特徵判讀衝突，須人工確認'){
+   const review=multiReference(views,bank,stain.cells.length,localOnly)
+   if(review){
+    match=review;ref=bank.find(r=>r.id===review.ref);peaks=[];zoomed=false;dual=false
+   }
+  }
+  if(localOnly&&match?.review!=='local'){f.reason=qualityReason;return}
   f.match=match
   f.reason=match?.reason??'排除同頁與近重複圖片後，參考類別未滿三種'
   if(match&&!f.reason){
-   const note=(match.consensus?'全圖分類 · 特徵中心化複核 '+match.consensus.votes+'/11 視野，領先 '+match.consensus.gap.toFixed(3)+' · ':'')+(zoomed?'全圖類別接近，另以三處基質各三個視野的最佳分數取平均複核 · ':'')+(dual?'遮罩版與講義原圖各 11/11 視野一致 · 原圖指標 · ':'')+'DINOv2 跨頁相似視野 · '+(ref?.file||lib.file)+' p.'+match.page+' · 相似度 '+match.score.toFixed(3)+' · 領先 '+(match.score-match.other).toFixed(3)+' · '+match.votes+(zoomed?'/9':'/11')+' 個視野支持。相似度不代表正確率。'
+   const note=(match.review==='local'?'全圖細節不足，限多處清晰染色區交叉複核 · ':match.review?'多張影像與中央視野一致 · ':'')+(match.consensus?'全圖分類 · 特徵中心化複核 '+match.consensus.votes+'/11 視野，領先 '+match.consensus.gap.toFixed(3)+' · ':'')+(zoomed?'全圖類別接近，另以三處基質各三個視野的最佳分數取平均複核 · ':'')+(dual?'遮罩版與講義原圖各 11/11 視野一致 · 原圖指標 · ':'')+'DINOv2 跨頁相似視野 · '+(ref?.file||lib.file)+(ref?.file==='BCCD training set'?' 訓練集序號 ':' p.')+match.page+' · 相似度 '+match.score.toFixed(3)+' · 領先 '+(match.score-match.other).toFixed(3)+' · '+match.votes+(zoomed?'/9':'/11')+' 個視野支持。相似度不代表正確率。'
    f.targets.push(candidate(s,lib,match.label,match.page,match.rect,'view',note,ref))
    for(const peak of peaks){
     const title=peak.name==='Cartilage lacuna'?'軟骨陷窩':'中央管'
@@ -173,7 +195,7 @@ export async function scan(s:Spec,lib:Library,signal:AbortSignal,f:Finding){
   // Lookup happens after retrieval, never as part of independent scoring.
   const page=sourceFor(lib,hash)
   f.citation=page
-  const conflict=page&&!f.reason&&match&&page.label!==match.label
+  const conflict=page&&!f.reason&&match&&!compatibleSource(match.label,page.label)
   if(conflict){
    f.reason='同圖出處與跨頁分類不同，請核對原頁'
    f.targets=[]
@@ -183,13 +205,12 @@ export async function scan(s:Spec,lib:Library,signal:AbortSignal,f:Finding){
   }
   const blood=!f.reason&&match?.label==='Blood smear'?ref:page?.label==='Blood smear'&&!conflict?page:undefined
   if(blood&&!s.hasEmbeddedAnswerText){
-   const auto=safeForNewTarget(s)?[]:result.masks
-   const hard=masks.filter(m=>!auto.includes(m))
-   const visible=cellReview(frame,masks,[])
-   for(const rect of cellReview(frame,hard,auto)){
+   const stable=localOnly||stain.blue||stain.cells.length>0&&match?.review
+   const visible=stable?stableStain(frame,masks,[]).cells:cellReview(frame,masks,[])
+   for(const rect of stable?stain.cells:cellReview(frame,hard,auto)){
     const flag=visible.some(r=>r.u===rect.u&&r.v===rect.v)?'':'自動遮字可能與染色區重疊，僅供對照原圖，遮罩與計分均不變。'
     const t=candidate(s,lib,'Leukocyte',blood.page,rect,'focus',
-     flag+(blood===page?'同圖教材':'跨頁相似圖')+'支持血液抹片背景。依本圖染色區自動定位白血球候選，請人工核對。無法判定亞型或細胞邊界。',blood)
+     flag+(stable?'雙閾值複核染色區與局部清晰度。':'')+(blood===page?'同圖教材':'跨頁相似圖')+'支持血液抹片背景。依本圖染色區自動定位白血球候選，請人工核對。無法判定亞型或細胞邊界。',blood)
     t.atlas!.levels=['cell']
     f.targets.push(t)
    }
@@ -210,7 +231,7 @@ export async function compare(src:Spec[],lib:Library,signal:AbortSignal,progress
   progress('正在比對 '+(i+1)+' / '+src.length)
   const old=await findings.get(id)
   if(old&&currentFinding(old,s,lib))continue
-  const f:Finding={algorithm:4,id,scope:lib.scope,specimen:s.id,fingerprint:fingerprint(s),library:lib.revision,reason:'',targets:[],seconds:0}
+  const f:Finding={algorithm:5,id,scope:lib.scope,specimen:s.id,fingerprint:fingerprint(s),library:lib.revision,reason:'',targets:[],seconds:0}
   try{
    await scan(s,lib,signal,f);signal.throwIfAborted()
    const now=await db.labSpecimens.get(s.id)

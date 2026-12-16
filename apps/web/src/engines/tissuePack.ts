@@ -5,7 +5,7 @@ import {questionCaption,sensitiveType} from './histologyEvidence'
 // user identity, answer keys, coordinates or images are restored.
 export function parsePack(raw:unknown):Ref[]{
  const invalid=()=>{throw Error('參考特徵檔無效，原索引已保留')}
- const obj=raw as {format:string;weights:string;refs:(Pick<Ref,'file'|'page'|'book'|'hash'|'perceptual'|'label'>&{values:string;extension?:boolean})[]}
+ const obj=raw as {format:string;weights:string;refs:(Pick<Ref,'file'|'page'|'book'|'hash'|'perceptual'|'label'>&{values:string;extension?:boolean;auxiliary?:boolean})[]}
  if(obj?.format!=='MedAtlas-DINOv2-1'||obj.weights!==weights||!Array.isArray(obj.refs)||!obj.refs.length||obj.refs.length>200)return invalid()
  const seen=new Set<string>()
  return obj.refs.map(item=>{
@@ -15,6 +15,7 @@ export function parsePack(raw:unknown):Ref[]{
    ![hash,book].every(h=>typeof h==='string'&&/^[a-f0-9]{64}$/.test(h))||typeof perceptual!=='string'||!/^[a-f0-9]{16}$/.test(perceptual)||
    typeof label!=='string'||!/^[-\p{L}\d() .]{2,64}$/u.test(label)||questionCaption(label)||sensitiveType(label)||seen.has(hash)||
    typeof values!=='string'||values.length!==22*768*4/3*4)return invalid()
+  if(item.auxiliary!==undefined&&(typeof item.auxiliary!=='boolean'||(item.auxiliary&&item.extension!==true)))return invalid()
   seen.add(hash)
   const all=new Float32Array(Uint8Array.from(atob(values),c=>c.charCodeAt(0)).buffer)
   if(all.length!==22*768)return invalid()
@@ -23,7 +24,7 @@ export function parsePack(raw:unknown):Ref[]{
    if(![0,384].every(j=>Math.abs(dot(vec,vec,j,j+384)-1)<.001))return invalid()
    return {vec,rect:fields[i%11]}
   })
-  return {extension:item.extension===true,id:'pack-'+hash,book,file,page,hash,perceptual,label,views}
+  return {auxiliary:item.auxiliary===true,extension:item.extension===true,id:'pack-'+hash,book,file,page,hash,perceptual,label,views}
  })
 }
 // This optional table contains document provenance, never model features.
@@ -41,6 +42,11 @@ export function parseSources(raw:{citations?:unknown}):Citation[]{
    !/^[-\p{L}\d() .]{2,64}$/u.test(label)||questionCaption(label)||sensitiveType(label))return invalid()
   return {book,hash,file,page,label}
  })
+}
+// A source can be more specific than the coarse image prediction. Never
+// copy that subtype into the prediction, or bridge conflicting subtypes.
+export function compatibleSource(predicted:string,source:string){
+ return predicted===source||predicted==='Skin'&&['Thick skin','Axillary skin','Thin skin'].includes(source)
 }
 export function sourceFor(lib:Library,hash:string){
  const matching=lib.citations?.filter(x=>x.hash===hash)
