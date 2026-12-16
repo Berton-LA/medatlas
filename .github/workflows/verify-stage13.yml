@@ -1,93 +1,68 @@
-name: Verify Stage 13 without deployment
+name: Windows launcher validation
 on:
   push:
     branches: ['verify/medatlas-stage13-1f13091']
 permissions:
   contents: read
 jobs:
-  check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    defaults:
-      run:
-        working-directory: apps/web
+  launcher:
+    runs-on: windows-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm ci
-      - run: npm run test
-      - run: npm run build
-        if: success() || failure()
-      - run: unzip -t dist/MedAtlas-Local-Windows.zip
-      - name: Browser smoke test on production bundle
+      - name: Verify launcher against a loopback-only model inventory fixture
+        shell: powershell
         run: |
-          npm install --prefix "$RUNNER_TEMP/medatlas-tests" --no-save --ignore-scripts playwright-core@1.56.1
-          python3 -m http.server 5193 --bind 127.0.0.1 --directory dist >/dev/null 2>&1 &
-          export CHROME_PATH="$(which google-chrome)"
-          cat > "$RUNNER_TEMP/medatlas-tests/ui.cjs" <<'EOF'
-          const {chromium} = require("playwright-core")
-          const assert=require("node:assert/strict")
-          ;(async()=>{
-           const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader']})
-           try{
-           const page=await browser.newPage({viewport:{width:1024,height:768}})
-           const errors=[]
-           page.on('pageerror',e=>errors.push(e.message))
-           page.setDefaultTimeout(17000)
-           const press=async name=>page.getByRole('button',{name}).first().click()
-           await page.goto('http://127.0.0.1:5193/')
-           await press('解剖與機轉')
-           await press('全身跑台與神經損傷')
-           await page.locator('.s13regions label').nth(7).waitFor()
-           assert.equal(await page.locator('.s13regions label').count(),8)
-           await page.locator('.stage13 select').first().selectOption('0')
-           await page.locator('.stage13 select').last().selectOption('5')
-           await press('開始跑台')
-           const answer=async()=>{
-            await page.locator('.stage13 canvas').waitFor()
-            await page.locator('.s13opt').first().click()
-            await page.getByText('Grant’s 影片複習',{exact:false}).waitFor()
-            await press('下一站')
-           }
-           for(let i=0;i<5;i++)await answer()
-           await page.getByText(/自測結果 · 答對/).waitFor()
-           assert.equal(await page.evaluate(()=>localStorage.getItem('medatlas_3d_spotter_stats_v1')),null)
-           console.log('PASS: five GLB stations, review and score isolation')
-           await press('返回選站')
-           await press('已核對跑台')
-           await press('開始跑台')
-           await answer()
-           const stats=await page.evaluate(()=>JSON.parse(localStorage.getItem('medatlas_3d_spotter_stats_v1')))
-           assert.equal(Object.values(stats).reduce((s,a)=>s+a.attempts,0),1)
-           console.log('PASS: one formal response counts once')
-           await press('返回選站')
-           await page.setViewportSize({width:390,height:844})
-           await press('神經損傷模擬')
-           await press('開始跑台')
-           await press('檢查肌力與反射')
-           assert.equal(await page.locator('.stage13 canvas').count(),0)
-           await page.locator('.s13opt').first().click()
-           await page.locator('.stage13 canvas').waitFor()
-           await page.getByText('單獨顯示',{exact:true}).first().waitFor()
-           await press('後面觀')
-           await press('單獨顯示')
-           await page.getByText('顯示鄰近構造').waitFor()
-           assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
-           console.log('PASS: narrow nerve simulation and delayed model reveal')
-           await press('返回選站')
-           await press('八區自由練習')
-           await page.route('**/*.glb',r=>r.abort())
-           await press('開始跑台')
-           await press('略過此站')
-           await page.getByText('本題略過').waitFor()
-           console.log('PASS: unavailable model excluded')
-           assert.deepEqual(errors,[])
-           }catch(e){console.error(e);process.exitCode=1}
-           finally{await browser.close()}
-          })()
-          EOF
-          node "$RUNNER_TEMP/medatlas-tests/ui.cjs"
+          $ErrorActionPreference='Stop'
+          $env:LOCALAPPDATA=Join-Path $env:RUNNER_TEMP 'fixture local'
+          $folder=Join-Path $env:LOCALAPPDATA 'Programs\Ollama'
+          New-Item -ItemType Directory -Path $folder -Force | Out-Null
+          $exe=Join-Path $folder 'ollama.exe'
+          $code=@'
+          using System;
+          using System.Net;
+          using System.Text;
+          public class LocalInventory {
+            public static void Main(string[] args) {
+              if(args.Length!=1 || args[0]!="serve" ||
+                  Environment.GetEnvironmentVariable("OLLAMA_HOST")!="127.0.0.1:11435" ||
+                  Environment.GetEnvironmentVariable("OLLAMA_NO_CLOUD")!="1" ||
+                  Environment.GetEnvironmentVariable("OLLAMA_NUM_PARALLEL")!="1" ||
+                  !Environment.GetEnvironmentVariable("OLLAMA_ORIGINS").Contains("https://berton-la.github.io")) return;
+              var server=new HttpListener();
+              server.Prefixes.Add("http://127.0.0.1:11435/");
+              server.Start();
+              for(;;) {
+                var context=server.GetContext();
+                var res=context.Response;
+                if (context.Request.Headers["Origin"]=="https://berton-la.github.io")
+                  res.Headers["Access-Control-Allow-Origin"]="https://berton-la.github.io";
+                var json=context.Request.Url.AbsolutePath=="/api/version"?"{}":"{\"models\":[{\"name\":\"qwen3-vl:2b\"},{\"name\":\"qwen3-vl:4b\"}]}";
+                var body=Encoding.UTF8.GetBytes(json);
+                res.ContentType="application/json";
+                res.ContentLength64=body.Length;
+                res.OutputStream.Write(body,0,body.Length);
+                res.Close();
+              }
+            }
+          }
+          '@
+          Add-Type -TypeDefinition $code -OutputAssembly $exe -OutputType ConsoleApplication
+          $cmd=Resolve-Path 'scripts\Start-MedAtlas-OSPE.cmd'
+          foreach($try in 1..2){
+            $log=Join-Path $env:RUNNER_TEMP "result-$try.txt"
+            $p=Start-Process -FilePath $env:ComSpec -ArgumentList "/d /c `"`"$cmd`"`"" -PassThru -WindowStyle Hidden -RedirectStandardOutput $log
+            if(!$p.WaitForExit(55000)){Get-Content $log; throw 'Timeout'}
+            $s=Get-Content $log -Raw
+            Write-Output $s
+            if($s -notmatch 'Ready: qwen3-vl:2b, qwen3-vl:4b'){throw 'Model list failed'}
+            $listeners=@(Get-NetTCPConnection -LocalPort 11435 -State Listen)
+            if($listeners.Length -ne 1 -or $listeners[0].LocalAddress -ne '127.0.0.1'){throw 'unexpected listener'}
+            if($try -eq 1){$first=$listeners[0].OwningProcess}
+            elseif($first -ne $listeners[0].OwningProcess){throw 'Service was replaced'}
+            if((Invoke-RestMethod http://127.0.0.1:11435/api/tags).models.Count -ne 2){throw 'Missing models'}
+            Write-Host "PASS: attempt $try, fixture remained available after launcher exit"
+          }
+          if((Get-Process -Id $first).Path -eq $exe){Stop-Process -Id $first}
