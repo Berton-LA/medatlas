@@ -54,7 +54,7 @@ function Panel({lesson:l,jump,initialModel}:Props){
   try{
    const sources=await materialFor(l)
    if(!active())return
-   read(sources);tell(l.practiceObservation?'正在根據上方判讀產生中文說明…':'正在等待本機模型…')
+   read(sources);tell(l.practiceObservation?'正在根據目前選定的內容產生中文說明…':'正在等待本機模型…')
    const result=await explain(l,model,sources,c.signal,n=>{if(active())tell('本機生成中 · '+n+' 字，完整後顯示')},
     question?{ask:question,history:[row?.text,...chat].join('\n'),observation:row?.observation||''}:undefined)
    if(!active())return

@@ -5,7 +5,7 @@ import {afterEach,beforeEach,it,expect,vi} from 'vitest'
 import {createRoot} from 'react-dom/client'
 import {act,StrictMode} from 'react'
 import type {LabSlideSpecimen as Spec} from '../types/labModels'
-import {batch,localAnswer,checkLocal,initialStats,copiedReading} from '../components/qwenPractice'
+import {batch,localAnswer,checkLocal,initialStats,copiedReading,readPrintedLabel} from '../components/qwenPractice'
 import {clearResults,checkedTranslation} from '../components/practiceCache'
 import {analyzeSlide,pairRound} from '../components/geminiRound'
 import {model as googleModel} from '../components/slideGemini'
@@ -27,6 +27,8 @@ const info={details:{family:'qwen3vl'},capabilities:['vision']}
 const local='http://127.0.0.1:11435/api/'
 it('rejects cloned five-tip evidence but permits repeated structures with distinct clues',()=>{
  const rows=Array.from('ABCDE',label=>({...sample,label,clue:label+' cyan circle shows identical evidence',differential:''}))
+ expect(copiedReading(rows)).toBe(true)
+ rows.forEach((a,i)=>{a.clue='Thin walls at the '+(i%2?'upper right':'lower left')+' corner of the image.'})
  expect(copiedReading(rows)).toBe(true)
  rows[1].clue='Several clearly separated pale areas'
  expect(copiedReading(rows)).toBe(false)
@@ -52,6 +54,19 @@ beforeEach(async()=>{
  vi.spyOn(HTMLCanvasElement.prototype,'toDataURL').mockReturnValue('data:image/jpeg;base64,/9j/2Q==')
 })
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals()})
+it('reads only the selected label on the validated local model and rejects an incomplete transcript',async()=>{
+ const {send,requests}=mockServer()
+ const canvas=document.createElement('canvas')
+ send.mockResolvedValueOnce(Response.json(info)).mockResolvedValueOnce(Response.json({done_reason:'stop',model,response:'Sample label'}))
+ expect(await readPrintedLabel(model,canvas,signal)).toBe('Sample label')
+ const req=JSON.parse(String(send.mock.calls[1][1].body))
+ expect(req.images).toEqual(['/9j/2Q=='])
+ expect(req.prompt).not.toContain('PRIVATE')
+ expect(send.mock.calls.map(([url])=>url)).toEqual([local+'show',local+'generate'])
+ send.mockResolvedValueOnce(Response.json(info)).mockResolvedValueOnce(Response.json({done_reason:'length',model,response:'Label'}))
+ await expect(readPrintedLabel(model,canvas,signal)).rejects.toThrow('無法可靠讀取')
+ expect(requests.length).toBe(0)
+})
 
 it('pairs CBA once and reuses the cache offline, separating model, image, mask, reference and point changes',async()=>{
  const {send,requests}=mockServer()
@@ -137,6 +152,7 @@ it('a practice round only sends a masked local image on reveal, and opening revi
    img.dispatchEvent(new Event('load'))
   })
   expect(send).not.toHaveBeenCalled()
+  expect(host.textContent).not.toContain('用原圖標字解析')
   expect(host.textContent).not.toContain('Third sample')
   await click('查看對照')
   await act(async()=>{await vi.waitFor(()=>expect(requests.length).toBe(1));await new Promise(r=>setTimeout(r,50))})

@@ -4,7 +4,7 @@ import {ExplanationCard} from './ExplanationCard'
 import {ospeCourses} from '../engines/ospeCourses'
 import {keyFor} from '../engines/labReview'
 import {LocalSetup,LocalResults,type Choice,type PracticeReading} from './LocalPractice'
-import {inspectCard,type Card} from './qwenPractice'
+import {inspectCard,readPrintedLabel,type Card} from './qwenPractice'
 import {type PracticeMask,type AuditIssue} from '../engines/practiceMasks'
 import type {SlideArrow} from '../engines/slideMarks'
 import {StartPractice,GeminiAnswers} from './GeminiAnswers'
@@ -134,7 +134,9 @@ function PracticeImage({useText,model,round,points,inventory,card,questions,shee
  const [reading,report]=useState<PracticeReading>()
  const local=!!model&&!round&&!blocked&&!bad
  const visual=local?reading?.result?.answers[index]:undefined
- const observation=visual?.name?'本機推測（待核對） · '+[visual.zh,visual.name].filter(Boolean).join(' / ')+' · '+visual.clue:
+ const corrected=correction[index]?.trim()
+ const observation=corrected?'使用自行訂正的名稱，未採用模型看圖推測。':target?.answer?'使用已核對的名稱，未採用模型看圖推測。':
+  visual?.name?'本機推測（待核對） · '+[visual.zh,visual.name].filter(Boolean).join(' / ')+' · '+visual.clue:
   local&&reading?.result?'資料不足 · 本次沒有可用的圖像線索。':undefined
  const expose=reveal&&original
  const toggleLabels=<button type="button" className="btn btn-sm" aria-pressed={original} onClick={()=>toggleOriginal(v=>!v)}>{original?'重新遮字':'顯示原圖標字'}</button>
@@ -189,6 +191,9 @@ function PracticeImage({useText,model,round,points,inventory,card,questions,shee
   {reveal&&<div className="card-subtle stack-xs" role="status">
    {!bad&&<div>{toggleLabels} 可直接對照教材，不必等模型。</div>}
    {expose&&!bad&&!blocked&&image.current&&<SourceLabels image={image.current} targets={targets} arrows={arrows} masks={autoMasks}/>}
+   {expose&&local&&model&&s.courseId==='histology'&&image.current&&autoMasks.length>0&&
+    <ReadLabel key={index} image={image.current} model={reading?.model||model} masks={autoMasks}
+     tag={letter(index)} waiting={!reading?.result&&!reading?.error} apply={text=>correct(prev=>({...prev,[index]:text}))}/>}
    {!round&&model&&ready&&!bad&&!blocked&&<LocalResults report={report} key={model} useText={useText} model={model} s={s} image={image} targets={targets} masks={autoMasks} inventory={inventory}/>}
    {round&&(blocked||bad?<small>此圖的遮罩或影像檢查未通過，未傳給 Gemini。</small>:
     <GeminiAnswers s={s} inventory={inventory} round={round} image={image} targets={targets} masks={autoMasks}/>)}
@@ -211,12 +216,13 @@ function PracticeImage({useText,model,round,points,inventory,card,questions,shee
    </div>}
    {!blocked&&!bad&&<div className="stack-xs">
     <label>自行訂正{multiple?' · '+letter(index):''} <input placeholder="本輪訂正，不計分" value={correction[index]||''} onChange={e=>correct({...correction,[index]:e.target.value})}/></label>
-    {local&&!reading?.result?<small>{reading?.error?'未取得圖像結果，可重試上方判讀或直接核對原圖。':'完成看圖後即可展開中文解析，會沿用本次判讀。'}</small>:
+    {local&&!reading?.result&&!reading?.error?<small>完成看圖後即可展開中文解析。若原圖已有標字，可取消判讀，直接填入「自行訂正」後解析。</small>:
+    local&&!visual?.name&&!corrected&&!target?.answer&&!hint?<small>沒有可靠的判讀結果。請按「顯示原圖標字」，把要解釋的名稱填入「自行訂正」，即可產生中文解析。</small>:
     <ExplanationCard initialModel={reading?.model||model||undefined} lesson={{
      practiceObservation:observation,
      id:[keyFor(s),target,hint,correction[index]],prompt:ospeCourses[s.courseId].task,
-     answer:correction[index]?'自行訂正 · '+correction[index]:target?.answer?'已核對 · '+target.answer:hint?'待核對 · '+hint.name:'無標準答案 · 待核對',
-     selection:answers[index]||'',source:s.sourceMaterialTitle,principle:correction[index]?'請對照原圖核對訂正。':hint?.clue||'自由練習不計分。',
+     answer:corrected?'自行訂正 · '+corrected:target?.answer?'已核對 · '+target.answer:hint?'待核對 · '+hint.name:'無標準答案 · 待核對',
+     selection:answers[index]||'',source:s.sourceMaterialTitle,principle:corrected?'只解釋訂正的名稱、辨識要點與易混構造，不判定針點是否正確。':hint?.clue||'自由練習不計分。',
      contrast:[],material:s.sourceMaterialId,spec:s,pin:target,accepted:target?.answer?.split(' / '),guide:ospeCourses[s.courseId].guide
     }}/>}
    </div>}
@@ -227,6 +233,36 @@ function PracticeImage({useText,model,round,points,inventory,card,questions,shee
    <button className="btn" onClick={next}>下一張／完成</button>
   </div>
  </>
+}
+
+function ReadLabel({image,masks,tag,waiting,apply,model}:{image:HTMLImageElement;masks:PracticeMask[];tag:string;waiting:boolean;apply:(s:string)=>void;model:Exclude<Choice,''>}){
+ const [status,set]=useState(''),[draft,offer]=useState(''),[busy,lock]=useState(false)
+ const job=useRef<AbortController|null>(null)
+ useEffect(()=>()=>{job.current?.abort();job.current=null},[model])
+ const w=image.naturalWidth,h=image.naturalHeight
+ async function read(canvas:HTMLCanvasElement){
+  if(job.current||waiting)return
+  const c=new AbortController()
+  job.current=c;lock(true);offer('');set('正在本機讀取所選標字，最多 2 分鐘…')
+  try{
+   const text=await readPrintedLabel(model,canvas,c.signal)
+   if(job.current===c){offer(text);set('請和原圖核對後再套用。')}
+  }catch{if(job.current===c)set(c.signal.aborted?'已取消':'讀取失敗，請確認模型連線或直接輸入原圖標字。')}
+  finally{if(job.current===c){job.current=null;lock(false)}}
+ }
+ return <details style={{padding:'6px 0'}}><summary>用原圖標字解析 {tag}（僅限本機）</summary>
+  <p>{waiting?'請先取消上方判讀或等它完成。':''}沿箭頭找到正確標字，再點下方對應的小圖。只送選取區域到本機模型。也可以直接在「自行訂正」輸入名稱。</p>
+  <div style={{display:'flex',flexWrap:'wrap',gap:6,maxHeight:210,overflow:'auto'}}>
+   {masks.map((m,i)=>m.w*m.h<=.12&&m.h<.22&&m.w<.78&&<button type="button" key={i} disabled={busy||waiting} className="btn btn-sm"
+    aria-label={'讀取標字區域 '+(i+1)} onClick={e=>void read(e.currentTarget.querySelector('canvas')!)}>
+    <canvas width={Math.ceil(w*m.w)} height={Math.ceil(h*m.h)} style={{maxWidth:204,maxHeight:48,objectFit:'contain'}}
+     ref={el=>{if(el)el.getContext('2d')?.drawImage(image,m.u*w,m.v*h,m.w*w,m.h*h,0,0,el.width,el.height)}}/>
+   </button>)}
+  </div>
+  <span role="status">{status}</span>
+  {busy&&<button className="btn btn-sm" onClick={()=>job.current?.abort()}>取消讀取</button>}
+  {draft&&<button className="btn btn-sm" onClick={()=>{apply(draft);offer('');set('已填入自行訂正，請按下方「AI 解題解析」。')}}>將「{draft}」填入 {tag} 的訂正</button>}
+ </details>
 }
 
 // Only after explicit reveal, show the source pixels near each arrow's tail.
