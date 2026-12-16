@@ -12,6 +12,7 @@ async function loopbackPermission(){
 
 // One request at a time on the single-runner Windows service, including other tabs.
 export class VisionTimeout extends Error {}
+let active=false
 const slowUntil=new Map<string,number>()
 export async function visionPost(model:string,route:'show'|'generate'|'chat',data:object,signal?:AbortSignal,progress?:(n:number)=>void){
  if(route==='show')return sendVision(model,route,data,signal)
@@ -60,7 +61,11 @@ export async function visionPost(model:string,route:'show'|'generate'|'chat',dat
   }
  }
  const locks=globalThis.navigator?.locks
- if(!locks)return run()
+ if(!locks){
+  if(active)throw new ServiceError('本機模型正在處理上一張圖，請稍後重試。')
+  active=true
+  try{return await run()}finally{active=false}
+ }
  return locks.request('medatlas-vision-11435',{ifAvailable:true},lock=>{
   if(!lock)throw new ServiceError('本機模型正在處理另一張圖。請先停止其他分頁的判讀或稍後重試。')
   return run()
@@ -101,12 +106,13 @@ async function sendVision(model:string, route:'show'|'generate'|'chat', data:obj
     const {done,value}=await reader.read()
     signal?.throwIfAborted()
     buffer+=value||''
+    if(buffer.length>262144)throw new ServiceError('模型回應超過上限，請減少考點。')
     const lines=buffer.split('\n')
     buffer=done?'':lines.pop()!
     for(const line of lines){
      if(!line.trim())continue
      const part=JSON.parse(line)
-     if(part.error||part.model!==model)throw new ServiceError('本機回應中斷或模型改變，請重試。')
+     if(!part||part.error||part.model!==model||typeof part.done!=='boolean'||(part.response!=null&&typeof part.response!=='string'))throw new ServiceError('本機回應中斷或模型改變，請重試。')
      answer+=part.response||''
      if(answer.length>48000)throw new ServiceError('本機模型輸出過長，請減少考點。')
      if(part.response)progress(answer.length)

@@ -1,7 +1,7 @@
 import {useEffect,useState,useRef} from 'react'
 import {type Library,type Finding,url,weights,version} from '../engines/tissueMatch'
 import {models,libraries,resultsFor} from '../engines/tissueStore'
-import {mergePack,parsePack} from '../engines/tissuePack'
+import {mergePack,parsePack,parseSources} from '../engines/tissuePack'
 import {partition,sha} from '../engines/atlasScan'
 import {names,type Spec,type Target} from '../engines/atlasTargets'
 
@@ -32,10 +32,10 @@ export function TissuePanel({images,src,busy,reload,jump,pending}:{images:Spec[]
  const takePack=(file:File)=>task(async signal=>{
   if(file.size>20_000_000)throw Error('特徵檔過大')
   const digest=await sha(file)
-  const pack=parsePack(JSON.parse(await file.text()))
+  const raw=JSON.parse(await file.text()),pack=parsePack(raw),sources=parseSources(raw)
   signal.throwIfAborted()
   if(scope!==partition('histology')||(await libraries.get(scope))?.revision!==lib?.revision)throw Error('索引或帳號已變更')
-  const next=mergePack(scope,lib,pack,digest)
+  const next=mergePack(scope,lib,pack,digest,sources)
   await libraries.put(next)
   return '已匯入 '+next.refs.filter(r=>r.id.startsWith('pack-')).length+' 張講義特徵，請跨頁比對'
  })
@@ -53,12 +53,12 @@ export function TissuePanel({images,src,busy,reload,jump,pending}:{images:Spec[]
   const file=e.target.files?.[0];e.target.value=''
   if(file)void takePack(file)
  }}/></label>
- <p>只匯入可信來源。可單用特徵檔，或先建 PPTX 索引再補充特徵。重新建 PPTX 索引後須重載特徵檔。透明軟骨與骨磨片通過比對後，系統會從原圖尋找陷窩或中央管，以十字標出待核位置。</p>
+ <p>只匯入可信來源。可單用特徵檔，或先建 PPTX 索引再補充特徵。重新建 PPTX 索引後須重載特徵檔。透明軟骨與骨磨片通過比對後，系統會從原圖尋找陷窩或中央管，以十字標出待核位置。若同圖教材或跨頁比對支持血液抹片，另以染色形態定位白血球候選。教材查找不列入跨頁命中。</p>
  {lib?.pack&&<details><summary>{new Set(supplement.map(r=>r.book)).size} 份講義 · {supplement.length} 張特徵 · 檔案指紋 {lib.pack.slice(0,10)}</summary>
  {supplement.map(r=><p key={r.id}>{r.file} · p.{r.page} · {r.label}{r.label==='Decalcified bone'?'（僅供排除）':''}</p>)}
  <button disabled={locked} onClick={()=>void task(async()=>{
   if(scope!==partition('histology')||(await libraries.get(scope))?.revision!==lib.revision)throw Error('索引或帳號已變更')
-  if(lib.pages.length)await libraries.put({...lib,refs:lib.refs.filter(r=>!r.id.startsWith('pack-')),pack:undefined,revision:crypto.randomUUID()})
+  if(lib.pages.length)await libraries.put({...lib,refs:lib.refs.filter(r=>!r.id.startsWith('pack-')),pack:undefined,citations:undefined,revision:crypto.randomUUID()})
   else await libraries.delete(scope)
   return '已卸下特徵檔，圖庫與已核對考點均保留'
  })}>卸下補充特徵</button></details>}
@@ -82,8 +82,8 @@ export function TissuePanel({images,src,busy,reload,jump,pending}:{images:Spec[]
   await libraries.put({...lib,pages,revision:crypto.randomUUID(),refs:lib.refs.map(r=>r.id.startsWith('pack-')?r:({...r,label:pages.find(p=>p.page===r.page)!.label}))})
   return '已更新參考頁'
  })}>儲存參考分類</button></details>}
- <b>已比對 {rows.length} / {src.length} · 跨頁保留 {rows.filter(f=>!f.reason).length} · 暫不判定 {rows.filter(f=>f.reason).length}</b>
- <div style={{maxHeight:350,overflow:'auto'}}>{rows.map(f=><div key={f.id} className="atl-row">{byId.get(f.specimen)!.sourceMaterialTitle} · {f.reason||'跨頁可複核'} · {f.seconds.toFixed(1)} 秒 {f.recheck&&<small>九視野複核 · {f.recheck.votes}/9 · {f.recheck.reason||'通過'}</small>}
- {f.targets.filter(t=>pending.some(p=>p.id===t.id)).map(t=><button key={t.id} onClick={()=>jump(byId.get(f.specimen)!,t.id)}>{t.atlas?.suggestion?.source==='view'?'相似視野':t.atlas?.suggestion?.source==='focus'?'自動定位':'講義箭尖'} · {names(t)[0]} p.{t.sourcePageNum}</button>)}</div>)}</div></>}
+ <b>已比對 {rows.length} / {src.length} · 跨頁保留 {rows.filter(f=>!f.reason).length} · 跨頁未判定 {rows.filter(f=>f.reason).length} · 僅同圖出處 {rows.filter(f=>f.reason&&f.citation).length} · 無候選 {rows.filter(f=>!f.targets.length).length}</b>
+ <div style={{maxHeight:350,overflow:'auto'}}>{rows.map(f=><div key={f.id} className="atl-row">{byId.get(f.specimen)!.sourceMaterialTitle} · {f.reason||'跨頁可複核'} · {f.seconds.toFixed(1)} 秒 {f.citation&&<small>同圖教材 · {f.citation.file} p.{f.citation.page} · {f.citation.label}（待核）</small>}{f.recheck&&<small>九視野複核 · {f.recheck.votes}/9 · {f.recheck.reason||'通過'}</small>}
+ {f.targets.filter(t=>pending.some(p=>p.id===t.id)).map(t=><button key={t.id} onClick={()=>jump(byId.get(f.specimen)!,t.id)}>{t.atlas?.suggestion?.source==='view'?'相似視野':t.atlas?.suggestion?.source==='focus'?'自動定位':t.atlas?.suggestion?.source==='label'?'同圖教材':'講義箭尖'} · {names(t)[0]} p.{t.sourcePageNum}</button>)}</div>)}</div></>}
  </details>
 }

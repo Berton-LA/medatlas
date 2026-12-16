@@ -1,3 +1,5 @@
+import {smearCells} from './cellFocus'
+import {sourceFor} from './tissuePack'
 import {microFocus} from './microFocus'
 import * as ort from 'onnxruntime-web/wasm'
 import wasm from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url'
@@ -11,7 +13,7 @@ import {safeForNewTarget,covers,allowedImage} from './labReview'
 import {validBox} from './ospeScope'
 import {db} from '../db/medatlasDb'
 import type {Spec,Rect} from './atlasTargets'
-import {weights,url,version,type Library,type View,type Finding,fields,vector,titleLabels,excludeRefs,rank,candidate,currentFinding} from './tissueMatch'
+import {weights,url,version,type Library,type View,type Finding,fields,vector,titleLabels,excludeRefs,rank,supplement,candidate,currentFinding} from './tissueMatch'
 
 type Progress=(message:string)=>void
 let session:ort.InferenceSession|undefined
@@ -105,7 +107,7 @@ async function scan(s:Spec,lib:Library,signal:AbortSignal,f:Finding){
    ...result.arrows.map(a=>({u:a.x,v:a.y,w:a.w,h:a.h}))].filter(validBox)
   const dh=await computeImageDHash64(blob)
   if(!dh)throw Error('無法確認影像指紋')
-  const refs=excludeRefs(lib,hash,dh)
+  const all=excludeRefs(lib,hash,dh),refs=all.filter(r=>!r.extension)
   const views=await describe(img,fields,signal,masks)
   let match=rank(views,refs),dual=false
   // Class retrieval only. A detached PPTX with no declared embedded labels can
@@ -136,15 +138,25 @@ async function scan(s:Spec,lib:Library,signal:AbortSignal,f:Finding){
     }
    }
   }
-  const ref=refs.find(r=>r.id===match?.ref)
+  let ref=refs.find(r=>r.id===match?.ref)
   // Additional views of one photograph never constitute independent specimens.
-  const peaks=match&&!match.reason&&ref&&!s.hasEmbeddedAnswerText?microFocus(frame,match.label,masks):[]
+  let peaks=match&&!match.reason&&ref&&!s.hasEmbeddedAnswerText?microFocus(frame,match.label,masks):[]
   if(match&&!match.reason&&lib.pack){
    const extra=ref?.id.startsWith('pack-')
    if(extra&&!['Hyaline cartilage','Elastic cartilage','Ground bone'].includes(match.label)&&(match.votes<10||match.score-match.other<.05))match.reason='跨講義需更多組織特徵支持'
    else if(match.votes<8)match.reason='跨講義視野共識不足'
    else if(extra&&match.label==='Hyaline cartilage'&&!peaks.length)match.reason='未確認密集軟骨陷窩形態'
    else if(extra&&match.label==='Decalcified bone')match.reason='脫鈣骨與其他組織需人工鑑別'
+  }
+  const extra=supplement(views,all)
+  if(extra){
+   if(match&&!match.reason&&match.label!==extra.label)match.reason='兩組特徵判讀衝突，須人工確認'
+   else if(!match||match.reason){
+    const next=s.hasEmbeddedAnswerText?[]:microFocus(frame,extra.label,masks)
+    if(extra.label!=='Hyaline cartilage'||next.length){
+     match=extra;peaks=next;ref=all.find(r=>r.id===extra.ref);zoomed=false;dual=false
+    }
+   }
   }
   f.match=match
   f.reason=match?.reason??'排除同頁與近重複圖片後，參考類別未滿三種'
@@ -156,6 +168,26 @@ async function scan(s:Spec,lib:Library,signal:AbortSignal,f:Finding){
     const pos=peak.rect
     const tip=title+'候選 · 由本張像素在亮區、周邊暗環和基質對比定位。中心 '+((pos.u+pos.w/2)*100).toFixed(2)+'% × '+((pos.v+pos.h/2)*100).toFixed(2)+'%。講義僅支持組織類別，請放大核對。'
     f.targets.push(candidate(s,lib,peak.name,match.page,pos,'focus',tip,ref))
+   }
+  }
+  // Lookup happens after retrieval, never as part of independent scoring.
+  const page=sourceFor(lib,hash)
+  f.citation=page
+  const conflict=page&&!f.reason&&match&&page.label!==match.label
+  if(conflict){
+   f.reason='同圖出處與跨頁分類不同，請核對原頁'
+   f.targets=[]
+  }
+  if(page&&f.reason&&!conflict){
+   f.targets.push(candidate(s,lib,page.label,page.page,fields[0],'label','同圖教材頁面分類，僅供查找。不能確認圖內特定構造或細胞。',page))
+  }
+  const blood=!f.reason&&match?.label==='Blood smear'?ref:page?.label==='Blood smear'&&!conflict?page:undefined
+  if(blood&&!s.hasEmbeddedAnswerText){
+   for(const rect of smearCells(frame,masks)){
+    const t=candidate(s,lib,'Leukocyte',blood.page,rect,'focus',
+     (blood===page?'同圖教材':'跨頁相似圖')+'支持血液抹片背景。依本圖染色區自動定位白血球候選，請人工核對。無法判定亞型或細胞邊界。',blood)
+    t.atlas!.levels=['cell']
+    f.targets.push(t)
    }
   }
   for(const p of lib.pages)for(const a of p.images.filter(im=>im.hash===hash))for(const {rect,name,kind} of a.spots){
@@ -174,12 +206,14 @@ export async function compare(src:Spec[],lib:Library,signal:AbortSignal,progress
   progress('正在比對 '+(i+1)+' / '+src.length)
   const old=await findings.get(id)
   if(old&&currentFinding(old,s,lib))continue
-  const f:Finding={algorithm:2,id,scope:lib.scope,specimen:s.id,fingerprint:fingerprint(s),library:lib.revision,reason:'',targets:[],seconds:0}
+  const f:Finding={algorithm:3,id,scope:lib.scope,specimen:s.id,fingerprint:fingerprint(s),library:lib.revision,reason:'',targets:[],seconds:0}
   try{
    await scan(s,lib,signal,f);signal.throwIfAborted()
    const now=await db.labSpecimens.get(s.id)
    if(!now||!currentFinding(f,now,lib))throw Error('原圖已變更')
    f.seconds=(performance.now()-start)/1000
+   signal.throwIfAborted()
+   if(lib.scope!==partition(s.courseId)||(await libraries.get(lib.scope))?.revision!==lib.revision)throw Error('索引或帳號已變更')
    await findings.put(f)
   }catch(e){signal.throwIfAborted();failed++;if(src.length===1)throw e}
  }

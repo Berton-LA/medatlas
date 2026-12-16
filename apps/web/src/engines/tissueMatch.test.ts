@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import {spots} from './lectureSpots'
 import {expect,it} from 'vitest'
-import {rank,similarHash,titleLabels,candidate,fields,excludeRefs,type Library,type Ref} from './tissueMatch'
+import {rank,supplement,similarHash,titleLabels,candidate,fields,excludeRefs,type Library,type Ref} from './tissueMatch'
 import {validCandidate,type Spec} from './atlasTargets'
 it('maps flips and cropped slide geometry, refusing rotated groups',()=>{
  const xml='<spTree><grpSp><grpSpPr><xfrm><off x="40" y="40"/><ext cx="400" cy="400"/><chOff x="0" y="0"/><chExt cx="100" cy="100"/></xfrm></grpSpPr><pic><srcRect l="10000"/><spPr><xfrm><off x="0" y="0"/><ext cx="100" cy="100"/></xfrm></spPr></pic><sp><spPr><xfrm><off x="70" y="15"/><ext cx="16" cy="7"/></xfrm></spPr><t>Visible label</t></sp><sp><spPr><xfrm flipH="1"><off x="30" y="20"/><ext cx="40" cy="40"/></xfrm><prstGeom prst="line"/><tailEnd type="triangle"/></spPr></sp></grpSp></spTree>'
@@ -24,6 +24,13 @@ it('requires alternatives and a margin',()=>{
  expect(rank(views,refs.slice(0,2))).toBeUndefined()
  expect(rank(views,refs)?.reason).toBe('')
  expect(rank(views,[...refs,{...refs[0],label:'other'}])?.reason).toBeTruthy()
+})
+it('only accepts a new class if it wins against both libraries at the stricter gate',()=>{
+ const extended={...refs[0],id:'additional',extension:true,label:'extra',views:[view(.95)]}
+ const test=(x:number)=>supplement(fields.map(()=>view(1)),[...refs,{...extended,views:[view(x)]}])
+ expect(test(.95)?.label).toBe('extra')
+ expect(test(.9)).toBeUndefined()
+ expect(test(.81)).toBeUndefined()
 })
 it('a reference is neither a pin nor a scoreable candidate',()=>{
  const s={id:'x',sha256:'h'} as Spec

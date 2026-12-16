@@ -7,12 +7,13 @@ export const url='https://huggingface.co/Xenova/dinov2-small/resolve/c2bb04a51fa
 export const version='dinov2-s14-q8-r1'
 export type Vec=Float32Array
 export type View={rect:Rect;vec:Vec}
-export type Ref={id:string;book:string;file:string;page:number;hash:string;perceptual:string;label:string;views:View[]}
+export type Ref={extension?:boolean;id:string;book:string;file:string;page:number;hash:string;perceptual:string;label:string;views:View[]}
 export type Spot={name:string;rect:Rect;kind:'label'|'arrow'}
 export type Page={page:number;label:string;title:string;images:{hash:string;spots:Spot[]}[]}
-export type Library={id:string;scope:string;book:string;file:string;version:string;pack?:string;pages:Page[];refs:Ref[];revision:string}
+export type Citation=Pick<Ref,'file'|'book'|'page'|'hash'|'label'>
+export type Library={citations?:Citation[];id:string;scope:string;book:string;file:string;version:string;pack?:string;pages:Page[];refs:Ref[];revision:string}
 export type Match={label:string;page:number;score:number;other:number;votes:number;index:number;rect:Rect;reason:string;ref:string}
-export type Finding={algorithm?:number;recheck?:Match;id:string;scope:string;fingerprint:string;specimen:string;library:string;match?:Match;reason:string;targets:Target[];seconds:number}
+export type Finding={citation?:Citation;algorithm?:number;recheck?:Match;id:string;scope:string;fingerprint:string;specimen:string;library:string;match?:Match;reason:string;targets:Target[];seconds:number}
 
 export const fields:Rect[]=[{u:0,v:0,w:1,h:1},{u:.15,v:.15,w:.7,h:.7},
  ...[0,.25,.5].flatMap(u=>[0,.25,.5].map(v=>({u,v,w:.5,h:.5})))]
@@ -123,7 +124,14 @@ export function rank(views:View[],refs:Ref[],threeSites=false):Match|undefined{
  return {label:a.ref.label,page:a.ref.page,ref:a.ref.id,score:a.score,other:b.score,votes,index:a.index,
   rect:best?.rect||fields[0],reason}
 }
-export function candidate(s:Spec,lib:Library,name:string,page:number,rect:Rect,source:'view'|'label'|'arrow'|'focus',note:string,ref?:Ref):Target{
+// The supplemental bank is a second opinion. It can add a new class only
+// against all original competitors, and never override a strong disagreement.
+export function supplement(views:View[],refs:Ref[]){
+ if(!refs.some(r=>r.extension))return
+ const m=rank(views,refs)
+ if(m&&!m.reason&&m.votes>=10&&m.score-m.other>=.05&&refs.some(r=>r.id===m.ref&&r.extension)&&m.label!=='Decalcified bone')return m
+}
+export function candidate(s:Spec,lib:Library,name:string,page:number,rect:Rect,source:'view'|'label'|'arrow'|'focus',note:string,ref?:Citation):Target{
  const p=emptyPoint(s)
  const book=ref?.book||lib.book
  const originKey=JSON.stringify([version,s.id,s.sha256,book,source,labelKey(name),page,rect])
@@ -133,5 +141,5 @@ export function candidate(s:Spec,lib:Library,name:string,page:number,rect:Rect,s
    suggestion:{rect,source,book},note}}
 }
 export function currentFinding(f:Finding,s:Spec,lib?:Library){
- return f.algorithm===2&&f.library===lib?.revision&&f.specimen===s.id&&f.fingerprint===fingerprint(s)
+ return f.algorithm===3&&f.library===lib?.revision&&f.specimen===s.id&&f.fingerprint===fingerprint(s)
 }
