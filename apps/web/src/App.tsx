@@ -62,12 +62,19 @@ import { InteractiveLabs } from './components/InteractiveLabs';
 import { SyncSettingsCenter } from './components/SyncSettingsCenter';
 
 import {MediaCenter} from './components/MediaCenter'
-type NavTab = 'media' | 'home' | 'courses' | 'lab_center' | 'reader' | 'qbank' | 'labs' | 'sync';
+import {HostDefense,UnitEntry} from './components/HostDefense'
+import {UnitExam,useExamGuard} from './components/UnitExam'
+import {UnitReader} from './components/UnitReader'
+import {deck} from './engines/unitEvidence'
+type NavTab = 'unit' | 'media' | 'home' | 'courses' | 'lab_center' | 'reader' | 'qbank' | 'labs' | 'sync';
 type LabCenterSubTab = 'import_drive' | 'gallery' | 'ospe' | 'compare' | 'offline_pack';
 
 export default function App() {
   useEffect(watchWindowsCatalog, []);
   const [tab, setTab] = useState<NavTab>('home');
+  const lock=useExamGuard()
+  const [concept,chooseConcept]=useState('MHC'),[focusQuestion,focus]=useState('')
+  const [unitOrigin,fromUnit]=useState(false)
   const [jump,setJump]=useState({id:'',at:0})
   const openMedia=(id:string,at:number)=>{if(tab==='qbank')rememberBank(window.scrollY);setJump({id,at});setTab('media')}
   const [back,rememberBank]=useState<number>()
@@ -478,7 +485,17 @@ export default function App() {
     handleUpdateSettings({ fontScale: next });
   };
 
-  if (!ready) {
+  const currentMat=materials.find(m=>m.id===activeMaterialId)
+  const currentVer=versions.find(v=>v.versionId===currentMat?.currentVersionId)
+  const readAt=(id:string,n:number)=>{setActiveMaterialId(id);setActivePageNum(n);setTab('reader')}
+  const enterUnit=()=>{setTab('unit');fromUnit(true)}
+  if(lock?.active&&ready){
+   const exam=lock.active
+   return <UnitExam key={exam.id} run={exam} device={settings.deviceId} done={()=>{
+    chooseConcept(exam.scope.slice(5));focus(exam.questions[0].id);enterUnit();void loadAllFromDb()
+   }}/>
+  }
+  if (!ready||!lock) {
     return (
       <div className="main-content" style={{ paddingTop: 60, textAlign: 'center' }}>
         載入 MedAtlas v2 離線學習資料庫中...
@@ -542,7 +559,7 @@ export default function App() {
           >
             <Settings size={16} /> 同步設定
           </button>
-          <button className={'nav-tab '+(tab==='media'?'active':'')} onClick={()=>setTab('media')}>影音中心</button>
+          <button className={'nav-tab '+(tab==='media'?'active':'')} onClick={()=>{setJump({id:'',at:0});setTab('media')}}>影音中心</button>
         </nav>
 
         <div className="topbar-controls">
@@ -566,6 +583,13 @@ export default function App() {
       </header>
 
       <main className="main-content">
+        {lock.error||lock.formal&&!['qbank','sync'].includes(tab)?<section className="card">測驗尚未結束或無法確認狀態，暫停閱讀教材與解析。<button onClick={()=>setTab('qbank')}>回到題庫</button></section>:<>
+        {(tab==='home'||tab==='courses')&&<UnitEntry open={enterUnit}/>}
+        {unitOrigin&&(tab==='reader'||tab==='media')&&<button className="btn" onClick={enterUnit}>返回 BINF · {concept} 原題</button>}
+        {tab==='unit'&&<HostDefense device={settings.deviceId} materials={materials} versions={versions} questions={questions} papers={examPapers}
+         attempts={attempts} srs={srsStates} points={knowledgePoints} videos={videos} refresh={loadAllFromDb} jump={readAt} play={openMedia}
+         concept={concept} select={chooseConcept} active={focusQuestion} choose={focus}/>}
+
         {tab==='media'&&<MediaCenter jump={jump} device={settings.deviceId} videos={videos} marks={bookmarks} materials={materials} questions={questions} points={knowledgePoints}
           refresh={loadAllFromDb} saveMark={handleSaveBookmark} update={handleUpdateSrs}
           reader={(id,page,from)=>{setJump(from);setActiveMaterialId(id);setActivePageNum(page);setTab('reader')}}
@@ -674,7 +698,8 @@ export default function App() {
           />
         )}
 
-        {tab === 'reader' && (
+        {tab==='reader'&&currentMat&&currentVer&&deck(currentVer)&&<UnitReader m={currentMat} v={currentVer} page={activePageNum} jump={readAt}/>}
+        {tab === 'reader' && !deck(currentVer) && (
           <ReaderWorkspace openMedia={()=>openMedia(jump.id||videos.find(v=>v.lecture?.material===activeMaterialId)?.id||'',jump.at)} relatedVideo={video=>{toBank({page:2,video});setTab('qbank')}} relatedQuestions={(material,at)=>{toBank({page:2,material,at});setTab('qbank')}}
             isOnline={isOnline}
             materials={materials}
@@ -785,6 +810,7 @@ export default function App() {
             onOpenFetchedMaterial={handleOpenFetchedMaterial}
           />
         )}
+        </>}
       </main>
 
       <footer

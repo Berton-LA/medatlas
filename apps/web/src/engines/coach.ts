@@ -27,7 +27,7 @@ export type Answer={selected:string[];ms:number;confidence:Attempt['confidence']
 export type Sheet={id:string;name:string;self:boolean;start:number;end?:number;scope:string;index:number;questions:Question[];answers:Answer[];paused?:boolean;finished?:number;revision:number;paths:string[][]}
 export type Prefs={size:number;minutes:number;weights:number[];exam:string;target:number;quotas:string;weighted:boolean}
 export const defaults:Prefs={size:10,minutes:0,weights,exam:'',target:80,quotas:'',weighted:false}
-export type Change={lecture?:import('./lectureStudy').Activity;evidence?:import('./pageEvidence').Link;append?:string;tag?:Tag;ids?:string[];note?:Partial<Note>;toggle?:[string,boolean];sheet?:Sheet;step?:{id:string;index:number;pos:number;answer:Answer;paused:boolean;revision:number};finish?:Sheet;prefs?:Prefs}
+export type Change={unit?:import('./unitEvidence').Anchor;lecture?:import('./lectureStudy').Activity;evidence?:import('./pageEvidence').Link;append?:string;tag?:Tag;ids?:string[];note?:Partial<Note>;toggle?:[string,boolean];sheet?:Sheet;step?:{id:string;index:number;pos:number;answer:Answer;paused:boolean;revision:number};finish?:Sheet;prefs?:Prefs}
 export function event(deviceId:string,payload:Change,id=crypto.randomUUID() as string):SyncEvent{
  return {deviceId,entityType:'coach',eventId:id,entityId:payload.step?.id||payload.finish?.id||payload.sheet?.id||id,op:'upsert',payload,createdAt:new Date().toISOString()}
 }
@@ -85,12 +85,19 @@ export function grade(run:Sheet,i:number,deviceId:string,seen:boolean):Attempt{
  confidence:a.confidence,usedHint:false,exposureType:seen?'seen_exact':'unseen',errorReasons:[],durationMs:Math.round(a.ms),measured:true,firstOpened:a.opened,questionVersion:'snapshot-'+run.id,mode:run.self?'study':'mock_exam',mockSessionId:run.id,createdAt:new Date(run.finished||Date.now()).toISOString()}
 }
 export async function submit(run:Sheet,device:string){
- return db.transaction('rw',db.syncEvents,db.attempts,db.srsStates,async()=>{
+ return db.transaction('rw',db.syncEvents,db.attempts,db.srsStates,db.questions,db.examPapers,async()=>{
   const key='finish-'+run.id
   if(await db.syncEvents.get(key))return false
   if(!run.finished)throw Error('尚未交卷')
   const saved=await db.syncEvents.where('entityId').equals(run.id).toArray()
   const latest=replay(saved).runs[0]
+  if(run.scope?.startsWith('BINF/')){
+   if(!latest||latest.finished||latest.scope!==run.scope||JSON.stringify(latest.questions)!==JSON.stringify(run.questions))throw Error('原題已失效')
+   const q=run.questions[0],fresh=await db.questions.get(q.id)
+   const paper=fresh&&await db.examPapers.get(fresh.examPaperId)
+   if(!fresh||fresh.reviewStatus!=='approved'||!paper||paper.holdoutForMock||paper.isTestFixture||fresh.isTestFixture||
+    JSON.stringify({...fresh,knowledgePointIds:fresh.knowledgePointIds.length?fresh.knowledgePointIds:['BINF-'+run.scope.slice(5)]})!==JSON.stringify(q))throw Error('題目或給分版本已變更，請放棄後重新核對')
+  }
   if(latest&&latest.revision>run.revision)throw Error('另一分頁已有較新進度，請重新載入')
   const attempts:Attempt[]=[],evs:SyncEvent[]=[event(device,{finish:run},key)]
   const review=new Map<string,Attempt>()

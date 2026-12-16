@@ -52,8 +52,9 @@ const errors=new Map<string,string>([
  ['format','Gemini 的答案格式無法讀取，未顯示答案。'],
  ['labels','Gemini 的答案數量或代號與箭頭不符，未顯示可能配錯的答案。']
 ])
+import {onPhone,remoteOnly} from '../engines/platform'
 export async function bridgeCall(path:''|'/session'|'/slide',payload:unknown,code:string,signal:AbortSignal){
-
+ if(onPhone())throw Error(remoteOnly)
  if(!/^\d{8}$/.test(code))throw Error('請輸入啟動視窗顯示的 8 位配對碼')
  let response:Response
  try{

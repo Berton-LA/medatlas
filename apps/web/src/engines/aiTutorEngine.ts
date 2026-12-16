@@ -274,6 +274,7 @@ export function setLocalOnlyCloudApiKey(
   }
 }
 
+import {onPhone,remoteOnly} from './platform'
 export const DEFAULT_OLLAMA_BASE_URL = 'http://127.0.0.1:11434';
 
 /**
@@ -299,6 +300,7 @@ export function isSafePrivateOllamaUrl(rawUrl: string): { valid: boolean; reason
   }
   const host = parsed.hostname.toLowerCase();
   const isLoopback = host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1';
+  if (isLoopback && onPhone()) return { valid: false, normalized: '', reason: remoteOnly };
   const isPrivateLan =
     /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) ||
     /^192\.168\.\d{1,3}\.\d{1,3}$/.test(host) ||

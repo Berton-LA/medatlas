@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from .lecture import (SCHEMA, MEDIA, TEXT, ECM, safe, digest, Issue, checked_text,
-                      cues, vtt, probe, convert, transcribe, chapters, slides, scenes, estimate)
+                      cues, vtt, probe, convert, transcribe, chapters, slides, scenes, estimate, presentation_text)
 
 SITE='https://berton-la.github.io'
 LOCAL='http://127.0.0.1:5204'
@@ -68,7 +68,7 @@ class Library:
     def scan(self):
         with self.lock:
             seen=set()
-            candidates=[p for p in self.root.rglob('*') if p.suffix.lower() in MEDIA|TEXT|{'.ecm','.json','.pdf'} and p.is_file()]
+            candidates=[p for p in self.root.rglob('*') if p.suffix.lower() in MEDIA|TEXT|{'.ecm','.json','.pdf','.pptx'} and p.is_file()]
             for path in sorted(candidates):
                 try:
                     p=safe(self.root,path)
@@ -78,10 +78,10 @@ class Library:
                     if ext=='.json' and not p.stem.endswith('.chapters'):
                         continue
                     stem=p.stem.removesuffix('.chapters')
-                    side=[p.with_name(stem+s) for s in ['.vtt','.srt','.chapters.json','.pdf','.notes.txt','.clock.json']]
-                    if ext in TEXT|{'.json','.pdf'} and any(p.with_name(stem+s).exists() for s in MEDIA):
+                    side=[p.with_name(stem+s) for s in ['.vtt','.srt','.chapters.json','.pdf','.pptx','.notes.txt','.clock.json']]
+                    if ext in TEXT|{'.json','.pdf','.pptx'} and any(p.with_name(stem+s).exists() for s in MEDIA):
                         continue
-                    if ext in TEXT|{'.json','.pdf'} and next((x for x in side if x.is_file()),None)!=p:
+                    if ext in TEXT|{'.json','.pdf','.pptx'} and next((x for x in side if x.is_file()),None)!=p:
                         continue
                     side=[safe(self.root,x) for x in side if x.is_file() and x!=p]
                     media=digest(p)
@@ -163,13 +163,17 @@ class Library:
                 if duration and max(s['endSec'] for s in rows)>duration+.05:
                     raise Issue('字幕超過片長')
                 duration=duration or max(s['endSec'] for s in rows)
+            kind='pdf' if '.pdf' in paths else 'pptx' if '.pptx' in paths else ''
             pages,words=slides(paths.get('.pdf'))
+            if kind=='pptx':
+                words=presentation_text(paths['.pptx'])
+            size=len(words)
             if '.txt' in paths:
                 glossary=[checked_text(paths['.txt'],100000)]
             else:
                 glossary=[]
             chapter=paths.get('.json')
-            marks=chapters(chapter,duration or 86400,len(pages)) if chapter else []
+            marks=chapters(chapter,duration or 86400,size) if chapter else []
             if self.visual and 'video' in streams:
                 images=scenes(out,duration,pages,tick)
                 if not marks:
@@ -183,16 +187,22 @@ class Library:
             if not caption and 'audio' in streams and self.model:
                 source='local_whisper_authorized'
                 rows=transcribe(out,duration,self.model,folder,words+glossary,tick,'cuda' if self.gpu else 'cpu')
-            if not marks and words:
-                marks=estimate(rows,words)
+            if words and not any(m.get('page') for m in marks):
+                proposed=estimate(rows,words)
+                if proposed:
+                    marks=sorted([m for m in marks if m['basis']=='專案時間碼']+proposed,key=lambda m:m['startSec'])
+            if '.pdf' in paths and '.pptx' in paths:
+                for m in marks:
+                    if m.get('page'):
+                        m['basis']+=' · 同名簡報並存，PDF 頁待核'
             tick(98)
             if rows and not (folder/'original.vtt').exists():
                 with (folder/'original.vtt').open('x',encoding='utf8') as f:
                     f.write(vtt(rows))
-            if p.suffix.lower()=='.pdf' and not rows and not marks:
-                raise Issue('PDF 已識別，請補同名影片或字幕')
+            if p.suffix.lower() in {'.pdf','.pptx'} and not rows and not marks:
+                raise Issue('已識別簡報，請補同名影片或字幕')
             atom(folder/'index.json',dict(durationSec=duration,chapters=marks,segments=rows,source=source,
-                 playable=video,clock='recording' if recording else 'video',frames=bool(self.visual and 'video' in streams),pages=len(pages)))
+                 playable=video,clock='recording' if recording else 'video',frames=bool(self.visual and 'video' in streams),pageKind=kind,pages=size))
             tick(99)
             self.update(k,status='ready',progress=100,error='尚未取得逐字稿，請補字幕或啟用離線模型' if video and not rows else '')
         except Stopped:

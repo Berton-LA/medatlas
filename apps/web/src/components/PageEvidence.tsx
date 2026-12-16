@@ -67,7 +67,7 @@ function Tile({p,q,concept,edits,open,account}:{p:Page;q?:Question;concept:strin
   }catch(e){tell(String(e))}finally{busy(false)}
  }
  return <article className="ev-item">
-  <div><b>{p.title}</b> · PDF p.{p.page} · <strong>{status}</strong></div>
+  <div><b>{p.title}</b> · {p.slide?'PPTX 投影片 ':'PDF p.'}{p.page} · <strong>{status}</strong></div>
   <small>版本 {p.sha.slice(0,12)} · 文字 {pos.start+1}–{pos.end} · {p.ocr?'OCR 待比對':'全文索引'}</small>
   <blockquote>{pos.quote}</blockquote>
   <button onClick={open}>開啟原頁 p.{p.page}</button>
@@ -125,7 +125,7 @@ function Results({data,account,question,at,jump,initial}:Props&{data:Source;acco
   {options.slice(0,16).map(v=><button key={v} aria-pressed={v===concept} onClick={()=>choose(v)}>{v}</button>)}
   {restore&&back&&<button onClick={()=>void open(back)}>返回原閱讀頁 p.{back.page}</button>}
   <p>{message||(!fromHere?'當頁沒有可定位的原文。':!qs.length?'無可用國考配對。':!pages.length?'沒有符合的可讀教材頁。':'請先看原文，再核對頁面與題意。')}</p>
-  <small>限本機已下載並可校驗的 PDF。僅列可查的官方題。候選不代表考頻或正解。核對歷程隨私人同步傳送，原文與圖片留在本機。</small>
+  <small>限本機已下載並可校驗的 PDF 與 PPTX。投影片序號依簡報原順序，與匯出 PDF 頁碼分開。僅列可查的官方題。候選不代表考頻或正解。核對歷程隨私人同步傳送，原文與圖片留在本機。</small>
   <h4>相關國考題 · {qs.length} 題 · 曾答錯 {qs.filter(v=>data.wrong.has(v.id)).length} 題</h4>
   {qs.slice(0,limit).map(v=><button key={v.id} aria-pressed={q?.id===v.id} onClick={()=>{pick(v.id);reveal(false)}}>{v.yearSessionLabel}{data.wrong.has(v.id)?' · 錯題':''}</button>)}
   {q&&<div className="ev-question"><b>{q.yearSessionLabel}</b>　{q.stem}

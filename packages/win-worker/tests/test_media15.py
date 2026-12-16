@@ -12,6 +12,24 @@ from medatlas_worker.lecture import Issue, safe, cues, vtt, estimate, chapters
 SRT='1\n01:20:03,250 --> 01:20:05,125\nexample text\n'
 
 class Media(TestCase):
+    def test_pptx_order_offline(self):
+        from medatlas_worker.lecture import presentation_text
+        import zipfile
+        path=self.root/'one.pptx'
+        def sample(target):
+            with zipfile.ZipFile(path,'w') as f:
+                f.writestr('ppt/presentation.xml',
+                    '<ppt><sldIdLst xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sldId r:id="b"/><sldId r:id="a"/></sldIdLst></ppt>')
+                f.writestr('ppt/_rels/presentation.xml.rels',
+                    f'<r><n Id="b" Type="p/slide" Target="{target}"/><n Id="a" Type="p/slide" Target="slides/slide1.xml"/></r>')
+                for i in (1,2):
+                    f.writestr(f'ppt/slides/slide{i}.xml',f'<s><t>slide {i}</t></s>')
+        sample('/ppt/slides/slide2.xml')
+        self.assertEqual(presentation_text(path),['slide 2','slide 1'])
+        sample('https://example.invalid/slide2.xml')
+        with self.assertRaises(Issue):
+            presentation_text(path)
+
     def setUp(self):
         temp=TemporaryDirectory()
         self.addCleanup(temp.cleanup)

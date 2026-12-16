@@ -35,7 +35,7 @@ export type MaterialClassification =
 export interface PageTextEntry {
   pageNum: number;
   text: string;
-  source: 'pdfjs_text' | 'local_ocr' | 'empty';
+  source: 'pdfjs_text' | 'local_ocr' | 'pptx_text' | 'empty';
   charCount: number;
   extractedAt: string;
 }

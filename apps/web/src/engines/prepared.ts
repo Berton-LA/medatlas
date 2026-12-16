@@ -31,11 +31,13 @@ export async function officePages(data:Uint8Array,slides:boolean){
  const ids=(await parse('ppt/presentation.xml')).getElementsByTagNameNS('*','sldId')
  const links=Array.from((await parse('ppt/_rels/presentation.xml.rels')).getElementsByTagNameNS('*','Relationship'))
  const pages:string[]=[]
- for(const node of Array.from(ids).slice(0,600)){
+ if(!ids.length||ids.length>600)throw Error('投影片數量不符或超過 600 張')
+ for(const node of Array.from(ids)){
    const key=node.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id')
    const path=links.find(n=>key&&n.getAttribute('Id')===key&&n.getAttribute('TargetMode')!=='External')?.getAttribute('Target')
-   if(!path?.startsWith('slides/')||path.includes('..'))throw Error('缺少投影片')
-   pages.push(paragraphs(await parse('ppt/'+path)).join(' ').slice(0,18000))
+   const target=path?.replace(/^\/ppt\//,'')
+   if(!target||!/^slides\/slide[0-9]+\.xml$/i.test(target))throw Error('缺少投影片')
+   pages.push(paragraphs(await parse('ppt/'+target)).join(' ').slice(0,18000))
  }
  return pages
 }

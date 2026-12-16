@@ -14,7 +14,9 @@ export function campusUrl(raw:string){
  return ''
 }
 export const services=[[8765,'Windows 同步助手'],[11434,'Ollama 文字家教'],[11435,'切片視覺模型']] as const
+import {onPhone,remoteOnly} from '../engines/platform'
 export async function probe(port:typeof services[number][0]){
+ if(onPhone())return remoteOnly
  const worker=port===8765
  try{
   const r=await fetch('http://127.0.0.1:'+port+(worker?'/api/health':'/api/tags'),{headers:worker?workerHeaders():{},credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(4500)})

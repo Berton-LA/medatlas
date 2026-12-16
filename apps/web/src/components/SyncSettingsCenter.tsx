@@ -1,3 +1,4 @@
+import {onPhone} from '../engines/platform'
 import {allowCloudInference} from '../engines/aiPolicy'
 import {LocalPanel,campusUrl,school} from './LocalPanel'
 import {catalogue} from '../engines/m125'
@@ -144,7 +145,7 @@ export const SyncSettingsCenter: React.FC<Props> = ({
   // Probe local Windows FastAPI worker (127.0.0.1:8765)
   const handleCheckLocalWorker = async () => {
     try {
-      if(workerUrl!=='http://127.0.0.1:8765')throw Error()
+      if(onPhone()||workerUrl!=='http://127.0.0.1:8765')throw Error()
       const res = await fetch(workerUrl+'/api/sync/status',{redirect:'error',signal:AbortSignal.timeout(4500)});
       if (!res.ok) throw new Error('HTTP error');
       const data = await res.json();

@@ -136,6 +136,40 @@ def convert(p, out, streams, duration, tick):
     os.replace(tmp,out)
 
 
+def presentation_text(path):
+    """Read the ordered text layer only. Do not fetch links or render objects."""
+    import zipfile
+    from xml.etree import ElementTree as et
+    with zipfile.ZipFile(path) as archive:
+        entries=archive.infolist()
+        if len(entries)>5000 or sum(x.file_size for x in entries)>160*1024**2:
+            raise Issue('簡報內容過大')
+        def xml(name):
+            if archive.getinfo(name).file_size>8_000_000:
+                raise Issue('簡報 XML 超過限制')
+            raw=archive.read(name)
+            if b'<!DOCTYPE' in raw.upper() or b'\x00' in raw:
+                raise Issue('簡報格式不支援')
+            return et.fromstring(raw)
+        doc=xml('ppt/presentation.xml')
+        rels=xml('ppt/_rels/presentation.xml.rels')
+        links={e.get('Id'):e.get('Target','').removeprefix('/ppt/') for e in rels
+               if e.get('TargetMode')!='External' and e.get('Type','').endswith('/slide')}
+        nodes=doc.findall('.//{*}sldIdLst/{*}sldId')
+        if not 1<=len(nodes)<=600:
+            raise Issue('投影片數須為 1 至 600 張')
+        words=[]
+        for s in nodes:
+            key=s.get('{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id')
+            target=links.get(key,'')
+            if not re.fullmatch(r'slides/slide[0-9]+\.xml',target):
+                raise Issue('無法確認原始投影片順序')
+            slide=xml('ppt/'+target)
+            words.append(' '.join(el.text or '' for el in slide.iterfind('.//{*}t'))[:5000])
+        return words
+
+
+
 def slides(pdf):
     if not pdf:
         return [],[]

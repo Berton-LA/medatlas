@@ -1,3 +1,4 @@
+import {onPhone,remoteOnly} from '../engines/platform'
 // The model store for OSPE is separate from the general reader's Ollama.
 export const visionBase = 'http://127.0.0.1:11435/api/'
 export class ServiceError extends Error {}
@@ -72,6 +73,7 @@ export async function visionPost(model:string,route:'show'|'generate'|'chat',dat
  })
 }
 async function sendVision(model:string, route:'show'|'generate'|'chat', data:object, signal?:AbortSignal, progress?:(n:number)=>void) {
+ if(onPhone())throw new ServiceError(remoteOnly)
  // Allow time to read the browser prompt. Call fetch directly from the user gesture.
  const probe=route==='show'?AbortSignal.timeout(60000):undefined
  const stop=probe&&signal?AbortSignal.any([probe,signal]):probe||signal

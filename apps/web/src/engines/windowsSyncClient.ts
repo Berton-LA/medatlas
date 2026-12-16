@@ -6,6 +6,7 @@
  * - Gracefully degrades when on iPad, offline, or when Local Network Access is denied.
  */
 
+import {onPhone,remoteOnly} from './platform'
 export const WINDOWS_SYNC_BASE_URL = 'http://127.0.0.1:11436';
 const KEY_DB_NAME = 'MedAtlasWindowsPairingKeysV1';
 const KEY_STORE = 'keys';
@@ -120,6 +121,7 @@ export async function probeWindowsSyncHelper(
   baseUrl: string = WINDOWS_SYNC_BASE_URL,
   timeoutMs = 1500
 ): Promise<{ reachable: boolean; health?: WindowsHelperHealth; reason?: string }> {
+  if(onPhone())return {reachable:false,reason:remoteOnly}
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
@@ -140,6 +142,7 @@ export async function pairWithWindowsHelper(
   onFingerprint?: (value: string) => void
 ): Promise<{ paired: boolean; deviceId?: string; fingerprint?: string; error?: string }> {
   try {
+    if(onPhone())return {paired:false,error:remoteOnly}
     if (baseUrl !== WINDOWS_SYNC_BASE_URL || !/^\d{6}$/.test(pairingCode.trim())) {
       return { paired: false, error: '請輸入此電腦助手顯示的六位數配對碼。' };
     }
@@ -176,6 +179,7 @@ export async function signedFetch(
   body?: unknown,
   baseUrl: string = WINDOWS_SYNC_BASE_URL
 ): Promise<Response> {
+  if(onPhone())throw Error(remoteOnly)
   const kp = await getOrCreateDeviceKeyPair();
   const deviceId = getOrCreateLocalDeviceId();
   const ts = Date.now().toString();

@@ -3,6 +3,7 @@ import type {MaterialKnowledgeIndexRecord as Index} from '../db/medatlasDb'
 import {expandMedicalQueryTerms} from './knowledgeIndexEngine'
 
 export const topics=[
+ ['MHC','主要組織相容性複合體','主要組織相容複合體','major histocompatibility complex'],['CD4','CD-4'],['CD8','CD-8'],['抗原呈現','抗原提呈','antigen presentation'],
  ['TAP1','TAP-1','TAP1/2','TAP 1'],['TAP2','TAP-2','TAP1/2','TAP 2'],
  ['CD74','CD-74','invariant chain','恆定鏈','不變鏈','Ii'],
  ['CLIP','class II-associated invariant chain peptide'],['HLA-DM','HLA DM','HLADM'],
@@ -34,10 +35,10 @@ export function official(q:Question,p?:ExamPaper){
  return !!p&&p.category==='moex'&&!p.holdoutForMock&&!p.isTestFixture&&p.id===q.examPaperId&&
   !q.isTestFixture&&q.sourceCategory==='moex_official'&&q.reviewStatus==='approved'&&!q.parentQuestionId
 }
-export type Page={material:string;title:string;kind:'共筆'|'教授簡報'|'待分類';version:string;sha:string;page:number;text:string;ocr:boolean}
+export type Page={slide?:boolean;material:string;title:string;kind:'共筆'|'教授簡報'|'待分類';version:string;sha:string;page:number;text:string;ocr:boolean}
 export function pagesOf(m:Material,v?:MaterialVersion,idx?:Index):Page[]{
  if(m.isTestFixture||v?.isTestFixture||!v?.localBlob?.size||m.currentVersionId!==v.versionId||v.materialId!==m.id||!v.sha256||
-   m.accessPolicy!=='downloadable'||m.classification==='campus_restricted'||
+   m.accessPolicy!=='downloadable'||m.classification==='campus_restricted'||m.classification==='view_only'||
    !['downloaded','parsed','synced_to_ipad','pending_sync'].includes(m.syncStatus))return []
  if(idx&&idx.status!=='indexed')return []
  const ix=idx?.materialId===m.id&&idx.contentSha256===v.sha256&&idx.status==='indexed'?idx:undefined
@@ -45,7 +46,7 @@ export function pagesOf(m:Material,v?:MaterialVersion,idx?:Index):Page[]{
  const kind=/共筆|筆記|notes/i.test(name)?'共筆':/簡報|投影片|slides|教授/i.test(name)?'教授簡報':'待分類'
  return Object.values({...ix?.pageTextIndex,...v.pageTextIndex}).flatMap(p=>{
   if(!Number.isInteger(p.pageNum)||p.pageNum<1||p.pageNum>v.pageCount||!p.text?.trim())return []
-  return [{material:m.id,title:m.title,kind,version:v.versionId,sha:v.sha256,page:p.pageNum,text:p.text,ocr:p.source==='local_ocr'}]
+  return [{slide:/\.pptx$/i.test(v.fileName),material:m.id,title:m.title,kind,version:v.versionId,sha:v.sha256,page:p.pageNum,text:p.text,ocr:p.source==='local_ocr'}]
  })
 }
 export type Link={

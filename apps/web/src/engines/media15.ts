@@ -1,3 +1,4 @@
+import {onPhone,remoteOnly} from './platform'
 import type {VideoAsset,VideoBookmark,TranscriptSegment,SyncEvent} from '../types/models'
 import {parseAuthorizedVttOrSrt} from './videoBookmarkEngine'
 import {db} from '../db/medatlasDb'
@@ -5,10 +6,10 @@ import {getInMemoryMaterialReadToken,DRIVE_MATERIAL_SCOPE_READONLY} from './driv
 
 export type Chapter={startSec:number;title:string;page?:number;basis:string}
 export type LectureInfo={untimed?:string;availability?:string;version:string;hash:string;course:string;block:string;teacher:string;date:string;lesson:string;
- chapters:Chapter[];material?:string;drive?:string;worker?:string;workerRevision?:string;changed?:boolean;frames?:boolean;pages?:number;clock?:'recording'|'video'}
+ chapters:Chapter[];material?:string;boundVersion?:string;drive?:string;worker?:string;workerRevision?:string;changed?:boolean;frames?:boolean;pages?:number;pageKind?:'pdf'|'pptx';clock?:'recording'|'video'}
 export type Lecture=VideoAsset&{lecture:LectureInfo}
 export type Job={id:string;title:string;revision:string;hash:string;changed:boolean;status:string;progress:number;eta?:number;error:string}
-export type Index={clock?:'recording'|'video';durationSec:number;chapters:Chapter[];segments:TranscriptSegment[];source:TranscriptSegment['source'];playable:boolean;frames:boolean;pages:number}
+export type Index={pageKind?:'pdf'|'pptx';clock?:'recording'|'video';durationSec:number;chapters:Chapter[];segments:TranscriptSegment[];source:TranscriptSegment['source'];playable:boolean;frames:boolean;pages:number}
 export const endpoint='http://127.0.0.1:8765'
 export function clean(s:unknown,max=200){
  if(typeof s!=='string'||s.length>max||/(?:data:|blob:|(?:https?|file):|[A-Z]:[\\/]|\\\\|(?:token|signature|code|key|auth)=|Bearer\s|<html|<script|[a-z0-9+/]{250,})/i.test(s))throw Error('請移除路徑、網址、登入資訊或超長內容')
@@ -18,7 +19,7 @@ export function sourceLink(input:string){
  try{
   const u=new URL(input)
   if(u.origin!=='https://eclass.ndmutsgh.edu.tw'||u.username||u.password||!/^\/(?:[a-z\d_-]{1,32}\/)*[a-z\d_.-]{1,40}\/?$/i.test(u.pathname)||
-   /(?:login|token|auth|credential|sign|session|download|password|\/[a-f\d]{18})/i.test(u.pathname))return ''
+   /(?:login|sso|cookie|token|auth|credential|sign|session|download|password|\/[a-f\d]{18})/i.test(u.pathname))return ''
   return u.origin+u.pathname
  }catch{return ''}
 }
@@ -50,8 +51,8 @@ export function normalize(v:Lecture):Lecture{
   lastCheckedAt:v.lastCheckedAt?clean(v.lastCheckedAt):undefined,subject:['INT','MUS','IMMUNO_MICRO'].includes(v.subject)?v.subject:'INT',
   captionStatus:segments.some(s=>s.needsReview)?'time_pending_review':segments.length?'verified_by_user':'no_captions',segments,
   lecture:{version:l.version,hash:/^[a-f0-9]{64}$/.test(l.hash)?l.hash:'',course:clean(l.course),block:clean(l.block),teacher:clean(l.teacher),
-   date:clean(l.date),lesson:clean(l.lesson),material:validID(l.material)?l.material:undefined,drive:validID(l.drive)?l.drive:undefined,
-   worker:validID(l.worker)?l.worker:undefined,workerRevision:validID(l.workerRevision)?l.workerRevision:undefined,changed:!!l.changed,frames:!!l.frames,pages:Number.isSafeInteger(l.pages)?l.pages:0,
+   date:clean(l.date),lesson:clean(l.lesson),material:validID(l.material)?l.material:undefined,boundVersion:validID(l.boundVersion)?l.boundVersion:undefined,drive:validID(l.drive)?l.drive:undefined,
+   worker:validID(l.worker)?l.worker:undefined,workerRevision:validID(l.workerRevision)?l.workerRevision:undefined,changed:!!l.changed,frames:!!l.frames,pageKind:l.pageKind==='pptx'||l.pageKind==='pdf'?l.pageKind:undefined,pages:Number.isSafeInteger(l.pages)?l.pages:0,
    availability:l.availability?clean(l.availability):undefined,untimed:l.untimed?clean(l.untimed,500000):undefined,clock:l.clock==='recording'?'recording':'video',chapters}}
 }
 export function syncBookmark(b:VideoBookmark){
@@ -68,7 +69,7 @@ export function mergeLecture(local:Lecture|undefined,incoming:Lecture){
  const latest=(old.lastCheckedAt||'')>(next.lastCheckedAt||'')?old:next
  return {...latest,segments:old.segments.map((s,i)=>{
   const r=next.segments[i]
-  if(!r||r.textOriginal!==s.textOriginal||s.startSec!==r.startSec)return {...s,needsReview:true}
+  if(!r||r.textOriginal!==s.textOriginal||s.startSec!==r.startSec||s.endSec!==r.endSec)return {...s,needsReview:true}
   if(s.textEdited&&r.textEdited&&s.textEdited!==r.textEdited)return {...s,needsReview:true}
   return s.textEdited?s:r
  })}
@@ -113,6 +114,7 @@ export function exportText(v:Lecture,format:string,edited:boolean){
 let auth=''
 export const workerHeaders=():Record<string,string>=>auth?{Authorization:'Bearer '+auth}:{}
 export async function worker<T>(path:string,body?:string):Promise<T>{
+ if(onPhone())throw Error(remoteOnly)
  const r=await fetch(endpoint+path,{method:body===undefined?'GET':'POST',body,headers:workerHeaders(),credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)})
  if(!r.ok)throw Error(r.status===401?'配對過期，請重新配對':r.status===409?'工作忙碌或版本變更，請重新整理':'助手未授權或版本過舊')
  return await r.json() as T
@@ -120,6 +122,7 @@ export async function worker<T>(path:string,body?:string):Promise<T>{
 export async function pair(code:string){auth=(await worker<{token:string}>('/pair',code)).token}
 export function disconnect(){auth=''}
 export function watchStream(v:Lecture,drive:boolean,fail:(msg:string)=>void){
+ if(!drive&&onPhone())throw Error(remoteOnly)
  const sw=navigator.serviceWorker
  if(!sw?.controller)throw Error('請在線上重新載入一次，讓安全播放器啟用。')
  const nonce=crypto.randomUUID(),rev=v.lecture.workerRevision||v.lecture.version

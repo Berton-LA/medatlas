@@ -1,3 +1,4 @@
+import {onPhone,remoteOnly} from './platform'
 import {clean,type Lecture} from './media15'
 import type {TranscriptSegment as Cue} from '../types/models'
 export const sections=['三分鐘導讀','講授重點','機轉理解','記憶細節','易混淆比較','例外','口訣','臨床案例','口頭補充','簡報修正','考試提示','考前清單'] as const
@@ -9,7 +10,7 @@ export type MediaLink=Origin&{type:'video_segment';target:string;relation:'quest
 export type Insight=Origin&{category:Kind;section:string;concept:string;note:string;reason:string;verification:'pending'|'verified'|'rejected';confidence:string}
 export type Card=Origin&{style:string;prompt:string;answer:string;explanation:string;choices:string[];why:string[];approved:boolean}
 export type Activity={id:string;videoId:string;version:string;items?:Insight[];cards?:Card[];link?:MediaLink;queued?:boolean;correction?:{segment:string;before:string;after:string;why:string}}
-export const synonyms=[['腎小球','腎絲球','glomerulus','glomerular'],['足細胞','podocyte'],['心臟','heart','cardiac'],['血管','vessel','vascular'],['神經元','neuron'],['透明軟骨','hyaline cartilage'],['內皮','endothelial','endothelium'],['粒線體','mitochondria','mitochondrion']]
+export const synonyms=[['cd4','cd-4'],['cd8','cd-8'],['tap1','tap-1','tap 1'],['tap2','tap-2','tap 2','tap1/2'],['mhc','主要組織相容性複合體','主要組織相容複合體','major histocompatibility complex'],['antigen presentation','抗原呈現','抗原提呈'],['hla-dm','hla dm','hladm'],['cd74','invariant chain','恆定鏈','不變鏈'],['腎小球','腎絲球','glomerulus','glomerular'],['足細胞','podocyte'],['心臟','heart','cardiac'],['血管','vessel','vascular'],['神經元','neuron'],['透明軟骨','hyaline cartilage'],['內皮','endothelial','endothelium'],['粒線體','mitochondria','mitochondrion']]
 export function matches(text:string,q:string){
  const k=q.normalize('NFKC').trim().toLowerCase(),s=text.normalize('NFKC').toLowerCase()
  return (synonyms.find(g=>g.includes(k))||[k]).some(w=>s.includes(w))
@@ -95,6 +96,8 @@ export function verified(v:Lecture,chunk:Cue[],raw:unknown){
  return out
 }
 export async function summarize(v:Lecture,signal:AbortSignal,progress:(msg:string)=>void){
+ if(onPhone())throw Error(remoteOnly)
+ if(!v.segments.length)throw Error('沒有可分析的時間碼字幕')
  const result=signals(v),chunks:Cue[][]=[]
  for(const s of v.segments){
   const current=chunks.at(-1)
