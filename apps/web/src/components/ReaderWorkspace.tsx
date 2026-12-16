@@ -372,7 +372,7 @@ export const ReaderWorkspace: React.FC<Props> = ({
         setPdfStatus('目前顯示 [測試資料] 離線範例 PDF（正式閱讀請自課程知識庫／Google Drive 開啟真實教材）。');
       }
     }
-    loadPdf();
+    void loadPdf().catch(e=>{if(!cancelled)setPdfStatus('讀取教材失敗，請重新選取 · '+String(e))});
     return () => {
       cancelled = true;
     };

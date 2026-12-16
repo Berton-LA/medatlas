@@ -2,11 +2,18 @@ import 'fake-indexeddb/auto'
 import {it,expect} from 'vitest'
 import {begin,grade,submit,replay,event,catalogue,sample,defaults,day,events,stat} from './coach'
 import {empty,select} from './coachQuery'
+import {generateSampleMedicalPdfBytes} from './inkCoords'
+import {PDFDocument} from 'pdf-lib'
 import {wrap} from './coachExport'
 import {mergeSyncEventLogs} from './syncEngine'
 import {db} from '../db/medatlasDb'
 import type {Question} from '../types/models'
 
+it('renders the Chinese exam label in the offline reader fixture without WinAnsi failure',async()=>{
+ const pdf=await PDFDocument.load(await generateSampleMedicalPdfBytes('醫學','範例',['Exam: 醫學（一）','β → α']))
+ expect(pdf.getPageCount()).toBe(2)
+ expect(pdf.getTitle()).toBe('醫學')
+})
 const q={id:'isolate',subject:'INT',stem:'urea cycle and MHC class II',reviewStatus:'approved',sourceCategory:'school_past',knowledgePointIds:['test-only'],options:[{label:'A',text:'TAP1'},{label:'B',text:'x'}],scoringRule:{type:'single',acceptedOptionLabels:['A']}} as Question
 const run=begin('test',false,[q],[[]],1,'range')
 run.finished=Date.now()

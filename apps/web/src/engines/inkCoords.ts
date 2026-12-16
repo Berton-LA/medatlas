@@ -266,21 +266,32 @@ export async function generateSampleMedicalPdfBytes(
     size: 16,
     color: rgb(1, 1, 1),
   });
-  page1.drawText(`${title}  |  ${subtitle}`, {
-    x: 52,
-    y: height - 88,
-    size: 11,
-    color: rgb(0.84, 0.9, 0.96),
-  });
+  // The built-in PDF font only supports WinAnsi. Keep searchable ASCII
+  // lines and render mixed-script fixture lines with local system fonts.
+  pdfDoc.setTitle(title)
+  async function fixtureLine(value:string,x:number,y:number,header=false){
+    const text=value.replace(/[\n\r\t]+/g,' ')
+    if(/[^\x20-\x7e]/.test(text)&&typeof document!=='undefined'){
+      const cv=document.createElement('canvas')
+      cv.width=1470;cv.height=54
+      const ctx=cv.getContext('2d')
+      if(ctx){
+        ctx.font='33px "Microsoft JhengHei", "PingFang TC", sans-serif'
+        ctx.fillStyle=header?'#d6e6f5':'#263347'
+        ctx.fillText(text,0,39,cv.width)
+        const png=await pdfDoc.embedPng(cv.toDataURL('image/png'))
+        page1.drawImage(png,{x,y:y-5,width:490,height:18})
+        return
+      }
+    }
+    const ascii=Array.from(text,c=>/^[\x20-\x7e]$/.test(c)?c:'U+'+c.codePointAt(0)!.toString(16)).join('')
+    page1.drawText(ascii,{x,y,size:Math.min(11,700/Math.max(1,ascii.length)),color:header?rgb(.84,.9,.96):rgb(.15,.2,.28)})
+  }
+  await fixtureLine(title+'  |  '+subtitle,52,height-88,true)
 
   let cursorY = height - 150;
   for (const line of bulletLines) {
-    page1.drawText(line, {
-      x: 48,
-      y: cursorY,
-      size: 11,
-      color: rgb(0.15, 0.2, 0.28),
-    });
+    await fixtureLine(line,48,cursorY);
     cursorY -= 26;
   }
 

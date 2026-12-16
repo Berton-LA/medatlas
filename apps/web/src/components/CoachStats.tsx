@@ -6,7 +6,7 @@ import type {Save} from './CoachNotes'
 export const ratios=(n:number,d:number)=>d?n/d:0
 export function Stats({rows,j,real,save,view}:{rows:Row[];j:Journal;real:RealExamRecord[];save:Save;view:(r:Row[])=>void}){
  const [mode,set]=useState('一般練習'),[span,choose]=useState(30)
- const id=new Map(rows.map(r=>[r.q.id,r]))
+ const id=useMemo(()=>new Map(rows.map(r=>[r.q.id,r])),[rows])
  const pick=(a:A[])=>view(uniq(a.map(x=>x.questionId)).map(x=>id.get(x)!).filter(Boolean))
  const data=useMemo(()=>rows.flatMap(r=>r.history.filter((a,i)=>mode==='正式模考'?a.mode==='mock_exam':mode==='重做'?i>0&&a.mode!=='mock_exam':mode==='錯題複習'?a.mode==='wrong_review':a.mode==='study'||a.mode==='recall')),[mode,rows])
  const graded=data.filter(a=>a.creditType!=='bonus_all_credit')

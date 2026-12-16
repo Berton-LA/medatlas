@@ -11,6 +11,7 @@ export function CoachExam({sheet,device,done}:{sheet:Sheet;device:string;done:(r
  const current=useRef(structuredClone(sheet)),busy=useRef(false),persist=useRef(Promise.resolve()),last=useRef(Date.now())
  const [now,tick]=useState(Date.now()),[confirm,ask]=useState(false),[message,say]=useState(''),[locked,lock]=useState(false)
  const r=current.current,i=r.index,q=r.questions[i],a=r.answers[i],left=r.answers.filter(x=>!x.selected.length).length
+ const retry=useRef(false)
  const storage='coach-time-'+device+'-'+r.id
  function count(){
   const now=Date.now(),a=r.answers[r.index]
@@ -42,7 +43,7 @@ export function CoachExam({sheet,device,done}:{sheet:Sheet;device:string;done:(r
    if(!stored)throw Error('無法讀回交卷結果')
    try{localStorage.removeItem(storage)}catch{/* private mode */}
    await done(stored)
-  }catch(e){say('交卷儲存失敗，請確認可用空間並重試 · '+e);lock(false);busy.current=false}
+   }catch(e){retry.current=true;say('交卷儲存失敗，請確認可用空間並重試 · '+e);lock(false);busy.current=false}
  }
  useEffect(()=>{
   try{
@@ -51,7 +52,7 @@ export function CoachExam({sheet,device,done}:{sheet:Sheet;device:string;done:(r
   }catch{/* use last IDB checkpoint */}
   if(document.hidden)last.current=0
   r.answers[r.index].opened??=Date.now()
-  const ping=()=>{count();tick(Date.now());if(r.end&&Date.now()>=r.end&&!busy.current)void finish()}
+  const ping=()=>{count();tick(Date.now());if(r.end&&Date.now()>=r.end&&!busy.current&&!retry.current)void finish()}
   const hide=()=>{ping();last.current=0}
   const timer=setInterval(ping,500)
   document.addEventListener('visibilitychange',ping);window.addEventListener('pagehide',hide);window.addEventListener('pageshow',ping)
