@@ -27,7 +27,7 @@ export function canPractice(s:Spec){
 }
 export function usableDraft(s:Spec,p?:Pack){
  if(!canPractice(s)||s.isReferenceOnly||!s.sha256||!p?.screened||p.key!==keyFor(s)||p.sha!==s.sha256)return []
- return mergeCandidates(s,[],undefined,p).pins.filter(h=>h.pin&&isStructure(h.name)&&hasEvidence(h.clue)&&!maskBlocks(s,{u:h.pin[0],v:h.pin[1]}))
+ return mergeCandidates(s,[],undefined,p).pins.filter(h=>h.status!=='來源衝突'&&h.status!=='資料不足'&&h.pin&&isStructure(h.name)&&hasEvidence(h.clue)&&!maskBlocks(s,{u:h.pin[0],v:h.pin[1]}))
 }
 export function references(s:Spec,n:number|undefined,questions:LabOspeQuestion[],key?:SessionKey,pointers?:{u:number;v:number}[]){
  if(!n||s.isReferenceOnly||s.spotterSafety?.safe===false)return []

@@ -486,8 +486,46 @@ export class GoogleDriveAppDataClient {
  * A freshly initialized device containing ONLY demo fixtures returns `false`, allowing
  * full cloud snapshot restoration without demo fixtures blocking hydration.
  */
+
+// IndexedDB stores these records outside the generic event reducer. Merge only
+// disjoint IDs. A divergent record must never be silently replaced by a snapshot.
+export async function mergeLabRecords(database: MedAtlasDatabase, local:FullBackupPayload, remote:FullBackupPayload){
+ const keys=['labOspeQuestions','labExtendedSpotterPoints','labPracticeAttempts','labVisualSrs'] as const
+ let push=false,pulled=0
+ const conflicts:string[]=[]
+ await database.transaction('rw',keys.map(k=>database.table(k)),async()=>{
+  for(const k of keys){
+   const rows=remote.data[k]||[]
+   const ids=new Set(rows.map(x=>x.id))
+   if((local.data[k]||[]).some(x=>!ids.has(x.id)))push=true
+   if(!rows.length)continue
+   const table=database.table(k),old=await table.bulkGet(rows.map(t=>t.id))
+   for(const [i,row] of rows.entries()){
+    if(!row.id||typeof row.id!=='string')throw Error('跑台資料缺少版本識別')
+    if(!old[i]){await table.add(row);pulled++;continue}
+    if(JSON.stringify(old[i])===JSON.stringify(row))continue
+    if(k==='labVisualSrs'){
+     // Derived summaries can advance only if the stored history is a subset.
+     const history=(b:FullBackupPayload)=>(b.data.labPracticeAttempts||[]).filter(a=>a.specimenId===row.specimenId).map(a=>a.id)
+     const a=history(local),b=history(remote)
+     if(a.length>b.length&&b.every(id=>a.includes(id))){push=true;continue}
+     if(b.length>a.length&&a.every(id=>b.includes(id))){await table.put(row);pulled++;continue}
+    }
+    const prior=old[i].atlas?.replaces
+    const incoming='atlas' in row?(row.atlas as {replaces?:string})?.replaces:undefined
+    if(k==='labExtendedSpotterPoints'&&prior&&prior===('updatedAt' in row?row.updatedAt:null)){push=true;continue}
+    if(k==='labExtendedSpotterPoints'&&incoming&&incoming===old[i].updatedAt){await table.put(row);pulled++;continue}
+    conflicts.push(k+' · '+row.id)
+   }
+  }
+  if(conflicts.length)throw Error('跑台版本衝突，保留本機及遠端資料，未覆寫。請先在兩台裝置匯出備份並核對 '+conflicts.slice(0,3).join('、'))
+ })
+ return {push,pulled}
+}
+
 export function hasRealUserData(backup: FullBackupPayload): boolean {
   const d = backup.data;
+  if (d.labPracticeAttempts?.length || d.labExtendedSpotterPoints?.length || d.labOspeQuestions?.length || d.labVisualSrs?.length) return true;
   if (d.attempts.length > 0) return true;
   if (d.inkLayers.length > 0) return true;
   if (d.realExamRecords.length > 0) return true;
@@ -885,6 +923,7 @@ export async function syncWithGoogleDriveAppData(params: {
       }
 
       // Case C: Both local & remote have real user data -> idempotent merge + OCC push
+      const ospe=await mergeLabRecords(database,localSnapshot,remoteEnvelope.snapshot)
       const mergeRes = mergeSyncEventLogs(localEvents, remoteEnvelope.events);
       const conflictEntityIds = new Set(mergeRes.conflicts.map((c) => c.entityId));
 
@@ -907,10 +946,10 @@ export async function syncWithGoogleDriveAppData(params: {
       const remoteEventIdSet = new Set(remoteEnvelope.events.map((e) => e.eventId));
       const hasLocalEventsMissingOnRemote = localEvents.some((e) => !remoteEventIdSet.has(e.eventId));
 
-      if (!hasLocalUnsynced && !hasLocalEventsMissingOnRemote) {
+      if (!ospe.push && !hasLocalUnsynced && !hasLocalEventsMissingOnRemote) {
         return {
           ok: true,
-          action: mergeRes.newlyAppliedIds.length > 0 ? 'pulled_and_merged' : 'no_change',
+          action: ospe.pulled || mergeRes.newlyAppliedIds.length > 0 ? 'pulled_and_merged' : 'no_change',
           revision: remoteEnvelope.revision,
           cloudFileId: found.meta.id,
           cloudSizeBytes: found.meta.sizeBytes,
@@ -923,7 +962,7 @@ export async function syncWithGoogleDriveAppData(params: {
           duplicateSkippedCount: mergeRes.duplicateSkippedIds.length,
           conflicts: mergeRes.conflicts,
           concurrentWriteRetries,
-          message:
+          message: ospe.pulled ? '已合併 '+ospe.pulled+' 筆跑台資料。' :
             mergeRes.newlyAppliedIds.length > 0
               ? `已拉取雲端增量更新 ${mergeRes.newlyAppliedIds.length} 筆事件（版本 v${remoteEnvelope.revision}）。`
               : `雲端與本機已為最新同步狀態（版本 v${remoteEnvelope.revision}）。`,

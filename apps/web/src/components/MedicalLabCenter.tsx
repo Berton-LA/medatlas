@@ -1,4 +1,5 @@
 import type { SessionKey } from '../engines/slidePractice'
+import {AtlasDesk,type DeskPage} from './AtlasDesk'
 import { LabReview } from './LabReview'
 import { importTopicIndex, parseTopicIndex } from '../engines/topicIndex';
 import { HISTO_TOPICS } from '../engines/ospeScope';
@@ -121,7 +122,9 @@ export const MedicalLabCenter: React.FC<Props> = ({
   onJumpToQbank,
   onGoToSync,
 }) => {
-  const [subTab, setSubTab] = useState<'import_drive' | 'gallery' | 'ospe' | 'compare' | 'offline_pack' | 'grants_videos'>(initialSubTab);
+  const [subTab, setSubTab] = useState<'import_drive' | 'gallery' | 'ospe' | 'compare' | 'offline_pack' | 'grants_videos' | 'atlas'>(initialSubTab);
+  const [desk,setDesk]=useState<DeskPage>('批次分析')
+  const openDesk=(tab:DeskPage)=>{setDesk(tab);setSubTab('atlas')}
   const [pdfCompletenessReports, setPdfCompletenessReports] = useState<PdfCompletenessReport[]>([]);
   const [courseConfigs, setCourseConfigs] = useState<LabCourseConfig[]>([]);
   const [selectedCourseId, setSelectedCourseId] = useState<LabCourseId>(initialCourse);
@@ -324,10 +327,12 @@ export const MedicalLabCenter: React.FC<Props> = ({
   };
 
   const handleRecordPracticeAttempt = async (attempt: LabPracticeAttempt, specimen: LabSlideSpecimen) => {
+    await db.transaction('rw',[db.labPracticeAttempts,db.labVisualSrs],async()=>{
     await db.labPracticeAttempts.put(attempt);
     const prevSrs = await db.labVisualSrs.get(specimen.id);
     const nextSrs = updateLabVisualSrs(prevSrs, specimen, attempt);
     await db.labVisualSrs.put(nextSrs);
+    });
     await reloadLabDb();
   };
 
@@ -679,6 +684,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
                 ['compare', '4. 易混淆比較與錯題矩陣'],
                 ['offline_pack', `5. 明日實驗課離線包 (${offlinePacks.length})`],
                 ['grants_videos', '6. 大體解剖影片與跨教材串聯'],
+                ['atlas','7. 多層級考點與分析'],
               ] as const
             ).map(([id, label]) => (
               <button
@@ -942,6 +948,12 @@ export const MedicalLabCenter: React.FC<Props> = ({
       )}
 
       {/* SUBTAB 2: Real Slide Gallery & Interactive Microscope Viewer */}
+      {subTab==='atlas'&&activeCourse&&<AtlasDesk key={selectedCourseId} course={activeCourse} page={desk}
+        images={courseSpecimens} active={activeSpecimen} chosen={galleryBatchIds} attempts={courseAttempts} srs={courseSrs}
+        points={extendedPoints} questions={courseQuestions} update={reloadLabDb} record={handleRecordPracticeAttempt}
+        go={onJumpToReaderPage} classic={()=>setSubTab('ospe')} free={setGalleryRound} gallery={s=>{
+          setActiveSpecimenId(s.id);setSelectedUnitFilter('all');setGalleryStatusFilter('all');setPinsOnly(false);setSubTab('gallery')
+        }}/>}
       {subTab === 'gallery' && (
         <section className="stack-md">
           <div className="card row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
@@ -1008,6 +1020,12 @@ export const MedicalLabCenter: React.FC<Props> = ({
                     {galleryBatchIds.length?'用勾選圖片出題':'用篩選結果出題'} · {galleryPool.length} 張
                   </button>
                   <button className="btn" onClick={()=>setSubTab('ospe')}>進入正式跑台</button>
+                </div>
+                <div className="row" style={{gap:6,flexWrap:'wrap'}}>
+                  <button className="btn btn-sm" onClick={()=>openDesk('批次分析')}>多尺度 AI 分析 · {galleryBatchIds.length?'已勾選 '+galleryBatchIds.length+' 張':'從本張開始'}</button>
+                  <button className="btn btn-sm" onClick={()=>openDesk('考點複核')}>AI 考點複核中心</button>
+                  <button className="btn btn-sm" onClick={()=>openDesk('動態跑台')}>多層級動態出題</button>
+                  <button className="btn btn-sm" onClick={()=>openDesk('考點覆蓋率')}>考點覆蓋率</button>
                 </div>
                 <small>直接出題會先遮字，可離線作答，不計分。解答卷、統計表及缺圖檔的項目不出題。正式計分請選「已核對針點」。</small>
               </div>
@@ -1322,7 +1340,11 @@ export const MedicalLabCenter: React.FC<Props> = ({
 
       {/* SUBTAB 3: OSPE Timed Spotter Simulator */}
       {subTab === 'ospe' && activeCourse && (
-        <LabOspeSimulator key={selectedCourseId} jump={onJumpToReaderPage} inventory={inventory} practiceKey={practiceKey}
+        <><div className="card row" style={{gap:8,flexWrap:'wrap'}}>
+          <button className="btn btn-primary" onClick={()=>openDesk('動態跑台')}>多層級動態出題</button>
+          <button className="btn" onClick={()=>openDesk('考點複核')}>AI 考點複核中心</button>
+          <button className="btn" onClick={()=>openDesk('考點覆蓋率')}>考點覆蓋率</button>
+        </div><LabOspeSimulator key={selectedCourseId} jump={onJumpToReaderPage} inventory={inventory} practiceKey={practiceKey}
           reviewSlide={id=>{
             setActiveSpecimenId(id);setSelectedUnitFilter('all');setPinsOnly(true)
             setGalleryStatusFilter('all');setGalleryBatchIds([]);setSubTab('gallery')
@@ -1333,7 +1355,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
           extendedPoints={extendedPoints}
           priorAttempts={courseAttempts}
           onRecordAttempt={handleRecordPracticeAttempt}
-        />
+        /></>
       )}
 
       {/* SUBTAB 4: 2-4 Side-by-Side Confusable Comparison & Personal Confusion Matrix */}

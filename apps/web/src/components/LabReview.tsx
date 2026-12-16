@@ -179,6 +179,7 @@ export function LabReview(props:Props){
    <label>考試範圍 <select disabled={busy} value={scope} onChange={e=>selectScope(e.target.value)}><option value="">全部已選</option>
     {[...new Set(queue.flatMap(t=>[t.examScopeId,t.examNumberTag]))].filter(Boolean).map(t=><option key={t}>{t}</option>)}</select></label>
    <small>{ospeCourses[s.courseId].task} · 優先處理範圍內常錯題。每個候選另以遮罩全圖及局部圖複核，可能需數分鐘。保持此分頁開啟。</small>
+   {!range.length&&<small role="status">{queue.length?'勾選圖片不在此考試範圍，請調整範圍。':'目前未勾選。可直接重新判讀本張，或在上方全選後批次分析。'}</small>}
    <button className="btn btn-primary" disabled={busy||focusing||!range.length} onClick={()=>void run(range)}>批次尋找可考構造／續跑 · {range.length} 張</button>
    <button className="btn" disabled={busy||focusing} onClick={()=>void run([s],false)}>重新判讀這張圖</button>
    {busy&&<><progress aria-label="尋找構造進度" value={progress[0]} max={progress[1]}/><button className="btn" onClick={()=>{gate.current=!gate.current;pause(gate.current)}}>{paused?'繼續':'本張完成後暫停'}</button>
@@ -195,7 +196,7 @@ export function LabReview(props:Props){
     </div>
   )}
   {!!queue.length&&<div style={{maxHeight:110,overflow:'auto',display:'flex',flexWrap:'wrap',gap:6}}>{queue.map(q=><button key={q.id} className="btn btn-sm" onClick={()=>props.onSelect(q.id)}>{errors.includes(q.id)?'失敗 · ':''}{q.sourceMaterialTitle} {q.sourcePageOrSlideNum}</button>)}</div>}
-  <div className="small">{s.sourceMaterialTitle} {s.sourcePageOrSlideNum} ｜ {sheet?'已配對標籤':sheets.length?'本圖無相符索引':'未載入索引'} ｜ {current?'模型草稿 · 待核對 '+current.pins.length+' 點 · 排除 '+(current.rejected||0)+' 點':prior?'舊草稿已保留但未通過新版篩選，請重新分析':'尚無本機模型草稿'}</div>
+  <div className="small">{s.sourceMaterialTitle} {s.sourcePageOrSlideNum} ｜ {sheet?'已配對標籤':sheets.length?'本圖無相符索引':'未載入標籤 JSON（仍可用本機 AI）'} ｜ {current?'模型草稿 · 待核對 '+current.pins.length+' 點 · 排除 '+(current.rejected||0)+' 點':prior?'舊草稿已保留但未通過新版篩選，請重新分析':'此版本尚無單張草稿，多尺度結果請見複核中心'}</div>
   {current&&!current.maskScanned&&<small>本次模型只回傳針點，未檢查文字遮罩。請對照原圖或載入標籤。</small>}
   {current&&!pins.length&&<small>沒有可新增的候選。可直接前往 OSPE 自由練習，或依原圖箭頭自行核對。</small>}
   {allowedImage(s)?<Check key={JSON.stringify([model,key,s.updatedAt,points.map(p=>[p.id,p.updatedAt]),labels,pins])}
@@ -266,7 +267,7 @@ function Check({inventory,s,points,pins,masks,busy,save,questions,sheet,model,se
    <label>新考點單元 <input list="lab9-units" value={topic} onChange={e=>setTopic(e.target.value)}/></label>
    <datalist id="lab9-units">{(s.courseId==='histology'?HISTO_TOPICS:[]).map(t=><option key={t}>{t}</option>)}</datalist>
   </div>
-  <p>自動遮罩 {selected.length} / {masks.length} 個，另保留原有 {all.length-selected.length} 個。點橘框可排除或復原，缺漏請在原編輯器補畫。{moving>=0?' 點圖移動 N'+(moving+1):''}</p>
+  <p>自動遮罩 {selected.length} / {masks.length} 個，另保留原有 {all.length-selected.length} 個。點橘框可排除或復原。零個遮罩不保證圖上沒有答案，請檢查舊標記，缺漏請在原編輯器補畫。{moving>=0?' 點圖移動 N'+(moving+1):''}</p>
   <div style={{overflow:'auto',maxHeight:'58vh'}}>
    <div style={{position:'relative',width:zoom?'200%':'100%'}}>
     {url&&<img ref={image} src={url} alt="原圖核對" style={{display:'block',width:'100%',height:'auto'}} onLoad={e=>{
