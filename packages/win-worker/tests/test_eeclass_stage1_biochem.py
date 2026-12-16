@@ -287,41 +287,41 @@ class TestStage1BiochemEeClassAcceptance(unittest.TestCase):
 
     def test_fastapi_local_server_endpoints(self) -> None:
         app = create_app(db_path=self.root / "api.sqlite3", storage_root=self.root / "api_storage")
-        client = TestClient(app)
+        with TestClient(app) as client:
 
-        # Register course
-        r_reg = client.post(
-            "/api/sync/courses",
-            json={
-                "course_id": "biochem2_api",
-                "course_name": "生物化學（二）",
-                "connector_type": "LocalFolderConnector",
-                "local_folder_path": str(self.course_dir),
-                "enabled": True,
-            },
-        )
-        self.assertEqual(r_reg.status_code, 200)
+            # Register course
+            r_reg = client.post(
+                "/api/sync/courses",
+                json={
+                    "course_id": "biochem2_api",
+                    "course_name": "生物化學（二）",
+                    "connector_type": "LocalFolderConnector",
+                    "local_folder_path": str(self.course_dir),
+                    "enabled": True,
+                },
+            )
+            self.assertEqual(r_reg.status_code, 200)
 
-        # Drop 1 real PDF into folder and trigger sync via FastAPI
-        _create_real_pdf(self.course_dir / "api_test.pdf", ["Biochem ATP synthase mechanism重點"])
-        r_sync = client.post("/api/sync/run", json={"course_id": "biochem2_api"})
-        self.assertEqual(r_sync.status_code, 200)
-        body = r_sync.json()
-        self.assertEqual(body["status"], "success")
-        self.assertEqual(body["new_count"], 1)
+            # Drop 1 real PDF into folder and trigger sync via FastAPI
+            _create_real_pdf(self.course_dir / "api_test.pdf", ["Biochem ATP synthase mechanism重點"])
+            r_sync = client.post("/api/sync/run", json={"course_id": "biochem2_api"})
+            self.assertEqual(r_sync.status_code, 200)
+            body = r_sync.json()
+            self.assertEqual(body["status"], "success")
+            self.assertEqual(body["new_count"], 1)
 
-        # Verify status & schedule update (daily default -> configurable/off)
-        r_status = client.get("/api/sync/status")
-        self.assertEqual(r_status.status_code, 200)
-        self.assertEqual(r_status.json()["worker_bind"], "127.0.0.1")
-        self.assertEqual(r_status.json()["connectors"]["OfficialAPIConnector"], "unconfirmed_by_campus")
+            # Verify status & schedule update (daily default -> configurable/off)
+            r_status = client.get("/api/sync/status")
+            self.assertEqual(r_status.status_code, 200)
+            self.assertEqual(r_status.json()["worker_bind"], "127.0.0.1")
+            self.assertEqual(r_status.json()["connectors"]["OfficialAPIConnector"], "unconfirmed_by_campus")
 
-        r_sched = client.post(
-            "/api/sync/schedule",
-            json={"enabled": True, "frequency": "daily", "run_time_local": "07:30"},
-        )
-        self.assertEqual(r_sched.status_code, 200)
-        self.assertEqual(r_sched.json()["schedule"]["run_time_local"], "07:30")
+            r_sched = client.post(
+                "/api/sync/schedule",
+                json={"enabled": True, "frequency": "daily", "run_time_local": "07:30"},
+            )
+            self.assertEqual(r_sched.status_code, 200)
+            self.assertEqual(r_sched.json()["schedule"]["run_time_local"], "07:30")
 
 
 if __name__ == "__main__":

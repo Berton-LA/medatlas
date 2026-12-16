@@ -8,16 +8,16 @@ namespace MedAtlas.WindowsSync.Core;
 
 public sealed record DriveGrant(string ClientId, string ClientSecret, string RefreshToken, string AccountKey);
 public sealed record DriveBoundary(string AccountKey, string RootFolderId, string[] ApprovedFolders,
-    string? ResourceKey, long Generation)
+    string? ResourceKey, long Generation, bool Prepare=false)
 {
     public string Scope => AccountKey + "::" + RootFolderId;
     public bool Valid() => AccountKey is not null && AccountKey.StartsWith("acct_") && AccountKey.Length > 5 &&
         GoogleCatalog.ValidId(RootFolderId) && (ResourceKey == null || GoogleCatalog.ValidId(ResourceKey)) &&
         ApprovedFolders != null && ApprovedFolders.Length <= 250 && ApprovedFolders.All(GoogleCatalog.ValidId);
 }
-public sealed record CatalogSnapshot(Dictionary<string, DeltaEvent> Items, int PendingShortcuts, string[]? FolderIds=null);
-public sealed record ChangeState(string? Token, DateTimeOffset LastFull, string[] FolderIds, int Total, int Pending);
-public sealed class GoogleCatalog(HttpClient http)
+public sealed record CatalogSnapshot(Dictionary<string, DeltaEvent> Items, int PendingShortcuts, string[]? FolderIds=null, Dictionary<string,string[]>? Paths=null, Dictionary<string,string>? Keys=null);
+public sealed record ChangeState(string? Token, DateTimeOffset LastFull, string[] FolderIds, int Total, int Pending, Dictionary<string,string[]>? Paths=null,Dictionary<string,string>? Keys=null);
+public sealed partial class GoogleCatalog(HttpClient http)
 {
     const string Folder = "application/vnd.google-apps.folder";
     const string Shortcut = "application/vnd.google-apps.shortcut";
@@ -45,8 +45,9 @@ public sealed class GoogleCatalog(HttpClient http)
             if(ValidId(id)&&ValidId(key)) req.Headers.Add("X-Goog-Drive-Resource-Keys",id+"/"+key);
             using var res=await http.SendAsync(req,ct);
             if((int)res.StatusCode==401)throw new UnauthorizedAccessException();
-            if((int)res.StatusCode==403 || (int)res.StatusCode==404)throw new DirectoryNotFoundException("請核對來源權限");
-            if(attempt<3 && ((int)res.StatusCode==429 || (int)res.StatusCode>=500))
+            var limited=(int)res.StatusCode==403 && (await res.Content.ReadAsStringAsync(ct)).Contains("rateLimit",StringComparison.OrdinalIgnoreCase);
+            if(((int)res.StatusCode==403&&!limited) || (int)res.StatusCode==404)throw new DirectoryNotFoundException("請核對來源權限");
+            if(attempt<3 && (limited || (int)res.StatusCode==429 || (int)res.StatusCode>=500))
             {
                 var wait=res.Headers.RetryAfter?.Delta ?? (res.Headers.RetryAfter?.Date-DateTimeOffset.UtcNow)
                     ?? TimeSpan.FromSeconds((1<<attempt)+Random.Shared.NextDouble());
@@ -83,6 +84,10 @@ public sealed class GoogleCatalog(HttpClient http)
         queue.Enqueue((cfg.RootFolderId,rootName,cfg.ResourceKey));
         var seen=new HashSet<string>();
         var pending=new HashSet<string>();
+        var locations=new Dictionary<string,string>();
+        var aliases=new List<(string Id,string Target,string Path,bool Folder)>();
+        var keys=new Dictionary<string,string>();
+        var paths=new Dictionary<string,HashSet<string>>();
         var items=new Dictionary<string,DeltaEvent>();
         var now=DateTimeOffset.UtcNow.ToString("O");
         var batch=Guid.NewGuid().ToString("N");
@@ -90,6 +95,7 @@ public sealed class GoogleCatalog(HttpClient http)
         while(queue.TryDequeue(out var folder))
         {
             if(!seen.Add(folder.Id)) continue;
+            locations[folder.Id]=folder.Path;
             string? next=null;
             var tokens=new HashSet<string>();
             do {
@@ -109,12 +115,19 @@ public sealed class GoogleCatalog(HttpClient http)
                     if(mime==Shortcut)
                     {
                         if(file.TryGetProperty("shortcutDetails",out var details) && Text(details,"targetId") is string target &&
-                           ValidId(target) && Text(details,"targetMimeType")==Folder && cfg.ApprovedFolders.Contains(target))
-                            queue.Enqueue((target,folder.Path+"/"+name,Text(details,"targetResourceKey")));
+                           ValidId(target)){
+                            var sub=Text(details,"targetMimeType")==Folder;
+                            aliases.Add((id,target,folder.Path+"/"+name,sub));
+                            if(sub && cfg.ApprovedFolders.Contains(target))
+                                queue.Enqueue((target,folder.Path+"/"+name,Text(details,"targetResourceKey")));
+                        }
                         else pending.Add(id);
                         continue;
                     }
                     if(mime==Folder) {queue.Enqueue((id,folder.Path+"/"+name,Text(file,"resourceKey")));continue;}
+                    if(!paths.ContainsKey(id))paths[id]=new();
+                    paths[id].Add(folder.Path+"/"+name);
+                    if(Text(file,"resourceKey") is string k && ValidId(k))keys[id]=k;
                     if(items.ContainsKey(id))continue;
                     var course=CourseClassifier.Classify(folder.Path,name);
                     bool can=file.TryGetProperty("capabilities",out var caps) && caps.TryGetProperty("canDownload",out var ok) && ok.ValueKind==JsonValueKind.True;
@@ -128,7 +141,16 @@ public sealed class GoogleCatalog(HttpClient http)
                 if(http.BaseAddress==null)await Task.Delay(150,ct);
             }while(next!=null);
         }
-        return new(items,pending.Count,seen.ToArray());
+        // Resolve aliases only to reachable targets, without traversing the alias graph again.
+        foreach(var a in aliases){
+            if(a.Folder && a.Target==cfg.RootFolderId)continue;
+            if(!a.Folder && paths.TryGetValue(a.Target,out var refs)) refs.Add(a.Path);
+            else if(a.Folder && locations.TryGetValue(a.Target,out var dir)){
+                foreach(var e in items.Values.Where(x=>x.SourcePath==dir||x.SourcePath.StartsWith(dir+"/",StringComparison.Ordinal)))
+                    paths[e.MaterialId].Add(a.Path+e.SourcePath.Substring(dir.Length)+"/"+e.FileName);
+            }else pending.Add(a.Id);
+        }
+        return new(items,pending.Count,seen.ToArray(),paths.ToDictionary(x=>x.Key,x=>x.Value.Order().ToArray()),keys);
     }
 
     // Only IDs and parent IDs are read from the change feed. No unrelated entries are stored.
@@ -137,7 +159,7 @@ public sealed class GoogleCatalog(HttpClient http)
     {
         var raw=db.ReadDriveState(cfg);
         var prev=raw==null?null:JsonSerializer.Deserialize<ChangeState>(raw);
-        if(!force && prev!=null && DateTimeOffset.UtcNow-prev.LastFull<TimeSpan.FromHours(24))
+        if(!force && prev?.Token!=null && prev.Paths!=null && DateTimeOffset.UtcNow-prev.LastFull<TimeSpan.FromHours(24))
         {
             await CheckRoot(cfg,token,ct);
             if(prev.Token==null)return prev;
@@ -170,12 +192,12 @@ public sealed class GoogleCatalog(HttpClient http)
         try{start=Text(await Get("changes/startPageToken?supportsAllDrives=true",token,null,null,ct),"startPageToken");}
         catch(DirectoryNotFoundException){} // periodic fallback
         var snap=await Scan(cfg,token,ct);
-        var state=new ChangeState(start,DateTimeOffset.UtcNow,snap.FolderIds??[],snap.Items.Count,snap.PendingShortcuts);
+        var state=new ChangeState(start,DateTimeOffset.UtcNow,snap.FolderIds??[],snap.Items.Count,snap.PendingShortcuts,snap.Paths,snap.Keys);
         ct.ThrowIfCancellationRequested();
         Save(db,cfg,snap,JsonSerializer.Serialize(state));
         return state;
     }
-    static Dictionary<string,DeltaEvent> Current(SyncDatabase db,DriveBoundary cfg)
+    public static Dictionary<string,DeltaEvent> Current(SyncDatabase db,DriveBoundary cfg)
     {
         var previous=new Dictionary<string,DeltaEvent>();
         long cursor=0;

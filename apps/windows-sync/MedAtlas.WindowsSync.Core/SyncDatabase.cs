@@ -115,6 +115,12 @@ public sealed class SyncDatabase : IDisposable
         return new PairedDeviceRecord(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt32(5) == 1);
     }
 
+    public void RevokeAll(){
+        using var cmd=_conn.CreateCommand();
+        cmd.CommandText="UPDATE paired_devices SET revoked=1";
+        cmd.ExecuteNonQuery();
+    }
+
     public void RevokeDevice(string deviceId)
     {
         using var cmd = _conn.CreateCommand();

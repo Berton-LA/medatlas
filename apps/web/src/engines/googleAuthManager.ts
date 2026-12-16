@@ -431,6 +431,14 @@ export class GoogleAuthManager {
    * and clears the everAuthorized flag so future sign-in explicitly requests fresh consent.
    */
   public async revokeGoogleGrant(channel: GoogleAuthChannel): Promise<void> {
+    if(channel==='materials_readonly' && typeof window!=='undefined'){
+      try{
+        localStorage.removeItem('medatlas_drive_account_key_local_v1')
+        localStorage.removeItem('medatlas_windows_catalog_optin_v2')
+        localStorage.removeItem('ma.prepare.direct')
+        window.dispatchEvent(new Event('ma-shelf'))
+      }catch{/* in-memory revocation still proceeds */}
+    }
     const rec = this.channels[channel];
     const tokenToRevoke = rec.accessToken;
     rec.accessToken = null;

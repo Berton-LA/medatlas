@@ -1,0 +1,34 @@
+// Rebuild from a clean source allowlist. Never package tracked legacy bin/, obj/ or user data.
+import {execFileSync} from 'node:child_process'
+import {createHash} from 'node:crypto'
+import {mkdtempSync,copyFileSync,mkdirSync,readFileSync,readdirSync,writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join,resolve} from 'node:path'
+import JSZip from 'jszip'
+if(process.env.MEDATLAS_WINDOWS_BUILD!=='1' && !(process.env.GITHUB_ACTIONS==='true' && process.env.GITHUB_REPOSITORY?.toLowerCase()==='berton-la/medatlas')) process.exit(0)
+const root=mkdtempSync(join(tmpdir(),'medatlas-build-'))
+const name='MedAtlas.WindowsSync.'
+for(const project of ['Core','Tests','App']){
+  const dir=name+project
+  mkdirSync(join(root,dir))
+  const src=resolve('../windows-sync',dir)
+  for(const file of readdirSync(src).filter(n=>/^[\w.]+\.(cs|csproj)$/.test(n)))
+    copyFileSync(join(src,file),join(root,dir,file))
+}
+function run(...args){ execFileSync('dotnet',args,{cwd:root,stdio:'inherit'}) }
+run('test',name+'Tests','-c','Release')
+run('publish',name+'App','-r','win-x64','-c','Release','-o','out',
+    '--self-contained','true','-p:IncludeNativeLibrariesForSelfExtract=true',
+    '-p:EnableCompressionInSingleFile=true','-p:DebugType=None')
+const zip=new JSZip()
+const exe=readFileSync(join(root,'out','MedAtlasWindowsSync.exe'))
+if(exe.length<10000000 || exe.subarray(0,2).toString()!=='MZ')throw Error('missing executable')
+zip.file('MedAtlasWindowsSync.exe',exe)
+zip.file('README.txt',readFileSync('../windows-sync/INSTALL.md'))
+const bytes=await zip.generateAsync({type:'nodebuffer',compression:'DEFLATE',compressionOptions:{level:6}})
+const file='MedAtlas-Windows-12.5.4.zip'
+mkdirSync('dist',{recursive:true})
+writeFileSync('dist/'+file,bytes)
+const hash=createHash('sha256').update(bytes).digest('hex')
+writeFileSync('dist/'+file+'.sha256',hash+'  '+file+'\n')
+console.log('Windows x64',bytes.length,hash)

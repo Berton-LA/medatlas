@@ -53,7 +53,17 @@ def create_app(
     Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     service = EeClassSyncService(db_path=db_path, storage_root=storage_root)
 
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        try:
+            yield
+        finally:
+            service.close()
+
     app = FastAPI(
+        lifespan=lifespan,
         title="MedAtlas Local ee-class Sync Worker",
         version="0.2.0",
         description="Windows 本機限定（127.0.0.1）ee-class 增量同步與教材解析服務。",

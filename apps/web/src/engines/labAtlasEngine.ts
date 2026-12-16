@@ -436,6 +436,8 @@ export async function importRealImageSpecimen(params: {
   driveWebViewLink?: string;
   initialNotes?: string;
   hasEmbeddedAnswerText?: boolean;
+  /** Read a permission-bound image without putting its pixels into the synced gallery. */
+  previewOnly?: boolean;
   database?: MedAtlasDatabase;
 }): Promise<SpecimenImportOutcome> {
   const database = params.database ?? db;
@@ -445,7 +447,7 @@ export async function importRealImageSpecimen(params: {
   const now = new Date().toISOString();
 
   // 1. Exact SHA-256 dedupe
-  const exactMatch = await database.labSpecimens.where('sha256').equals(sha256).filter(s=>s.courseId===params.courseId).first();
+  const exactMatch = params.previewOnly ? undefined : await database.labSpecimens.where('sha256').equals(sha256).filter(s=>s.courseId===params.courseId).first();
   if (exactMatch) {
     // If blob was evicted by Safari, restore blob silently without duplicating record!
     if (!exactMatch.imageBlob) {
@@ -457,7 +459,7 @@ export async function importRealImageSpecimen(params: {
   }
 
   // 2. Drive fileId version update (preserves user annotations, answer masks, notes, and verification!)
-  if (params.driveFileId) {
+  if (!params.previewOnly && params.driveFileId) {
     const existingByDrive = await database.labSpecimens
       .where('driveFileId')
       .equals(params.driveFileId)
@@ -483,7 +485,7 @@ export async function importRealImageSpecimen(params: {
   }
 
   // 3. Find near-duplicate candidates via perceptual dHash (distance <= 8)
-  const existingCourseSpecimens = await database.labSpecimens
+  const existingCourseSpecimens = params.previewOnly ? [] : await database.labSpecimens
     .where('courseId')
     .equals(params.courseId)
     .toArray();
@@ -548,7 +550,8 @@ export async function importRealImageSpecimen(params: {
     updatedAt: now,
   };
 
-  await database.labSpecimens.put(specimen);
+  if(params.previewOnly)specimen.id='device_'+params.courseId+'_'+sha256
+  else await database.labSpecimens.put(specimen);
   return { status: 'created', specimen, similarCandidateIds };
 }
 

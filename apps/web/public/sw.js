@@ -76,6 +76,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   // Strictly same-origin only (excludes googleapis.com, Ollama 11434/11435, LWW, etc.)
   if (url.origin !== self.location.origin) return;
+  // The portable desktop build and its digest must come from the same current release.
+  if (/\/MedAtlas-Windows-[\d.]+\.zip(?:\.sha256)?$/.test(url.pathname)) return;
 
   // Navigation: network-first with shell fallback (works under /medatlas/ subpath)
   if (req.mode === 'navigate') {

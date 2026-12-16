@@ -28,6 +28,7 @@ public sealed class LoopbackServer
     private readonly Func<bool> _triggerSync;
     private readonly Func<PairedDeviceRecord, Task<bool>> _confirmPair;
     private readonly Func<DriveBoundary,Task<bool>>? _configure;
+    public Func<string,long,string,string?,object?>? ReadShelf {get;init;}
     private bool Active(string scope,long generation)
     {
         var s = _getStatus();
@@ -63,7 +64,7 @@ public sealed class LoopbackServer
             return response;
         }
         try { await HandleContextAsync(req, response); }
-        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        catch (Exception ex) when (ex is IOException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {
             WriteJson(response, 400, new { error = "Invalid request" });
         }
@@ -175,6 +176,20 @@ public sealed class LoopbackServer
             WriteJson(res,ok?200:409,new { configured=ok, generation=ok?_getStatus().Generation:0 });
             return;
         }
+        if(req.HttpMethod=="GET" && path=="/shelf" && ReadShelf!=null){
+            var scope=req.QueryString["scope"]??"";
+            var st=_getStatus();
+            if(!long.TryParse(req.QueryString["generation"],out var gen)||!Active(scope,gen)||
+               st.IsSyncing || st.LastError!=null || !_db.IsCurrentScope(scope,gen)){
+                WriteJson(res,409,new {error="inactive"});return;
+            }
+            var part=req.QueryString["part"]??"";
+            var data=ReadShelf(scope,gen,part,req.QueryString["handle"]);
+            if(data==null||st!=_getStatus())WriteJson(res,409,new {error="unavailable"});
+            else WriteJson(res,200,data);
+            return;
+        }
+
         if (req.HttpMethod == "GET" && path == "/delta")
         {
             var scope = req.QueryString["scope"] ?? "";

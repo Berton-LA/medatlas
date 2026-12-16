@@ -9,6 +9,7 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if(args.Contains("--library-self-test"))return Task.Run(LibrarySmoke.Run).GetAwaiter().GetResult();
         if(args.Contains("--login-self-test"))return LoginSmoke.Run().GetAwaiter().GetResult();
         if(args.Contains("--self-test"))return Smoke().GetAwaiter().GetResult();
         using var mutex=new Mutex(false,@"Local\MedAtlasWindowsSync_SingleInstance_v1",out var created);
@@ -25,14 +26,14 @@ internal static class Program
     static async Task<int> Smoke()
     {
         using var db=new SyncDatabase(":memory:");
-        var api=new LoopbackServer(11436,new(),db,()=>new("12.5.3","127.0.0.1",11436,false,false,null,null,1,null,null,null,0,0,0),()=>false,_=>Task.FromResult(false));
+        var api=new LoopbackServer(11436,new(),db,()=>new("12.5.4","127.0.0.1",11436,false,false,null,null,1,null,null,null,0,0,0),()=>false,_=>Task.FromResult(false));
         await using var app=WindowsLocalHost.Create(api);
         await app.StartAsync();
         using var http=new HttpClient(new HttpClientHandler{UseProxy=false});
         const string url="http://127.0.0.1:11436/health";
         if((int)(await http.GetAsync(url)).StatusCode!=403)return 1;
         http.DefaultRequestHeaders.Add("Origin",PairingAndSecurity.OfficialOrigin);
-        if(!(await http.GetStringAsync(url)).Contains("12.5.3"))return 2;
+        if(!(await http.GetStringAsync(url)).Contains("12.5.4"))return 2;
         if((int)(await http.GetAsync("http://127.0.0.1:11436/status")).StatusCode!=401)return 3;
         await app.StopAsync();
         Console.WriteLine("PASS loopback health, origin, signed status required");
@@ -58,8 +59,11 @@ internal sealed class SyncWindow:Form
     DriveBoundary? cfg;
     volatile bool busy,paused;
     bool exit;
+    volatile ShelfSnapshot? shelf;
+    record LocalChoice(string Scope,long Generation,string Folder);
+    string cache=>Path.Combine(dir,"cache-v1");
     CancellationTokenSource? scan;
-    volatile SyncStatusSummary state=new("12.5.3","127.0.0.1",11436,false,false,null,null,1,null,null,null,0,0,0);
+    volatile SyncStatusSummary state=new("12.5.4","127.0.0.1",11436,false,false,null,null,1,null,null,null,0,0,0);
     const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
     string DbPath=>Path.Combine(dir,"catalog-v2.db");
 
@@ -70,7 +74,7 @@ internal sealed class SyncWindow:Form
         grant=Read<DriveGrant>("grant");
         cfg=Read<DriveBoundary>("boundary");
         paused=store.GetSecret("paused")=="yes";
-        Text="MedAtlas 12.5.3    |    Google Drive 唯讀同步";
+        Text="MedAtlas 12.5.4    |    Google Drive 唯讀同步";
         AutoScaleMode=AutoScaleMode.Dpi;
         Font=new Font("Microsoft JhengHei UI",10);
         ClientSize=new Size(620,620);
@@ -83,7 +87,16 @@ internal sealed class SyncWindow:Form
             Button b=new(){Text=title,AutoSize=true,Padding=new Padding(8,4,8,4)};
             b.Click+=action;panel.Controls.Add(b);return b;
         }
-        Hint("每 30 分鐘檢查變更，每日核對教材清冊。關閉視窗後留在通知區，電腦關機時暫停。");
+        Hint("檢查間隔（分鐘）。關閉視窗會留在通知區，電腦關機時暫停。");
+        var interval=new NumericUpDown{Minimum=10,Maximum=1440,Value=int.TryParse(store.GetSecret("minutes"),out var n)?Math.Clamp(n,10,1440):30};
+        timer.Interval=(int)interval.Value*60000;
+        interval.ValueChanged+=(_,_)=>{
+            try{store.SetSecret("minutes",interval.Value.ToString());timer.Interval=(int)interval.Value*60000;}
+            catch{message.Text="無法保存間隔。";}
+        };
+        panel.Controls.Add(interval);
+        SystemEvents.PowerModeChanged+=Wake;
+        System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged+=Online;
         panel.Controls.Add(mail);
         Add("1   選取 Desktop OAuth JSON 並登入 Google",async (_,_)=>await Login());
         panel.Controls.Add(message);
@@ -99,6 +112,19 @@ internal sealed class SyncWindow:Form
         Add("2   產生配對碼",(_,_)=>code.Text="本機配對碼    "+pairing.StartPairingSession(TimeSpan.FromMinutes(10))+"    ·    10 分鐘內有效，限用一次");
         panel.Controls.Add(code);
         Hint("3   在 MedAtlas 首頁配對，選「啟用教材清冊同步」，回此視窗核准。");
+        Add("選擇額外的本機教材資料夾",async (_,_)=>{
+            if(busy||cfg?.Prepare!=true||grant?.AccountKey!=cfg.AccountKey){message.Text="請先配對並核准教材下載。";return;}
+            using var pick=new FolderBrowserDialog{Description="只選已授權、允許離線的教材資料夾，勿選整個下載區",UseDescriptionForTitle=true};
+            if(pick.ShowDialog(this)!=DialogResult.OK)return;
+            var path=pick.SelectedPath;
+            if(!GoogleCatalog.SafeRoot(path,cache)){message.Text="請選本機一般資料夾，排除磁碟根目錄、助手快取和連結。";return;}
+            if(!Confirm($"允許掃描此資料夾和子資料夾，將教材與索引分享給本帳號的已配對瀏覽器？\n{path}"))return;
+            store.SetSecret("local",JsonSerializer.Serialize(new LocalChoice(cfg.Scope,cfg.Generation,path)));
+            await RunScan();
+        });
+        Add("停止本機資料夾掃描",async (_,_)=>{if(!busy&&Confirm("停止掃描額外的資料夾，保留學習紀錄？")){
+            store.DeleteSecret("local");shelf=null;await RunScan();
+        }});
         Add("立即更新清冊",async (_,_)=>await RunScan(true));
         pause=Add(paused?"繼續同步":"暫停同步",async (sender,_)=>{
             try {store.SetSecret("paused",paused?"no":"yes");}
@@ -119,6 +145,10 @@ internal sealed class SyncWindow:Form
         };
         panel.Controls.Add(startup);
 
+        Add("撤銷全部瀏覽器配對",(_,_)=>{
+            if(!Confirm("撤銷所有已配對瀏覽器？學習資料將保留。"))return;
+            using var db=new SyncDatabase(DbPath);db.RevokeAll();code.Text="已撤銷配對。";
+        });
         tray.DoubleClick+=(_,_)=>Reveal();
         tray.ContextMenuStrip=new();
         tray.ContextMenuStrip.Items.Add("開啟",null,(_,_)=>Reveal());
@@ -129,7 +159,8 @@ internal sealed class SyncWindow:Form
         });
         tray.ContextMenuStrip.Items.Add("結束",null,(_,_)=>{exit=true;Close();});
         FormClosing+=(_,e)=>{if(!exit && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();}};
-        FormClosed+=(_,_)=>{timer.Stop();stop.Cancel();tray.Dispose();http.Dispose();};
+        FormClosed+=(_,_)=>{SystemEvents.PowerModeChanged-=Wake;
+            System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged-=Online;timer.Stop();stop.Cancel();tray.Dispose();http.Dispose();};
         timer.Tick+=async (_,_)=>await RunScan();
         Shown+=async (_,_)=>{
             if(startHidden&&cfg!=null)Hide();
@@ -137,7 +168,7 @@ internal sealed class SyncWindow:Form
                 using var db=new SyncDatabase(DbPath);
                 var api=new LoopbackServer(11436,pairing,db,()=>state,Trigger,
                     d=>OnWindow(()=>Task.FromResult(Confirm($"配對來源 {d.Origin}\n請比對網頁指紋 {d.Fingerprint}，確認相同才同意。"))),
-                    c=>OnWindow(()=>Configure(c)));
+                    c=>OnWindow(()=>Configure(c))){ReadShelf=(scope,gen,part,handle)=>GoogleCatalog.Part(cache,shelf,scope,gen,part,handle)};
                 await using var host=WindowsLocalHost.Create(api);
                 await host.StartAsync(stop.Token);
                 timer.Start();
@@ -148,6 +179,8 @@ internal sealed class SyncWindow:Form
         };
     }
 
+    void Wake(object? sender,PowerModeChangedEventArgs e){if(e.Mode==PowerModes.Resume)Trigger();}
+    void Online(object? sender,System.Net.NetworkInformation.NetworkAvailabilityEventArgs e){if(e.IsAvailable)Trigger();}
     T? Read<T>(string key) where T:class => store.GetSecret(key) is string json?JsonSerializer.Deserialize<T>(json):null;
     void Reveal(){Show();WindowState=FormWindowState.Normal;Activate();}
     bool Confirm(string text)
@@ -166,7 +199,7 @@ internal sealed class SyncWindow:Form
     void Status(string text,string? error=null)
     {
         state=state with {AccountKey=grant?.AccountKey,RootFolderId=grant==null?null:cfg?.RootFolderId,
-            Generation=cfg?.Generation??1,IsSyncing=busy,IsPaused=paused,LastError=error};
+            Generation=cfg?.Generation??1,IsSyncing=busy,FreeDiskBytes=new DriveInfo(Path.GetPathRoot(dir)!).AvailableFreeSpace,IsPaused=paused,LastError=error};
         message.Text=text;
         if(pause!=null)pause.Text=paused?"繼續同步":"暫停同步";
     }
@@ -255,14 +288,14 @@ internal sealed class SyncWindow:Form
         busy=true;
         var accepted=false;
         try {
-            var next=incoming with {Generation=Math.Max(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),(cfg?.Generation??0)+1)};
+            var next=incoming with {Prepare=true,Generation=Math.Max(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),(cfg?.Generation??0)+1)};
             using var limit=CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
             limit.CancelAfter(TimeSpan.FromSeconds(100));
             var name=await google.CheckRoot(next,await Token(limit.Token),limit.Token);
-            if(!Confirm($"允許背景掃描「{name}」及網頁已核准的 {next.ApprovedFolders.Length} 個外部資料夾？\n僅同步教材清冊到已配對的瀏覽器，不下載原檔。\n根目錄 ID {next.RootFolderId}"))return false;
+            if(!Confirm($"允許背景掃描「{name}」及網頁已核准的 {next.ApprovedFolders.Length} 個外部資料夾？\n會下載可授權的教材與索引至本機，已配對的瀏覽器可讀取。\n根目錄 ID {next.RootFolderId}"))return false;
             limit.Token.ThrowIfCancellationRequested();
             store.SetSecret("boundary",JsonSerializer.Serialize(next));
-            cfg=next;
+            cfg=next;shelf=null;
             state=state with {LastSyncAt=null,TotalIndexedMaterials=0};
             accepted=true;
             return true;
@@ -291,10 +324,21 @@ internal sealed class SyncWindow:Form
             var token=await Token(ct);
             var summary=await Task.Run(async ()=>{
                 using var db=new SyncDatabase(DbPath);
-                return await google.Update(db,active,token,ct,force);
+                var info=await google.Update(db,active,token,ct,force);
+                if(active.Prepare){
+                    var current=GoogleCatalog.Current(db,active);
+                    var prepared=await google.Prepare(cache,active,info,current.Values,token,Extractor.Extract,ct);
+                    var choice=Read<LocalChoice>("local");
+                    if(choice!=null && choice.Scope==active.Scope && choice.Generation==active.Generation)
+                        prepared=await GoogleCatalog.AddLocal(prepared,choice.Folder,cache,Extractor.Extract,ct);
+                    ct.ThrowIfCancellationRequested();
+                    shelf=prepared;
+                }
+                return info;
             },ct);
             state=state with {LastSyncAt=DateTimeOffset.UtcNow.ToString("O"),TotalIndexedMaterials=summary.Total};
             result=$"{DateTime.Now:g}   清冊 {summary.Total} 筆，未展開捷徑 {summary.Pending} 個。";
+            if(shelf is {} h)result+=$" 本機 {h.Rows.Length}，沿用 {h.Reused}，略過 {h.Skipped}，失敗 {h.Failed}。";
         }
         catch(DirectoryNotFoundException){
             paused=true;

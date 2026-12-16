@@ -302,7 +302,7 @@ export interface DriveFolderVerifyResult {
 }
 
 export interface FetchedDriveMaterialResult {
-  mode: 'docx_bytes' | 'pdf_bytes' | 'google_doc_pdf_and_text' | 'image_bytes' | 'view_only_external_link' | 'external_link';
+  mode: 'pptx_bytes' | 'docx_bytes' | 'pdf_bytes' | 'google_doc_pdf_and_text' | 'image_bytes' | 'view_only_external_link' | 'external_link';
   fileId: string;
   fileName: string;
   mimeType: string;
@@ -961,6 +961,7 @@ function buildDriveFolderWebUrl(folderId: string, resourceKey?: string): string 
 }
 
 export interface ScanDriveFolderParams {
+  restrictFileShortcuts?: boolean;
   accessToken: string;
   rootFolderId: string;
   rootResourceKey?: string;
@@ -1459,8 +1460,12 @@ export async function scanDriveFolderRecursive(
           continue;
         }
 
+        if(params.restrictFileShortcuts && await resolveRootMembership(targetRes.file)!=='inside_root'){
+          gapsAndWarnings.push('檔案捷徑不在已核准根目錄，未自動下載。')
+          continue
+        }
         resolvedShortcutCount += 1;
-        const canDl = targetRes.file.capabilities?.canDownload !== false;
+        const canDl = targetRes.file.capabilities?.canDownload === true;
         if (!canDl) viewOnlyCount += 1;
         registerFileItem(
           buildItem(targetRes.file, entry.pathLabel, {
@@ -1477,7 +1482,7 @@ export async function scanDriveFolderRecursive(
         continue;
       }
 
-      const canDl = child.capabilities?.canDownload !== false;
+      const canDl = child.capabilities?.canDownload === true;
       if (!canDl) viewOnlyCount += 1;
       registerFileItem(
         buildItem(child, entry.pathLabel, {
@@ -1652,6 +1657,7 @@ export async function fetchAuthorizedDriveMaterialContent(params: {
   item: DriveInventoryItem;
   /** Opt in only from the answer sheet reader, never the PDF viewer. */
   answerDocxOnly?: boolean;
+  prepareOnDevice?: boolean;
   fetchImpl?: typeof fetch;
 }): Promise<FetchedDriveMaterialResult> {
   const targetId = params.item.resolvedTargetId ?? params.item.id;
@@ -1660,7 +1666,7 @@ export async function fetchAuthorizedDriveMaterialContent(params: {
 
   // Step 1: Re-verify live metadata & capabilities.canDownload on the final target file
   const metaFields = encodeURIComponent(
-    'id,name,mimeType,version,modifiedTime,md5Checksum,webViewLink,capabilities(canDownload)'
+    'id,name,mimeType,version,size,modifiedTime,md5Checksum,webViewLink,capabilities(canDownload)'
   );
   const metaRes = await driveApiFetchWithRetry(
     `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(targetId)}?fields=${metaFields}&supportsAllDrives=true`,
@@ -1674,7 +1680,10 @@ export async function fetchAuthorizedDriveMaterialContent(params: {
     throw new Error(`無法核對目標檔案權限（HTTP ${metaRes.status}）。`);
   }
   const liveMeta = (await metaRes.json()) as RawDriveFile;
-  const canDownload = liveMeta.capabilities?.canDownload !== false;
+  const canDownload = liveMeta.capabilities?.canDownload === true;
+  if(params.prepareOnDevice && (liveMeta.id!==targetId || !params.item.version || liveMeta.version!==params.item.version ||
+      (Number(liveMeta.size)||0)>48*1024**2))throw Error('原檔已變更或檔案過大')
+  if(params.answerDocxOnly&&!canDownload&&liveMeta.capabilities?.canDownload===undefined)throw Error('無法確認答案檔下載權限，請重新核對。')
 
   if (!canDownload) {
     return {
@@ -1778,7 +1787,8 @@ export async function fetchAuthorizedDriveMaterialContent(params: {
   }
 
   // Step 3: Binary PDF / Image fetch via `alt=media`
-  if (params.answerDocxOnly || liveMeta.mimeType === 'application/pdf' || liveMeta.mimeType.startsWith('image/')) {
+  const presentation=params.prepareOnDevice && liveMeta.mimeType==='application/vnd.openxmlformats-officedocument.presentationml.presentation'
+  if (presentation || params.answerDocxOnly || liveMeta.mimeType === 'application/pdf' || liveMeta.mimeType.startsWith('image/')) {
     const mediaRes = await driveApiFetchWithRetry(
       `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(liveMeta.id)}?alt=media&supportsAllDrives=true`,
       params.accessToken,
@@ -1788,10 +1798,18 @@ export async function fetchAuthorizedDriveMaterialContent(params: {
       if (mediaRes.status === 401) throw new Error('AUTH_EXPIRED_401: 教材授權已過期，請恢復連線。');
       throw new Error(`讀取檔案內容失敗 (HTTP ${mediaRes.status})。`);
     }
+    if(params.prepareOnDevice&&Number(mediaRes.headers.get('content-length'))>48*1024**2)throw Error('檔案過大')
     const bytes = new Uint8Array(await mediaRes.arrayBuffer());
+    if(params.prepareOnDevice){
+      const confirm=await driveApiFetchWithRetry(
+        'https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(targetId)+'?fields=id,version,capabilities(canDownload)&supportsAllDrives=true',
+        params.accessToken,{resourceKeys:rkMap,fetchImpl:params.fetchImpl})
+      const meta=confirm.ok?await confirm.json():null
+      if(meta?.id!==targetId||meta.version!==liveMeta.version||meta.capabilities?.canDownload!==true)throw Error('教材版本或權限已變更')
+    }
     const sha256 = await computeBytesSha256(bytes);
     return {
-      mode: params.answerDocxOnly ? 'docx_bytes' : liveMeta.mimeType === 'application/pdf' ? 'pdf_bytes' : 'image_bytes',
+      mode: presentation?'pptx_bytes':params.answerDocxOnly ? 'docx_bytes' : liveMeta.mimeType === 'application/pdf' ? 'pdf_bytes' : 'image_bytes',
       fileId: liveMeta.id,
       fileName: params.item.name,
       mimeType: liveMeta.mimeType,

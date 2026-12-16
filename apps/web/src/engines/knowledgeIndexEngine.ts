@@ -14,7 +14,7 @@
  * 5. Background batch indexer with progress, pause/resume/cancel, and failed-item retry.
  */
 
-import {activeWindowsInventory} from './windowsCatalog';
+import {activeWindowsInventory,boundary} from './windowsCatalog';
 import * as pdfjsLib from 'pdfjs-dist';
 import {
   db,
@@ -74,11 +74,17 @@ export async function loadUnifiedDriveInventory(
   database: MedAtlasDatabase = db,
   storage?: Pick<Storage, 'getItem'>
 ): Promise<DriveInventoryReport | null> {
-  const existing = await database.driveInventories.get('singleton');
   if (database === db && typeof window !== 'undefined') {
-    const fromWindows = await activeWindowsInventory(existing);
-    if (fromWindows !== undefined) return fromWindows;
+    const b=boundary()
+    if(!b)return null
+    const row=await database.driveInventories.get('drive:'+b.scope)
+    const manual=row?.migratedFrom===b.match?row:undefined
+    const win=await activeWindowsInventory(manual)
+    if(b.match!==boundary()?.match)return null
+    if(win!==undefined)return win
+    return manual?.report as DriveInventoryReport??null
   }
+  const existing = await database.driveInventories.get('singleton');
   if (existing?.report) {
     return existing.report as DriveInventoryReport;
   }
@@ -117,6 +123,17 @@ export async function saveUnifiedDriveInventory(
   report: DriveInventoryReport,
   database: MedAtlasDatabase = db
 ): Promise<void> {
+  if(database===db && typeof window!=='undefined'){
+    const b=boundary()
+    if(!b||b.config.rootFolderId!==report.rootFolderId)return
+    await database.transaction('rw',database.driveInventories,async()=>{
+      if(boundary()?.match!==b.match)throw Error('教材範圍已變更')
+      await database.driveInventories.put({id:`drive:${b.scope}`,migratedFrom:b.match,updatedAt:report.scannedAt,report})
+      if(boundary()?.match!==b.match)throw Error('教材範圍已變更')
+    })
+    if(boundary()?.match===b.match)notifyInventoryListeners(report)
+    return
+  }
   await database.driveInventories.put({
     id: 'singleton',
     updatedAt: report.scannedAt || new Date().toISOString(),

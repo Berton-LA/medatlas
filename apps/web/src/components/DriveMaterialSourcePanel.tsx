@@ -364,6 +364,7 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
       }
       throw new Error('偵測到不同 Google 帳號（或另一分頁已切換帳號），已停止覆寫原教材庫設定。若要切換請點「重新授權／切換帳號」。');
     }
+    if(expected!==ident.accountKey)setInventory(null)
     setAccountKey(ident.accountKey);
     if (ident.displayName) setAccountLabel(ident.displayName);
     try {
@@ -502,8 +503,8 @@ export const DriveMaterialSourcePanel: React.FC<Props> = ({
         rootFolderLabel: rootCheck.name ?? '考古共筆彙整',
         authMode: 'drive_readonly',
         whitelistedExternalFolderIds: approvedIds,
-        selectedCourseFilter: selectedCourses.length > 0 ? selectedCourses : undefined,
-        previousInventory: inventory,
+        // Course selection is a display preference. New subjects belong in the inventory too.
+        previousInventory: resolvedAccountKey===accountKey ? inventory : null,
         concurrency: 3,
         controller,
         onProgress: (m) => setBusyMsg(m),

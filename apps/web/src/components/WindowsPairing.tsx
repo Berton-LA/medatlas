@@ -56,7 +56,8 @@ export function WindowsPairing() {
   }
   return <details className="card-subtle" style={{ maxWidth: '100%', overflowWrap: 'anywhere' }}>
     <summary>Windows 助手與自動更新教材清冊</summary>
-    <p className="small">首次配對後核准教材範圍。助手在 Windows 更新清冊，網站開啟時自動收件。下載原檔仍需教材庫授權。</p>
+    <p className="small"><a href="./MedAtlas-Windows-12.5.4.zip" download>下載 Windows 助手 12.5.4 · x64</a>　<a href="./MedAtlas-Windows-12.5.4.zip.sha256" target="_blank" rel="noreferrer">SHA-256</a></p>
+    <p className="small">核對雜湊後解壓至個人資料夾，開啟 MedAtlasWindowsSync.exe。先連結同步 B，配對時比對指紋。舊版請重新按「啟用教材清冊同步」核准原檔與索引。移除時取消登入自啟、撤銷配對、結束後移除程式。設定及教材會保留。</p>
     <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void check(false)}>檢查本機配對</button>
     <p role="status">{msg}</p>
     {linked && <div className="row" style={{flexWrap:'wrap'}}>

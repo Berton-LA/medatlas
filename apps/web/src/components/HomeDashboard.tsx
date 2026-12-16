@@ -26,6 +26,7 @@ import type {
 import { computeLabWeaknessAnalytics } from '../engines/labAtlasEngine';
 import { db } from '../db/medatlasDb';
 import { StudyPlan, type GoStudy } from './StudyPlan';
+import {DeviceLibrary} from './DeviceLibrary'
 import { WindowsPairing } from './WindowsPairing';
 import { googleAuthManager } from '../engines/googleAuthManager';
 
@@ -234,6 +235,7 @@ export const HomeDashboard: React.FC<Props> = ({
       {/* Stage 12.5: 3 Concise Daily Action Cards + Separated Device Statuses */}
       <section className="stack-sm" aria-label="今日學習與同步摘要">
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+          <DeviceLibrary />
           <WindowsPairing />
           <span className={`badge ${googleAuthManager.getSnapshot().materials_readonly.everAuthorized ? '' : 'badge-warn'}`}>
             網頁 Drive：{googleAuthManager.getSnapshot().materials_readonly.everAuthorized ? '曾授權，存取時再驗證' : '尚未連結'}

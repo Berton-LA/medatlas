@@ -1,3 +1,4 @@
+import {DeviceLibrary} from './DeviceLibrary'
 import type { SessionKey } from '../engines/slidePractice'
 import {AtlasDesk,type DeskPage} from './AtlasDesk'
 import { LabReview } from './LabReview'
@@ -958,6 +959,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
         }}/>}
       {subTab === 'gallery' && (
         <section className="stack-md">
+          <DeviceLibrary lab={selectedCourseId} practice={s=>setGalleryRound([s])}/>
           <div className="card row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
             <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
               <strong className="small">單元篩選：</strong>

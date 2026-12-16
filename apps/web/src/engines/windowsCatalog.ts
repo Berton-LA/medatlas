@@ -7,16 +7,16 @@ import {classifyMaterialCourse125,loadUserFolderCourseRules} from './courseRegis
 const opt='medatlas_windows_catalog_optin_v2';
 const account='medatlas_drive_account_key_local_v1';
 const root='medatlas_private_drive_folder_ref_local_only';
-function boundary() {
+export function boundary() {
   const accountKey=localStorage.getItem(account);
   const ref=drive.parseGoogleDriveFolderRef(localStorage.getItem(root)??'');
-  if(!accountKey?.startsWith('acct_')||!ref) return;
+  if(!accountKey?.startsWith('acct_')||accountKey.length<=5||!ref) return;
   const scope=drive.buildWhitelistScopeKey(accountKey,ref.folderId);
   const approvedFolders=drive.getActiveWhitelistedFolderIds(drive.loadScopedWhitelistStore(),scope).sort();
   const config={accountKey,rootFolderId:ref.folderId,approvedFolders,resourceKey:ref.resourceKey};
   return {scope,config,match:JSON.stringify([scope,approvedFolders])};
 }
-function enabled(){
+export function enabled(){
   const saved=localStorage.getItem(opt);
   if(!saved) return;
   const b=boundary();
@@ -60,7 +60,7 @@ export function windowsItem(e:WindowsDeltaEvent):drive.DriveInventoryItem{
     typeof canDownload!=='boolean'||!/^[a-zA-Z0-9_-]+$/.test(e.targetDriveId)||e.materialId!==e.targetDriveId||
     typeof e.version!=='string'||!Number.isSafeInteger(e.sizeBytes)||e.sizeBytes<0)throw Error('無效教材');
   const meta=drive.detectMaterialCategoryAndCredibility(folderPath,name);
-  const course=classifyMaterialCourse125({folderPath,fileName:name,userRules:loadUserFolderCourseRules(e.scope)});
+  const course=classifyMaterialCourse125({folderPath,fileName:name,scopeKey:e.scope,userRules:loadUserFolderCourseRules(e.scope)});
   const id=course.primaryCourseId;
   const courseBucket=id==='INF'||id==='PUL'||id==='INT'||id==='MUS'||id==='IMMUNO_MICRO'?id:drive.detectCourseBucket(folderPath,name);
   return {id:e.targetDriveId,name,folderPath,mimeType,canDownload,courseBucket,
@@ -99,6 +99,7 @@ async function sync(){
   const s=await status.json();
   if(s.isPaused)return '助手已暫停，請在 Windows 查看。';
   if(s.accountKey!==b.config.accountKey||s.rootFolderId!==b.config.rootFolderId)return '帳號或教材根目錄不符，停止收件。';
+  if(s.isSyncing)return '助手掃描中，稍後自動更新。';
   if(!s.lastSyncAt||s.lastError)return s.lastError?'助手上次更新失敗。請查看本機訊息。':'首次完整掃描尚未結束。';
   const gen=s.generation as number;
   if(String(gen)!==localStorage.getItem(opt+'_generation'))return '助手核准範圍已變更，請重新確認。';
@@ -130,6 +131,10 @@ async function sync(){
     await publish();
     localStorage.setItem(opt+'_updated',String(Date.now()));
   }
+  if(s.helperVersion && s.helperVersion!=='12.5.3'&&valid()&&!s.isSyncing){
+    const {readPrepared}=await import('./prepared')
+    await readPrepared(b,gen,valid,s.lastSyncAt)
+  }
   return '助手清冊 '+s.totalIndexedMaterials+' 筆，最後掃描 '+new Date(s.lastSyncAt).toLocaleString();
 }
 let running:Promise<string>|undefined;
@@ -139,13 +144,19 @@ export function receive(){
 export function watchWindowsCatalog(){
   const tick=()=>{try{if(enabled()&&!document.hidden)void receive().catch(()=>{});}catch{/* storage disabled */}};
   const update=(e:StorageEvent)=>{if(e.key===opt+'_updated'||e.key===opt||e.key===account||e.key===root)void publish().catch(()=>{});};
-  tick();
+  const auto=()=>{if(!document.hidden&&navigator.onLine&&localStorage.getItem('ma.prepare.direct')&&boundary()?.match===localStorage.getItem('ma.prepare.direct'))
+    void import('./prepared').then(p=>p.direct(false)).catch(()=>{})}
+  tick();auto();
+  window.addEventListener('online',auto)
+  document.addEventListener('visibilitychange',auto)
   const timer=setInterval(tick,90000);
   window.addEventListener('focus',tick);
   window.addEventListener('online',tick);
   window.addEventListener('storage',update);
   document.addEventListener('visibilitychange',tick);
   return ()=>{
+    window.removeEventListener('online',auto)
+    document.removeEventListener('visibilitychange',auto)
     clearInterval(timer);
     window.removeEventListener('focus',tick);
     window.removeEventListener('online',tick);

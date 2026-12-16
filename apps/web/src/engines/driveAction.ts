@@ -27,7 +27,7 @@ export function getExpectedMaterialAccountKey(): string | null {
 export function isMaterialAccountStillMatching(accountAtStart: string | null): boolean {
   if (!accountAtStart || accountAtStart === 'default_account') return true;
   const current = getExpectedMaterialAccountKey();
-  return !current || current === 'default_account' || current === accountAtStart;
+  return current === accountAtStart;
 }
 
 // Call only from an explicit remote action, after checking the local cache.
