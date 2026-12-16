@@ -1,3 +1,4 @@
+import {unsupportedCell} from './histologyEvidence'
 import Dexie from 'dexie'
 import type {Citation} from './atlasReference'
 import {getExpectedMaterialAccountKey} from './driveAction'
@@ -25,7 +26,7 @@ cache.version(2).stores({citations:'id,scope'})
 export const citations=cache.table<Citation,string>('citations')
 export const analysis=cache.table<Analysis,string>('analysis'),queue=cache.table<Queue,string>('queue'),entries=cache.table<Entry,string>('entries')
 export const archive=cache.table<Entry,number>('archive')
-export const fingerprint=(s:Spec)=>JSON.stringify([partition(s.courseId),s.sha256,s.driveVersion,s.imageBlob?.size,maskVersion(s),s.spotterSafety?.safe===false,pipeline])
+export const fingerprint=(s:Spec)=>JSON.stringify([partition(s.courseId),s.sha256,s.driveVersion,s.imageBlob?.size,maskVersion(s),s.spotterSafety?.safe===false,s.courseId==='histology'?pipeline+'-cell2':pipeline])
 export const jobId=(s:Spec)=>partition(s.courseId)+'/'+s.id
 export async function saveEntry(entry:Entry){
  if(entry.scope!==partition(entry.point.courseId))throw Error('帳號已變更')
@@ -138,6 +139,7 @@ export async function scan(s:Spec,model:LocalModel,digest:string,deep:boolean,si
    for(const hit of found){
     check()
     const pos=locate(b,hit.x,hit.y)
+    if(s.courseId==='histology'&&unsupportedCell(hit.name+' '+hit.zh,hit.clue))continue
     if(!isStructure(hit.name)||!hasEvidence(hit.clue)||protectedPins(pos))continue
     const same=a.targets.find(t=>norm(t.nameEn)===norm(hit.name)&&t.atlas?.levels.includes(hit.level)&&t.points.some(q=>Math.hypot(pos.u-q.u,pos.v-q.v)<.024))
     if(same)continue

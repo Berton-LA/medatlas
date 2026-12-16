@@ -10,9 +10,9 @@ export type View={rect:Rect;vec:Vec}
 export type Ref={id:string;book:string;file:string;page:number;hash:string;perceptual:string;label:string;views:View[]}
 export type Spot={name:string;rect:Rect;kind:'label'|'arrow'}
 export type Page={page:number;label:string;title:string;images:{hash:string;spots:Spot[]}[]}
-export type Library={id:string;scope:string;book:string;file:string;version:string;pages:Page[];refs:Ref[];revision:string}
+export type Library={id:string;scope:string;book:string;file:string;version:string;pack?:string;pages:Page[];refs:Ref[];revision:string}
 export type Match={label:string;page:number;score:number;other:number;votes:number;index:number;rect:Rect;reason:string;ref:string}
-export type Finding={id:string;scope:string;fingerprint:string;specimen:string;library:string;match?:Match;reason:string;targets:Target[];seconds:number}
+export type Finding={algorithm?:number;recheck?:Match;id:string;scope:string;fingerprint:string;specimen:string;library:string;match?:Match;reason:string;targets:Target[];seconds:number}
 
 export const fields:Rect[]=[{u:0,v:0,w:1,h:1},{u:.15,v:.15,w:.7,h:.7},
  ...[0,.25,.5].flatMap(u=>[0,.25,.5].map(v=>({u,v,w:.5,h:.5})))]
@@ -66,8 +66,12 @@ export function similarHash(a:string,b:string){
  return (BigInt('0x'+a)^BigInt('0x'+b)).toString(2).replaceAll('0','').length<=6
 }
 export function excludeRefs(lib:Library,hash:string,dhash:string){
- const same=new Set(lib.pages.filter(p=>p.images.some(im=>im.hash===hash)).map(p=>p.page))
- return lib.refs.filter(r=>!same.has(r.page)&&r.hash!==hash&&!similarHash(r.perceptual,dhash)&&labelKey(r.label))
+ const key=(book:string,page:number)=>book+'#'+page
+ const same=new Set(lib.pages.filter(p=>p.images.some(im=>im.hash===hash)).map(p=>key(lib.book,p.page)))
+ const packByHash=new Map(lib.refs.filter(r=>r.id?.startsWith('pack-')).map(r=>[r.hash,r]))
+ for(const r of lib.refs)if(r.hash===hash||similarHash(r.perceptual,dhash))same.add(key(r.book,r.page))
+ return lib.refs.filter(r=>!same.has(key(r.book,r.page))&&(r.id?.startsWith('pack-')||packByHash.get(r.hash)?.label!==r.label)&&labelKey(r.label)&&
+  (!r.id?.startsWith('pack-')||!lib.refs.some(t=>!t.id?.startsWith('pack-')&&t.hash===r.hash&&t.label!==r.label)))
 }
 export function unit(x:Vec){
  const len=Math.hypot(...x)
@@ -85,7 +89,8 @@ export function dot(a:Vec,b:Vec,start=0,end=a.length){
  for(let j=start;j<end;j++)sum+=a[j]*b[j]
  return sum
 }
-export function rank(views:View[],refs:Ref[]):Match|undefined{
+export function rank(views:View[],refs:Ref[],threeSites=false):Match|undefined{
+ if(threeSites&&views.length!==9)return
  if(views.length<3||new Set(refs.map(r=>labelKey(r.label))).size<3)return
  const groups=new Map<string,{score:number;index:number;ref:Ref;local:number[]}>()
  const winners=[{score:-2,label:''},{score:-2,label:''}]
@@ -102,6 +107,11 @@ export function rank(views:View[],refs:Ref[]):Match|undefined{
   }
   groups.set(k,g)
  }
+ // Three magnifications from the same centre count as one site. Apply the
+ // original absolute score and margin to the mean across independent centres.
+ if(threeSites)for(const g of groups.values()){
+  g.score=[0,3,6].reduce((sum,i)=>sum+Math.max(...g.local.slice(i,i+3)),0)/3
+ }
  const [a,b,...rest]=[...groups.values()].sort((x,y)=>y.score-x.score)
  const votes=a.local.filter((v,i)=>[b,...rest].every(t=>t.local[i]<v)).length
  const reason=a.score<.80?'相似度不足':a.score-b.score<.03?'前兩類過於接近':
@@ -113,14 +123,15 @@ export function rank(views:View[],refs:Ref[]):Match|undefined{
  return {label:a.ref.label,page:a.ref.page,ref:a.ref.id,score:a.score,other:b.score,votes,index:a.index,
   rect:best?.rect||fields[0],reason}
 }
-export function candidate(s:Spec,lib:Library,name:string,page:number,rect:Rect,source:'view'|'label'|'arrow',note:string):Target{
+export function candidate(s:Spec,lib:Library,name:string,page:number,rect:Rect,source:'view'|'label'|'arrow'|'focus',note:string,ref?:Ref):Target{
  const p=emptyPoint(s)
- const originKey=JSON.stringify([version,s.id,s.sha256,lib.book,source,labelKey(name),page,rect])
- return {...p,id:'ref-'+originKey,origin:source==='view'?'ai_suggested':'textbook_extension',nameEn:/[\u3400-\u9fff]/.test(name)?'':name,nameZh:/[\u3400-\u9fff]/.test(name)?name:'',
-  sourceRef:lib.file,sourcePageNum:page,points:[],identificationClues:'',acceptedRegions:[],
-  atlas:{...p.atlas!,originKey,source:source==='view'?'model':undefined,tier:5,levels:[source==='view'?'tissue':'structure'],pixelProof:false,
-   suggestion:{rect,source,book:lib.book},note}}
+ const book=ref?.book||lib.book
+ const originKey=JSON.stringify([version,s.id,s.sha256,book,source,labelKey(name),page,rect])
+ return {...p,id:'ref-'+originKey,origin:source==='view'||source==='focus'?'ai_suggested':'textbook_extension',nameEn:/[\u3400-\u9fff]/.test(name)?'':name,nameZh:/[\u3400-\u9fff]/.test(name)?name:'',
+  sourceRef:ref?.file||lib.file,sourcePageNum:page,points:[],identificationClues:'',acceptedRegions:[],
+  atlas:{...p.atlas!,originKey,source:source==='view'||source==='focus'?'model':undefined,tier:5,levels:[source==='view'?'tissue':'structure'],pixelProof:false,
+   suggestion:{rect,source,book},note}}
 }
 export function currentFinding(f:Finding,s:Spec,lib?:Library){
- return f.library===lib?.revision&&f.specimen===s.id&&f.fingerprint===fingerprint(s)
+ return f.algorithm===2&&f.library===lib?.revision&&f.specimen===s.id&&f.fingerprint===fingerprint(s)
 }

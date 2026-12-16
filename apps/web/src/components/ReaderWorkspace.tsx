@@ -117,6 +117,7 @@ interface Props {
   activePageNum: number;
   activeStep: 1 | 2 | 3 | 4 | 5;
   jumpToBookmark?: VideoBookmark | null;
+  relatedVideo?:(id:string)=>void;
   relatedQuestions?:(id:string,page:number)=>void;
   onSelectMaterial: (materialId: string, pageNum: number) => void;
   onChangeStep: (step: 1 | 2 | 3 | 4 | 5) => void;
@@ -148,7 +149,7 @@ export const ReaderWorkspace: React.FC<Props> = ({
   activePageNum,
   activeStep,
   jumpToBookmark,
-  onSelectMaterial,relatedQuestions,
+  onSelectMaterial,relatedQuestions,relatedVideo,
   onChangeStep,
   onSaveInkLayer,
   onSaveBookmark,
@@ -1713,6 +1714,7 @@ export const ReaderWorkspace: React.FC<Props> = ({
                           [{b.tag === 'teacher_emphasized' ? '老師強調' : b.tag === 'confused' ? '沒聽懂' : '想出題'}]
                         </strong>{' '}
                         {b.note || '（單手快速標記，無額外文字）'}
+                        {relatedVideo&&<button className="btn btn-sm" onClick={()=>relatedVideo(b.id)}>此書籤相關題庫</button>}
                       </span>
                     </div>
                   );

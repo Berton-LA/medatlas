@@ -31,7 +31,9 @@ export function Lens({s,targets=[],masks=[],cursor=[],onDraw,areas=false,raw=fal
   {url&&<img onLoad={e=>measure(e.currentTarget.naturalWidth/e.currentTarget.naturalHeight)} draggable={false} src={url} alt="作答影像" style={{width:'100%',display:'block'}}/>}
   <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" className="atl-over">
    {areas&&visible&&targets.map(t=>{const b=t.atlas?.suggestion?.rect
-    return b&&t.verificationStatus==='pending'?<rect key={'guide'+t.id} x={b.u*1000} y={b.v*1000} width={b.w*1000} height={b.h*1000} fill="none" stroke="#67e8f9" strokeDasharray="14 6" strokeWidth={5}/>:null})}
+    return b&&t.verificationStatus==='pending'?<g key={'guide'+t.id}>
+    {t.atlas?.suggestion?.source==='focus'&&<path transform={'translate('+((b.u+b.w/2)*1000)+' '+((b.v+b.h/2)*1000)+')'} stroke="#fef08a" strokeWidth={2} d="M-18 0H-3M3 0H18M0 -18V-3M0 3V18"/>}
+    <rect x={b.u*1000} y={b.v*1000} width={b.w*1000} height={b.h*1000} fill="none" stroke="#67e8f9" strokeDasharray="14 6" strokeWidth={t.atlas?.suggestion?.source==='focus'?1:5}/></g>:null})}
    {!raw&&[...s.annotations.filter(m=>m.kind==='answer_mask') as Rect[],...masks].map((b,i)=><rect key={i} x={b.u*1000-1} y={b.v*1000-1} width={b.w*1000+2} height={b.h*1000+2} fill="#172332"/>)}
    {visible&&targets.map((p,i)=>{
     const kind=forceMany?'arrow':markKind(p)

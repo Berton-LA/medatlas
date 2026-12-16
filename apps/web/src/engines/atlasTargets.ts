@@ -13,7 +13,7 @@ export const levels:Record<string,string>={
  matrix:'基質與纖維',space:'管腔與間隙',special:'特殊組織特徵',stain:'染色',spatial:'空間關係',function:'功能',other:'課程自訂'}
 export const markers={auto:'依層級',whole:'整圖',arrow:'單箭頭',circle:'圈點',box:'方框',polygon:'多邊形',line:'線段',dots:'多點',pair:'雙區域',many:'多箭頭'}
 export type Meta={
- suggestion?:{rect:Rect;source:'view'|'label'|'arrow';book:string}
+ suggestion?:{rect:Rect;source:'view'|'label'|'arrow'|'focus';book:string}
  levels:string[]; system?:string;parents?:string[];children?:string[];confused?:string[];typical?:string;sites?:string;condition?:string
  marker?:keyof typeof markers; difficulty?:string;stain?:string;tip?:string;scope?:string;history?:number
  source?:'material'|'human'|'model'; model?:string;digest?:string;version?:string;imageVersion?:string;originKey?:string

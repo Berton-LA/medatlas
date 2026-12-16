@@ -1,3 +1,4 @@
+import {microFocus} from './microFocus'
 import * as ort from 'onnxruntime-web/wasm'
 import wasm from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url'
 import {models,libraries,findings} from './tissueStore'
@@ -117,11 +118,45 @@ async function scan(s:Spec,lib:Library,signal:AbortSignal,f:Finding){
     match={...check,rect:match.rect};dual=true
    }
   }
+  // Resolve an ambiguous lead only after a separate multiscale review of three matrix regions.
+  const allowZoom=lib.pack&&match?.label==='Hyaline cartilage'&&match.reason==='前兩類過於接近'&&
+   match.votes>=10&&match.score>=.8&&!s.hasEmbeddedAnswerText
+  let zoomed=false
+  if(allowZoom&&match){
+   const seeds=microFocus(frame,match.label,masks)
+   if(seeds.length===3){
+    const rois=seeds.flatMap(({rect:r})=>[.32,.46,.6].map(d=>{
+     const w=d*Math.min(img.height/img.width,1),h=d*Math.min(img.width/img.height,1)
+     return {u:Math.max(0,Math.min(1-w,r.u+r.w/2-w/2)),v:Math.max(0,Math.min(1-h,r.v+r.h/2-h/2)),w,h}
+    }))
+    const check=rank(await describe(img,rois,signal,masks),refs,true)
+    f.recheck=check
+    if(check&&!check.reason&&check.label===match.label&&check.votes>=8){
+     match=check;zoomed=true
+    }
+   }
+  }
+  const ref=refs.find(r=>r.id===match?.ref)
+  // Additional views of one photograph never constitute independent specimens.
+  const peaks=match&&!match.reason&&ref&&!s.hasEmbeddedAnswerText?microFocus(frame,match.label,masks):[]
+  if(match&&!match.reason&&lib.pack){
+   const extra=ref?.id.startsWith('pack-')
+   if(extra&&!['Hyaline cartilage','Elastic cartilage','Ground bone'].includes(match.label)&&(match.votes<10||match.score-match.other<.05))match.reason='跨講義需更多組織特徵支持'
+   else if(match.votes<8)match.reason='跨講義視野共識不足'
+   else if(extra&&match.label==='Hyaline cartilage'&&!peaks.length)match.reason='未確認密集軟骨陷窩形態'
+   else if(extra&&match.label==='Decalcified bone')match.reason='脫鈣骨與其他組織需人工鑑別'
+  }
   f.match=match
   f.reason=match?.reason??'排除同頁與近重複圖片後，參考類別未滿三種'
   if(match&&!f.reason){
-   const note=(dual?'遮罩版與講義原圖各 11/11 視野一致 · 原圖指標 · ':'')+'DINOv2 跨頁相似視野 · p.'+match.page+' · 相似度 '+match.score.toFixed(3)+' · 領先 '+(match.score-match.other).toFixed(3)+' · '+match.votes+'/11 個視野支持。相似度不代表正確率。'
-   f.targets.push(candidate(s,lib,match.label,match.page,match.rect,'view',note))
+   const note=(zoomed?'全圖類別接近，另以三處基質各三個視野的最佳分數取平均複核 · ':'')+(dual?'遮罩版與講義原圖各 11/11 視野一致 · 原圖指標 · ':'')+'DINOv2 跨頁相似視野 · '+(ref?.file||lib.file)+' p.'+match.page+' · 相似度 '+match.score.toFixed(3)+' · 領先 '+(match.score-match.other).toFixed(3)+' · '+match.votes+(zoomed?'/9':'/11')+' 個視野支持。相似度不代表正確率。'
+   f.targets.push(candidate(s,lib,match.label,match.page,match.rect,'view',note,ref))
+   for(const peak of peaks){
+    const title=peak.name==='Cartilage lacuna'?'軟骨陷窩':'中央管'
+    const pos=peak.rect
+    const tip=title+'候選 · 由本張像素在亮區、周邊暗環和基質對比定位。中心 '+((pos.u+pos.w/2)*100).toFixed(2)+'% × '+((pos.v+pos.h/2)*100).toFixed(2)+'%。講義僅支持組織類別，請放大核對。'
+    f.targets.push(candidate(s,lib,peak.name,match.page,pos,'focus',tip,ref))
+   }
   }
   for(const p of lib.pages)for(const a of p.images.filter(im=>im.hash===hash))for(const {rect,name,kind} of a.spots){
    if(kind!=='arrow'||masks.some(m=>covers(m,{u:rect.u+rect.w/2,v:rect.v+rect.h/2},.006)))continue
@@ -139,7 +174,7 @@ export async function compare(src:Spec[],lib:Library,signal:AbortSignal,progress
   progress('正在比對 '+(i+1)+' / '+src.length)
   const old=await findings.get(id)
   if(old&&currentFinding(old,s,lib))continue
-  const f:Finding={id,scope:lib.scope,specimen:s.id,fingerprint:fingerprint(s),library:lib.revision,reason:'',targets:[],seconds:0}
+  const f:Finding={algorithm:2,id,scope:lib.scope,specimen:s.id,fingerprint:fingerprint(s),library:lib.revision,reason:'',targets:[],seconds:0}
   try{
    await scan(s,lib,signal,f);signal.throwIfAborted()
    const now=await db.labSpecimens.get(s.id)

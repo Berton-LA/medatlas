@@ -1,10 +1,11 @@
+import {questionCaption} from './histologyEvidence'
 // All coordinates refer to the full image, independent of CSS zoom and scroll.
 export type PixelFrame = Pick<ImageData, 'width' | 'height' | 'data'>
 export type SlideArrow = { u:number; v:number; x:number; y:number; w:number; h:number; number?:number }
 type Glyph = { x:number; y:number; w:number; h:number; color:number; pixels:number[]; stride:number }
 type Stamp = { digit:number; bits:Uint8Array }
 export function isStructure(value:unknown):value is string {
- if(typeof value!=='string'||value.length>90)return false
+ if(typeof value!=='string'||value.length>90||questionCaption(value))return false
  const s=value.normalize('NFKC').trim().toLowerCase().replace(/[\p{P}\s_]+/gu,' ').trim()
  return /[\p{L}]/u.test(s) && !/^(?:(?:center|centre|cyan ring|middle|structure|tissue|cell|organ|object|label|answer|arrow|point|region|area|unknown|unsure|test|placeholder|sample|image|question|number|target|histology|background|unidentified|none|null|n a|not sure|not visible|構造|組織|細胞|結構|未知|不確定|箭頭|題號|未辨識|答案|位置|標記|q|no|第)\s*(?:\d+|[a-z])?\s*題?|\d+\s*題|[a-z])$/u.test(s)
 }

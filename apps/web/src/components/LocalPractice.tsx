@@ -1,3 +1,4 @@
+import {evidenceHelp} from '../engines/histologyEvidence'
 import {visionBase} from './VisionConnection'
 import {VisionHelp} from './VisionHelp'
 import {allowCloudInference} from '../engines/aiPolicy'
@@ -149,7 +150,7 @@ function LocalOutput({model,s,image,inventory,masks,targets,useText,choose,repor
     {result.answers.length>1&&result.answers[0]?.name&&result.answers.every(a=>a.name===result.answers[0].name)&&<small>多支箭頭得到相同答案，請逐一核對原圖。</small>}
     {'repeated' in result&&result.repeated?<div>模型對所有針點重複同一段推測，已捨棄這次結果。請按「顯示原圖標字」核對，或切換模型重試。</div>:result.answers.map(a=><div key={a.label} style={{display:'grid',gap:4}}>
      <strong>{result.answers.length>1?a.label+' · ':''}{a.name?[a.zh,a.name].filter(Boolean).join(' / '):'形態證據不足，請對照教材。'}</strong>
-     {a.clue&&<span>{a.clue}</span>}
+     {a.clue&&<span>{a.clue}</span>}{!a.name&&s.courseId==='histology'&&<small>{evidenceHelp}</small>}
     </div>)}
     <small>{{cached:'已讀取本機快取',saved:'已保存在本機',uncertain:'證據不足，未保存',unsaved:'未保存，請檢查儲存空間'}[result.source]} · 以原始解答為準</small>
    </>}

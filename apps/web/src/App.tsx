@@ -71,7 +71,8 @@ export default function App() {
   const [agendaCourse,setAgendaCourse]=useState<import('./types/labModels').LabCourseId>()
   const [agendaSearch,setAgendaSearch]=useState('')
   const [labCenterSubTab, setLabCenterSubTab] = useState<LabCenterSubTab>('import_drive');
-  const [route,toBank]=useState<{page:number;status?:string;material?:string;at?:number}>()
+  const [specificSpecimen,toSpecimen]=useState<string>()
+  const [route,toBank]=useState<{page:number;status?:string;material?:string;at?:number;video?:string;slide?:string;digest?:string}>()
   const [qbankInitialMode, setQbankInitialMode] = useState<
     'study' | 'mock_exam' | 'wrong_review' | 'analytics'
   >('study');
@@ -490,7 +491,7 @@ export default function App() {
           <button
             id="nav-tab-lab-center"
             className={`nav-tab ${tab === 'lab_center' ? 'active' : ''}`}
-            onClick={() => setTab('lab_center')}
+            onClick={() => {toSpecimen(undefined);setTab('lab_center')}}
           >
             <Microscope size={16} /> 實驗與跑台
           </button>
@@ -547,7 +548,7 @@ export default function App() {
           <><DashboardLaunch props={{questions,examPapers,knowledgePoints,attempts,srsStates}} open={(page,status)=>{toBank({page,status});setTab('qbank')}}/>
           <HomeDashboard
             goStudy={(query,lab)=>{
-              setAgendaCourse(lab)
+              toSpecimen(undefined);setAgendaCourse(lab)
               if(lab){setLabCenterSubTab('gallery');setTab('lab_center')}
               else {setAgendaSearch(query);setTab('courses')}
             }}
@@ -581,7 +582,7 @@ export default function App() {
               setTab('labs');
             }}
             onOpenLabCenter={(sub) => {
-              setAgendaCourse(undefined)
+              toSpecimen(undefined);setAgendaCourse(undefined)
               setLabCenterSubTab(sub);
               setTab('lab_center');
             }}
@@ -622,7 +623,8 @@ export default function App() {
 
         {tab === 'lab_center' && (
           <MedicalLabCenter
-            initialCourse={agendaCourse}
+            initialCourse={agendaCourse} initialSpecimen={specificSpecimen}
+            relatedSlide={(slide,digest)=>{toBank({page:2,slide,digest});setTab('qbank')}}
             isOnline={isOnline}
             initialSubTab={labCenterSubTab}
             moexQuestions={questions}
@@ -646,7 +648,7 @@ export default function App() {
         )}
 
         {tab === 'reader' && (
-          <ReaderWorkspace relatedQuestions={(material,at)=>{toBank({page:2,material,at});setTab('qbank')}}
+          <ReaderWorkspace relatedVideo={video=>{toBank({page:2,video});setTab('qbank')}} relatedQuestions={(material,at)=>{toBank({page:2,material,at});setTab('qbank')}}
             isOnline={isOnline}
             materials={materials}
             versions={versions}
@@ -688,7 +690,7 @@ export default function App() {
         )}
 
         {tab === 'qbank' && (
-          <QuestionBankCenter route={route} stationCourse={id=>{setAgendaCourse(id as import('./types/labModels').LabCourseId);setLabCenterSubTab('gallery');setTab('lab_center')}}
+          <QuestionBankCenter route={route} stationCourse={(id,specimen)=>{toSpecimen(specimen);setAgendaCourse(id as import('./types/labModels').LabCourseId);setLabCenterSubTab('gallery');setTab('lab_center')}}
             questions={questions}
             examPapers={examPapers}
             knowledgePoints={knowledgePoints}

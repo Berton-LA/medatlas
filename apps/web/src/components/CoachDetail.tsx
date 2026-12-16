@@ -1,3 +1,4 @@
+import {CoachLinks} from './CoachLinks'
 import {useState} from 'react'
 import {type Row,type Journal,sources,stat,confidence,uniq} from '../engines/coach'
 import {terms} from '../engines/coachQuery'
@@ -46,6 +47,7 @@ export function Detail({r,text,j,save,props,after=false,more}:{r:Row;text:string
  <p>作答 {history.length} 次 · 正確 {stat(history)} · 答錯 {misses.length} 次 · {r.mastered?'延遲通過':note.corrected?'已訂正，待複習':'待鞏固'} · 下次 {r.due?new Date(r.due).toLocaleDateString():'未排程'}</p>
  {misses.length>0&&<small>首次答錯 {new Date(misses[0].createdAt).toLocaleString()} · 最近答錯 {new Date(misses.at(-1)!.createdAt).toLocaleString()}</small>}
  <details><summary>作答紀錄 · 舊版預設值不列入量測</summary>{history.map(a=><p key={a.id}>{new Date(a.createdAt).toLocaleString()}　{a.selectedLabels.join('')||'未答'}　{a.pointsEarned}/{a.pointsPossible}　{['未知','猜測','有印象','非常確定'][confidence(a)||0]}　{a.measured?(a.durationMs/1000).toFixed(1)+' 秒':'舊紀錄，時間與預設信心未驗證'}</p>)}</details>
+ {!r.hold&&<CoachLinks key={q.id} props={props} id={q.id} note={note} save={save}/>}
  {reveal&&<Variant r={r} save={save}/>}
  <NoteEditor id={q.id} j={j} save={save}/>
  </div>

@@ -1,3 +1,4 @@
+import {unsupportedCell} from './histologyEvidence'
 import type { LabSlideSpecimen as Spec, LabExtendedSpotterPoint as Point, LabImageAnnotation as Mask, LabOspeQuestion } from '../types/labModels'
 import {practiceImage} from './ospeCourses'
 import {getExpectedMaterialAccountKey} from './driveAction'
@@ -47,7 +48,8 @@ export function mergeCandidates(spec:Spec,points:Point[],sheet?:Sheet,pack?:Pack
  const terms=[...labels,...(batch?.labels||[])].map(h=>norm(h.name)).filter(Boolean)
  const pins:Candidate[]=[]
  for(const h of [...labels,...(batch?.pins||[])] as Candidate[]){
-  if(!h.pin||!isStructure(h.name)||h.clue?.includes("位置未核對"))continue
+  if(spec.courseId==='histology'&&!labels.includes(h)&&unsupportedCell(h.name+' '+(h.zh||''),h.clue||''))continue
+   if(!h.pin||!isStructure(h.name)||h.clue?.includes("位置未核對"))continue
   const [u,v]=h.pin
   if(!validPin({u,v})||hasDuplicate(points,h.name,{u,v})||pins.some(a=>norm(a.name)===norm(h.name)&&a.pin&&Math.hypot(a.pin[0]-u,a.pin[1]-v)<.012))continue
   const name=norm(h.name)

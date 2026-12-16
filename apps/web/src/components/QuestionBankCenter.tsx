@@ -42,8 +42,8 @@ import { MOEX_MIN_ROC_YEAR, getCurrentTaipeiRocYear } from '../engines/moexExamE
 import { MoexOfficialImportPanel } from './MoexOfficialImportPanel';
 
 export interface Props {
-  stationCourse?:(id:string)=>void;
-  route?:{page:number;status?:string;material?:string;at?:number};
+  stationCourse?:(id:string,specimen?:string)=>void;
+  route?:{page:number;status?:string;material?:string;at?:number;video?:string;slide?:string;digest?:string};
   questions: Question[];
   examPapers: ExamPaper[];
   knowledgePoints: KnowledgePoint[];

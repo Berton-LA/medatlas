@@ -40,7 +40,10 @@ function mockServer(){
   if(url===local+'show')return Response.json(info)
   if(url!==local+'generate')throw Error('external call')
   requests.push(String(options.body))
-  return Response.json({done_reason:'stop',model:JSON.parse(String(options.body)).model,response:JSON.stringify(response)})
+  const req=JSON.parse(String(options.body))
+  const withLabels=req.format?.properties?.A?.required?.includes('caption')
+  const mock=withLabels?Object.fromEntries(Object.entries(response).map(([label,a])=>[label,{...a,caption:a.name}])):response
+  return Response.json({done_reason:'stop',model:req.model,response:JSON.stringify(mock)})
  })
  vi.stubGlobal('fetch',send)
  return {requests,send}
@@ -87,6 +90,18 @@ it('pairs CBA once and reuses the cache offline, separating model, image, mask, 
  expect(requests).toHaveLength(6)
  await clearResults()
  expect((await localAnswer(model,input,image,signal)).source).toBe('saved')
+})
+it('withholds a question stem, unsupported cell guesses and blank captions without caching them',async()=>{
+ const {send}=mockServer()
+ const params={s,targets:[{kind:'original' as const,u:.67,v:.26}],masks,useText:true}
+ for(const [caption,name] of [['52.細胞名稱','neuroblast'],['','Sample structure'],['neuroblast','neuroblast'],['Cell name','Podocyte'],['腎皮質','Sample structure']]){
+  send.mockResolvedValueOnce(Response.json(info)).mockResolvedValueOnce(Response.json({done_reason:'stop',model,
+   response:JSON.stringify({A:{...sample,name,caption,clue:'a single cell with a prominent nucleus and cytoplasmic granules'}})}))
+  const result=await localAnswer(model,params,image,signal)
+  expect(result.source).toBe('uncertain')
+  expect(result.answers[0].name).toBe('')
+ }
+ expect(send).toHaveBeenCalledTimes(10)
 })
 it('rejects cloud-backed models, unknown names and non-vision servers before any image transfer',async()=>{
  const {send,requests}=mockServer()

@@ -1,3 +1,4 @@
+import {unsupportedCell} from '../engines/histologyEvidence'
 import type {LabSlideSpecimen as Spec} from '../types/labModels'
 import type {Candidate} from '../engines/labReview'
 import {norm, covers, safeForNewTarget} from '../engines/labReview'
@@ -57,6 +58,7 @@ export async function blindCheck(s:Spec,img:HTMLImageElement,p:XY,known:string[]
  await checkLocal(model,signal)
  const a=await observe(s,model,markedView(img,p,false,masks),signal)
  const b=await observe(s,model,markedView(img,p,true,masks,false),signal,true)
+ if(s.courseId==='histology'&&[a,b].some(o=>unsupportedCell(o.name+' '+o.zh,o.clue)))return {status:'資料不足' as const,name:'',zh:'',differential:'',clue:'需以已核對原解答確認細胞類別。'}
  return compareViews(a,b,known)
 }
 export async function discover(s:Spec,img:HTMLImageElement,model:LocalModel,signal:AbortSignal,verified:import('../types/labModels').LabExtendedSpotterPoint[]){

@@ -1,3 +1,4 @@
+import {unsupportedCell} from '../engines/histologyEvidence'
 import {visionPost} from './VisionConnection'
 import { findArrows,hasEvidence,isStructure,pinIssue,type PixelFrame } from '../engines/slideMarks'
 import {ospeCourses} from '../engines/ospeCourses'
@@ -45,6 +46,7 @@ export function screenFindings(result:Findings,frame:PixelFrame,course:LabCourse
  const arrows=ospeCourses[course].arrows?findArrows(frame,false):[]
  const seen:Pin[]=[]
  const pins=result.pins.filter(p=>{
+  if(course==='histology'&&unsupportedCell(p.name,p.clue||''))return false
   if(!p.pin||!isStructure(p.name)||!hasEvidence(p.clue)||pinIssue(frame,...p.pin,arrows,course==='physiology'))return false
   const [u,v]=p.pin
   if(seen.some(([x,y])=>Math.hypot(x-u,y-v)<.012))return false

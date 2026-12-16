@@ -1,3 +1,4 @@
+import {sensitiveType} from './histologyEvidence'
 import Dexie from 'dexie'
 import {loadUnifiedDriveInventory} from './knowledgeIndexEngine'
 import {db} from '../db/medatlasDb'
@@ -60,7 +61,7 @@ export async function digest(value:unknown){
  return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('')
 }
 export const lessonKey=(l:Lesson,model:LocalModel,reading:Reading,account=getExpectedMaterialAccountKey())=>
- digest([l.spec?'lesson-v5':'lesson-v6',account,model,l.id,l.prompt,l.answer,l.source,l.principle,l.contrast,l.material,reading,l.pin,l.guide,...(l.practiceObservation?[l.practiceObservation]:[])])
+ digest([l.spec?.courseId==='histology'?'lesson-h6':l.spec?'lesson-v5':'lesson-v6',account,model,l.id,l.prompt,l.answer,l.source,l.principle,l.contrast,l.material,reading,l.pin,l.guide,...(l.practiceObservation?[l.practiceObservation]:[])])
 export type Explanation={key:string;text:string;observation:string;evidenceOnly?:boolean}
 
 // A rejected visual observation must never be turned into a plausible explanation,
@@ -68,7 +69,7 @@ export type Explanation={key:string;text:string;observation:string;evidenceOnly?
 export function checkImageLesson(l:Lesson,row:Explanation):Explanation{
  if(!l.spec)return row
  const conflict=/來源衝突/.test(row.observation)
- const missing=/資料不足|不採用本次圖像推測/.test(row.observation)||
+ const missing=(l.spec.courseId==='histology'&&sensitiveType(row.observation)&&!row.observation.startsWith('使用已核對'))||/資料不足|不採用本次圖像推測/.test(row.observation)||
   !!l.pin&&!l.practiceObservation&&!row.observation.startsWith('全圖與局部複核（待核對）')
  if(!conflict&&!missing&&!row.evidenceOnly)return row
  return {key:row.key,evidenceOnly:true,observation:conflict?'來源衝突 · 不採用本次圖像推測。':'影像證據不足 · 不採用本次圖像推測。',

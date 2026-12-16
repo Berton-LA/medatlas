@@ -46,8 +46,9 @@ function Hub({props,j,classic}:{props:Props;j:Journal;classic:()=>void}){
  const {questions,examPapers,knowledgePoints,attempts,srsStates,deviceId}=props
  const save:Save=async c=>{try{await write(deviceId,c);tell('已儲存')}catch(e){tell('儲存失敗 · '+e);throw e}}
  const rows=useMemo(()=>pending?[]:catalogue(questions,examPapers,knowledgePoints,attempts,srsStates,j),[questions,examPapers,knowledgePoints,attempts,srsStates,j,pending])
+ const [media,filterMedia]=useState(route?.video||route?.slide)
  const [linked,link]=useState(route?.material)
- const regular=useMemo(()=>rows.filter(r=>!r.hold&&(!linked||r.q.sourceMaterialId===linked&&(!r.q.sourcePageNum||r.q.sourcePageNum===route?.at)||r.note.ref?.id===linked&&r.note.ref.page===route?.at)),[rows,linked,route?.at])
+ const regular=useMemo(()=>rows.filter(r=>!r.hold&&(!media||(route?.video?r.q.linkedBookmarkId===media||r.note.video===media:r.note.slide?.id===media&&r.note.slide.hash===route?.digest))&&(!linked||r.q.sourceMaterialId===linked&&(!r.q.sourcePageNum||r.q.sourcePageNum===route?.at)||r.note.ref?.id===linked&&r.note.ref.page===route?.at)),[rows,linked,route?.at,media,route?.video,route?.digest])
  const courses=useMemo(()=>uniq(regular.flatMap(r=>r.courses)),[regular]),chapters=useMemo(()=>uniq(regular.flatMap(r=>r.chapters)),[regular])
  const q=useDeferredValue(query)
  const filtered=useMemo(()=>select(regular.filter(r=>!subset||subset.has(r.q.id)),q),[q,regular,subset])
@@ -83,6 +84,7 @@ function Hub({props,j,classic}:{props:Props;j:Journal;classic:()=>void}){
  const limit=20
  return <section className="coach card stack-sm">
  <div className="cbar cnav">{tabs.map((v,i)=><button key={i} aria-pressed={tab===i} onClick={()=>go(i)}>{v}</button>)}<button onClick={classic}>原題庫與國考匯入</button></div>
+ {media&&<div>{route?.video?'影片書籤':'指定切片'}相關題庫 · {regular.length} 題 <button onClick={()=>filterMedia(undefined)}>解除連結範圍</button></div>}
  {linked&&<div>教材 p.{route?.at} · 含同教材尚無頁碼的候選 <button onClick={()=>link(undefined)}>解除教材範圍</button></div>}
  {msg&&<div role="status">{msg}</div>}
  {tab===7?<History j={j} props={props} active={active} open={review} save={save} start={r=>void start(r,false,true)} similar={similar}/>:tab===6?

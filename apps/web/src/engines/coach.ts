@@ -22,7 +22,7 @@ export const date=(t:string|number)=>new Date(t).toLocaleDateString('sv-SE',{tim
 export const stat=(a:Attempt[])=>pct(a.filter(earned).length,a.filter(x=>x.creditType!=='bonus_all_credit').length)
 export function median(xs:number[]){const a=xs.slice().sort((x,y)=>x-y);return a.length?(a[a.length>>1]+a[(a.length-1)>>1])/2:0}
 export type Tag={id:string;name:string;color:string;merge?:string;removed?:boolean}
-export type Note={ref?:{id:string;page:number;title:string};variant?:{question:string;answer:string;model:string};station?:{image:string;point:string;title:string;course:string};manual:string[];text:string;paths:string[];why:string[];corrected?:string;links?:string[];previous?:string[]}
+export type Note={video?:string;slide?:{id:string;course:string;title:string;hash:string}|null;ref?:{id:string;page:number;title:string};variant?:{question:string;answer:string;model:string};station?:{image:string;point:string;title:string;course:string};manual:string[];text:string;paths:string[];why:string[];corrected?:string;links?:string[];previous?:string[]}
 export type Answer={selected:string[];ms:number;confidence:Attempt['confidence'];flag?:boolean;opened?:number}
 export type Sheet={id:string;name:string;self:boolean;start:number;end?:number;scope:string;index:number;questions:Question[];answers:Answer[];paused?:boolean;finished?:number;revision:number;paths:string[][]}
 export type Prefs={size:number;minutes:number;weights:number[];exam:string;target:number;quotas:string;weighted:boolean}
@@ -144,7 +144,7 @@ export function catalogue(questions:Question[],papers:ExamPaper[],points:Knowled
   const priority=facts.reduce((a,x,i)=>a+x*j.prefs.weights[i],0)*(mastered?.15:1)
   const auto=[history.some(high)&&'高信心答錯',history.some(guess)&&'猜對但不熟',misses.length>1&&'反覆答錯',mastered&&'已經精熟'].filter((x):x is string=>!!x)
   const manual=uniq(note.manual.map(id=>tags.get(id)||''))
-  const words=[q.stem,...q.options.flatMap(o=>[o.text,o.explanation]),paper?.title,paper?.year,paper?.termOrSession,q.yearSessionLabel,q.originalNumber,q.subject,sources[q.sourceCategory],q.scoringRule.sourceRef,q.scoringRule.officialNote,...paths,...concepts,...kp.flatMap(k=>k.keyTermsEn),...manual,...auto,note.text,note.ref?.title,note.ref?.page,...note.why,q.sourceMaterialId].join(' ').normalize('NFKC').toLowerCase()
+  const words=[q.stem,...q.options.flatMap(o=>[o.text,o.explanation]),paper?.title,paper?.year,paper?.termOrSession,q.yearSessionLabel,q.originalNumber,q.subject,sources[q.sourceCategory],q.scoringRule.sourceRef,q.scoringRule.officialNote,...paths,...concepts,...kp.flatMap(k=>k.keyTermsEn),...manual,...auto,note.text,note.ref?.title,note.ref?.page,note.slide?.title,...note.why,q.sourceMaterialId].join(' ').normalize('NFKC').toLowerCase()
   const usable=q.reviewStatus==='approved'&&q.options.length>1&&(q.scoringRule.type==='all_credit'||q.scoringRule.acceptedOptionLabels.length>0)
   return {q,paper,note,paths,courses,chapters,concepts,history,misses,last,lastWrong,delayed,mastered,due,frequency,priority,auto,manual,words,usable,hold:!!paper?.holdoutForMock,why:dimensions.filter((_,i)=>facts[i]>0&&j.prefs.weights[i]>0)}
  })

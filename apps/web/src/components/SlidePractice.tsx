@@ -3,6 +3,7 @@ import type {LabSlideSpecimen as Spec,LabOspeQuestion,LabExtendedSpotterPoint} f
 import {ExplanationCard} from './ExplanationCard'
 import {ospeCourses} from '../engines/ospeCourses'
 import {keyFor} from '../engines/labReview'
+import {questionCaption} from '../engines/histologyEvidence'
 import {LocalSetup,LocalResults,type Choice,type PracticeReading} from './LocalPractice'
 import {inspectCard,readPrintedLabel,type Card} from './qwenPractice'
 import {type PracticeMask,type AuditIssue} from '../engines/practiceMasks'
@@ -139,7 +140,8 @@ function PracticeImage({useText,model,round,points,inventory,card,questions,shee
  const useKey=local&&!hint&&!compare&&targets.length>0&&targets.every(t=>!!t.answer?.trim())
  const waiting=local&&!useKey&&!reading?.result&&!reading?.error
  const visual=local?reading?.result?.answers[index]:undefined
- const corrected=correction[index]?.trim()
+ const entry=correction[index]?.trim(),stem=s.courseId==='histology'&&!!entry&&questionCaption(entry)
+ const corrected=stem?'':entry
  const observation=corrected?'使用自行訂正的名稱，未採用模型看圖推測。':target?.answer?'使用已核對的名稱，未採用模型看圖推測。':
   visual?.name?'本機推測（待核對） · '+[visual.zh,visual.name].filter(Boolean).join(' / ')+' · '+visual.clue:
   local&&reading?.result?'資料不足 · 本次沒有可用的圖像線索。':undefined
@@ -222,7 +224,7 @@ function PracticeImage({useText,model,round,points,inventory,card,questions,shee
    </div>}
    {!blocked&&!bad&&<div className="stack-xs">
     <label>自行訂正{multiple?' · '+letter(index):''} <input placeholder="本輪訂正，不計分" value={correction[index]||''} onChange={e=>correct({...correction,[index]:e.target.value})}/></label>
-    {waiting&&!target?.answer&&!corrected?<small>完成看圖後即可展開中文解析。若原圖已有標字，可取消判讀，直接填入「自行訂正」後解析。</small>:
+    {stem?<small role="alert">此欄需要已核對的構造名稱，不能用題號或提問生成解析。</small>:waiting&&!target?.answer&&!corrected?<small>完成看圖後即可展開中文解析。若原圖已有標字，可取消判讀，直接填入「自行訂正」後解析。</small>:
     local&&!visual?.name&&!corrected&&!target?.answer&&!hint?<small>沒有可靠的判讀結果。請按「顯示原圖標字」，把要解釋的名稱填入「自行訂正」，即可產生中文解析。</small>:
     <ExplanationCard initialModel={reading?.model||model||undefined} lesson={{
      practiceObservation:observation,
@@ -253,7 +255,7 @@ function ReadLabel({image,masks,tag,waiting,apply,model}:{image:HTMLImageElement
   try{
    const text=await readPrintedLabel(model,canvas,c.signal)
    if(job.current===c){offer(text);set('請和原圖核對後再套用。')}
-  }catch{if(job.current===c)set(c.signal.aborted?'已取消':'讀取失敗，請確認模型連線或直接輸入原圖標字。')}
+  }catch(e){if(job.current===c)set(c.signal.aborted?'已取消':e instanceof Error&&e.message.includes('題幹')?e.message:'讀取失敗，請確認模型連線或直接輸入原圖標字。')}
   finally{if(job.current===c){job.current=null;lock(false)}}
  }
  return <details style={{padding:'6px 0'}}><summary>用原圖標字解析 {tag}（僅限本機）</summary>

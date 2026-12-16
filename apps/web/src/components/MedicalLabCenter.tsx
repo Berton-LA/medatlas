@@ -67,6 +67,8 @@ import { buildPdfCompletenessReport } from '../engines/pdfCompletenessEngine';
 interface Props {
   isOnline: boolean;
   initialCourse?: LabCourseId;
+  initialSpecimen?: string;
+  relatedSlide?:(id:string,hash:string)=>void;
   initialSubTab?: 'import_drive' | 'gallery' | 'ospe' | 'compare' | 'offline_pack' | 'grants_videos';
   moexQuestions?: Question[];
   examPapers?: ExamPaper[];
@@ -111,7 +113,7 @@ const CompareSpecimenTile: React.FC<{ specimen: LabSlideSpecimen; onRemove: () =
 
 export const MedicalLabCenter: React.FC<Props> = ({
   isOnline,
-  initialCourse='histology',
+  initialCourse='histology',initialSpecimen,relatedSlide,
   initialSubTab = 'gallery',
   moexQuestions = [],
   examPapers = [],
@@ -138,7 +140,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
   const [inventory, setInventory] = useState<DriveInventoryReport | null>(null);
 
   // Selected specimen in gallery & 2-4 side-by-side comparison IDs
-  const [activeSpecimenId, setActiveSpecimenId] = useState<string>('');
+  const [activeSpecimenId, setActiveSpecimenId] = useState<string>(initialSpecimen||'');
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [pinsOnly, setPinsOnly] = useState(false);
   const [galleryStatusFilter, setGalleryStatusFilter] = useState<'all' | 'pending' | 'verified' | 'missing_mask' | 'no_pins'>('all');
@@ -1061,6 +1063,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
                 </div>
               </div>
 
+                {relatedSlide&&activeSpecimen?.sha256&&<button className="btn btn-sm" onClick={()=>relatedSlide(activeSpecimen.id,activeSpecimen.sha256!)}>本張切片相關題庫</button>}
                 {supportsOspe(selectedCourseId)&&activeSpecimen&&<LabReview key={selectedCourseId} specimen={activeSpecimen} inventory={inventory} practiceKey={practiceKey} questions={courseQuestions}
                   queue={filteredCourseSpecimens.filter(s=>galleryBatchIds.includes(s.id))} attempts={courseAttempts} extendedPoints={extendedPoints}
                   onSelect={setActiveSpecimenId} onRefresh={reloadLabDb}/>}
