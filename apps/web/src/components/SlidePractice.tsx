@@ -135,6 +135,9 @@ function PracticeImage({useText,model,round,points,inventory,card,questions,shee
  const [original,toggleOriginal]=useState(false)
  const [reading,report]=useState<PracticeReading>()
  const local=!!model&&!round&&!blocked&&!bad
+ const [compare,requestComparison]=useState(false)
+ const useKey=local&&!hint&&!compare&&targets.length>0&&targets.every(t=>!!t.answer?.trim())
+ const waiting=local&&!useKey&&!reading?.result&&!reading?.error
  const visual=local?reading?.result?.answers[index]:undefined
  const corrected=correction[index]?.trim()
  const observation=corrected?'使用自行訂正的名稱，未採用模型看圖推測。':target?.answer?'使用已核對的名稱，未採用模型看圖推測。':
@@ -195,8 +198,9 @@ function PracticeImage({useText,model,round,points,inventory,card,questions,shee
    {expose&&!bad&&!blocked&&image.current&&<SourceLabels image={image.current} targets={targets} arrows={arrows} masks={autoMasks}/>}
    {expose&&local&&model&&s.courseId==='histology'&&image.current&&autoMasks.length>0&&
     <ReadLabel key={index} image={image.current} model={reading?.model||model} masks={autoMasks}
-     tag={letter(index)} waiting={!reading?.result&&!reading?.error} apply={text=>correct(prev=>({...prev,[index]:text}))}/>}
-   {!round&&model&&ready&&!bad&&!blocked&&<LocalResults report={report} key={model} useText={useText} model={model} s={s} image={image} targets={targets} masks={autoMasks} inventory={inventory}/>}
+     tag={letter(index)} waiting={waiting} apply={text=>correct(prev=>({...prev,[index]:text}))}/>}
+   {useKey&&<div>本圖已有核對答案，直接顯示，不必等待 AI。 <button type="button" className="btn btn-sm" onClick={()=>requestComparison(true)}>另用本機 AI 判讀</button></div>}
+   {!useKey&&!round&&model&&ready&&!bad&&!blocked&&<LocalResults report={report} key={model} useText={useText} model={model} s={s} image={image} targets={targets} masks={autoMasks} inventory={inventory}/>}
    {round&&(blocked||bad?<small>此圖的遮罩或影像檢查未通過，未傳給 Gemini。</small>:
     <GeminiAnswers s={s} inventory={inventory} round={round} image={image} targets={targets} masks={autoMasks}/>)}
    {hint?<><strong>AI 候選（{hint.status||'待核對'}） · {hint.name}</strong><div>{hint.clue}</div></>:<>
@@ -218,7 +222,7 @@ function PracticeImage({useText,model,round,points,inventory,card,questions,shee
    </div>}
    {!blocked&&!bad&&<div className="stack-xs">
     <label>自行訂正{multiple?' · '+letter(index):''} <input placeholder="本輪訂正，不計分" value={correction[index]||''} onChange={e=>correct({...correction,[index]:e.target.value})}/></label>
-    {local&&!reading?.result&&!reading?.error?<small>完成看圖後即可展開中文解析。若原圖已有標字，可取消判讀，直接填入「自行訂正」後解析。</small>:
+    {waiting&&!target?.answer&&!corrected?<small>完成看圖後即可展開中文解析。若原圖已有標字，可取消判讀，直接填入「自行訂正」後解析。</small>:
     local&&!visual?.name&&!corrected&&!target?.answer&&!hint?<small>沒有可靠的判讀結果。請按「顯示原圖標字」，把要解釋的名稱填入「自行訂正」，即可產生中文解析。</small>:
     <ExplanationCard initialModel={reading?.model||model||undefined} lesson={{
      practiceObservation:observation,

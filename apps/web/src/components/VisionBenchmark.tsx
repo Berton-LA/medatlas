@@ -4,6 +4,7 @@ import {eligiblePoints,legacyPracticePoints,norm} from '../engines/labReview'
 import {getExpectedMaterialAccountKey} from '../engines/driveAction'
 import {localAnswer,type BlindRun} from './qwenPractice'
 import {letter} from '../engines/practiceTargets'
+import type {LocalModel} from './labVision'
 import {ServiceError} from './VisionConnection'
 
 type Page={s:Spec;points:Point[]}
@@ -21,7 +22,7 @@ export function matchBlind(p:Point,name:string){
  const ref=p.nameEn.trim()||p.nameZh.trim()
  return !!name.trim()&&[ref,...p.aliases].some(v=>norm(v)===norm(name))
 }
-async function measure({s,points}:Page,page:number,edge:Edge,signal:AbortSignal,status:(v:string)=>void):Promise<Row>{
+async function measure(model:LocalModel,{s,points}:Page,page:number,edge:Edge,signal:AbortSignal,status:(v:string)=>void):Promise<Row>{
  const start=performance.now()
  const img=new Image(),url=URL.createObjectURL(s.imageBlob!)
  const cancel=()=>img.removeAttribute('src')
@@ -35,7 +36,7 @@ async function measure({s,points}:Page,page:number,edge:Edge,signal:AbortSignal,
   const masks=s.annotations.filter(a=>a.kind==='answer_mask').map(({u,v,w,h})=>({u,v,w:w!,h:h!}))
   const targets=points.map(p=>({u:p.points[0].u,v:p.points[0].v,kind:'verified' as const}))
   let detail=''
-  const res=await localAnswer('qwen3-vl:2b',{s,masks,targets,useText:false},img,signal,true,
+  const res=await localAnswer(model,{s,masks,targets,useText:false},img,signal,true,
    n=>status(n?'已輸出 '+n+' 字元':'模型讀圖中'),{edge,timing:(...ms)=>{detail=ms.map(x=>(x/1000).toFixed(1)).join(' / ')}})
   const results=points.map((p,i)=>{
    const name=res.answers[i].name
@@ -49,12 +50,13 @@ async function measure({s,points}:Page,page:number,edge:Edge,signal:AbortSignal,
 }
 export function VisionBenchmark({specimens,points}:{specimens:Spec[];points:Point[]}){
  const pages=blindPages(specimens,points)
+ const [model,choose]=useState<LocalModel>('qwen3-vl:2b')
  const [rows,setRows]=useState<Row[]>([]),[message,status]=useState(''),[busy,setBusy]=useState(false)
  const job=useRef<AbortController|null>(null)
  const account=getExpectedMaterialAccountKey()
  useEffect(()=>()=>{job.current?.abort();job.current=null},[account])
  if(!pages.length)return null
- async function run(){
+ async function run(compare=false){
   if(job.current)return
   const c=job.current=new AbortController()
   const assertCurrent=()=>{
@@ -64,14 +66,14 @@ export function VisionBenchmark({specimens,points}:{specimens:Spec[];points:Poin
   setRows([]);setBusy(true)
   try{
    for(const [i,p] of pages.entries()){
-    for(const edge of (i%2?[1024,672]:[672,1024]) as Edge[]){
+    for(const edge of (compare?(i%2?[1024,512]:[512,1024]):[512]) as Edge[]){
      assertCurrent()
      const report=(v:string)=>{if(!c.signal.aborted)status('第 '+(i+1)+' / '+pages.length+' 張 · '+edge+' px · '+v)}
      report('準備遮字圖')
      const start=performance.now()
      const tick=setInterval(()=>report('已等待 '+Math.round((performance.now()-start)/1000)+' 秒'),2000)
      try{
-      const row=await measure(p,i+1,edge,c.signal,report)
+      const row=await measure(model,p,i+1,edge,c.signal,report)
       assertCurrent()
       setRows(prev=>[...prev,row])
      }catch(e){
@@ -89,11 +91,15 @@ export function VisionBenchmark({specimens,points}:{specimens:Spec[];points:Poin
  }
  return <details className="card-subtle">
   <summary>本機 AI 遮字盲測 · {pages.length} 張 · {pages.reduce((n,p)=>n+p.points.length,0)} 個針點</summary>
-  <p>Qwen 2B 比較兩種解析度。每個已核對考點取第一個位置，最多 5 張、每張 12 點。使用既有遮罩，含尚待複核原圖的舊版。請先確認圖中沒有殘留答案。</p>
+  <label>盲測模型 <select disabled={busy} value={model} onChange={e=>{choose(e.target.value as LocalModel);setRows([]);status('')}}>
+   <option value="qwen3-vl:2b">Qwen 2B</option><option value="qwen3-vl:4b">Qwen 4B</option>
+  </select></label>
+  <p>快速盲測用 512 px，對照測試另跑 1024 px。每個已核對考點取第一個位置，最多 5 張、每張 12 點。使用既有遮罩，含尚待複核原圖的舊版。請先確認圖中沒有殘留答案。</p>
   <p>只比較英文名稱（無英文時用中文）及既有別名。結果會顯示答案，只留在本頁，不讀寫快取、成績或複習紀錄。</p>
   <button type="button" className="btn btn-sm" onClick={()=>busy?job.current?.abort():void run()}>{busy?'停止盲測':'開始本機盲測'}</button>
+  {!busy&&<button type="button" className="btn btn-sm" onClick={()=>void run(true)}>比較兩種解析度</button>}
   <div role="status">{message}</div>
-  {([672,1024] as const).map(edge=>{
+  {([512,1024] as const).map(edge=>{
    const group=rows.filter(r=>r.edge===edge),all=group.flatMap(r=>r.results)
    return group.length?<p key={edge}>{edge} px · 命中 {all.filter(a=>a.hit).length} / {all.length} · 未作答 {all.filter(a=>!a.name).length} · 失敗 {group.filter(r=>r.error).length} 張</p>:null
   })}

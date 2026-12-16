@@ -1,3 +1,4 @@
+import {visionBase} from './VisionConnection'
 import {VisionHelp} from './VisionHelp'
 import {allowCloudInference} from '../engines/aiPolicy'
 import {useEffect,useEffectEvent,useRef,useState,type RefObject} from 'react'
@@ -94,6 +95,25 @@ function LocalOutput({model,s,image,inventory,masks,targets,useText,choose,repor
  const [seconds,elapsed]=useState(0),[chars,progress]=useState(-1)
  const [notice,tell]=useState(''),[attempt,retry]=useState(0)
  const [review,pair]=useState<Round>()
+ const [resident,showResident]=useState<LocalModel>()
+ const probing=chars===0&&seconds>=6&&!result&&!notice
+ useEffect(()=>{
+  showResident(undefined)
+  if(!probing)return
+  const c=new AbortController()
+  // Observe only. A busy runner may belong to a different application.
+  const probe=async()=>{
+   try{
+    const response=await fetch(visionBase+'ps',{signal:AbortSignal.any([c.signal,AbortSignal.timeout(3500)]),credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'})
+    const payload=await response.json()
+    const loaded=localModels.find(m=>payload.models?.some((r:{name:string})=>r.name===m))
+    if(!c.signal.aborted)showResident(loaded===model?undefined:loaded)
+   }catch{/* A status endpoint is optional. Never interrupt generation. */}
+  }
+  void probe()
+  const timer=window.setInterval(()=>void probe(),12000)
+  return ()=>{c.abort();window.clearInterval(timer)}
+ },[model,probing])
  const job=useRef<AbortController|null>(null)
  const submit=useEffectEvent((signal:AbortSignal)=>{
   if(!image.current)throw Error('圖片尚未載入。')
@@ -121,6 +141,8 @@ function LocalOutput({model,s,image,inventory,masks,targets,useText,choose,repor
   {notice?<span role="alert">{notice}</span>:!result?
    <div>{chars<0?'檢查本機模型與快取':chars===0?'模型正在讀圖':'已生成 '+chars+' 字元'} · {Math.max(1,targets.length)} 個考點 · {seconds} 秒
     <button className="btn btn-sm" onClick={()=>job.current?.abort()}>取消判讀</button>
+    {resident&&<div>目前載入的是 {resident}，切換模型可能需要較久。請避免其他分頁同時判讀。
+     <button type="button" className="btn btn-sm" onClick={()=>{job.current?.abort();choose(resident)}}>取消後改用 {resident}</button></div>}
     {seconds>=20&&<div>{chars>0?'連續 25 秒沒有新輸出會自動停止。':'首次載入模型可能較久，等待輸出上限 '+(model==='qwen3-vl:2b'?90:150)+' 秒。'}切換下一張會取消判讀。</div>}
    </div>:
    <>

@@ -219,3 +219,34 @@ it('asks for original captions only in local reference mode and keeps their text
  expect(JSON.parse(requests[1]).format.properties.A.required).not.toContain('caption')
  expect(requests[0]).not.toContain('PRIVATE')
 })
+
+it('skips inference on a fully keyed reveal and still supports independent rechecks',async()=>{
+ const {send,requests}=mockServer()
+ const points=targets.map((p,i)=>({id:String(i),specimenId:s.id,courseId:s.courseId,verificationStatus:'verified',imageVersionHash:s.sha256,nameEn:'Verified '+i,nameZh:'',points:[{u:p.u,v:p.v}]}))
+ vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true)
+ vi.stubGlobal('URL',class extends URL{static createObjectURL(){return 'blob:local'} static revokeObjectURL(){}})
+ const data=new Uint8ClampedArray(100*60*4)
+ for(let i=0;i<data.length;i+=4)data.set([198,115,153,255],i)
+ vi.spyOn(vision,'slideFrame').mockReturnValue({data,width:100,height:60} as ImageData)
+ vi.spyOn(vision,'findArrows').mockReturnValue(targets.map(p=>({...p,x:p.u,y:p.v-.1,w:.03,h:.1})))
+ const host=document.createElement('div'),root=createRoot(host)
+ const click=(text:string)=>act(async()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent?.startsWith(text))!.click())
+ try{
+  await act(async()=>root.render(<StrictMode><SlidePractice mode="free" points={points as unknown as import("../types/labModels").LabExtendedSpotterPoint[]} specimens={[s]} questions={[]} exit={()=>{}}/></StrictMode>))
+  await click('開始練習')
+  await act(async()=>{
+   const img=host.querySelector('img')!
+   Object.defineProperties(img,{naturalWidth:{value:100},naturalHeight:{value:60}})
+   img.dispatchEvent(new Event('load'))
+  })
+  expect(send).not.toHaveBeenCalled()
+  expect(host.textContent).not.toContain('用原圖標字解析')
+  expect(host.textContent).not.toContain('Third sample')
+  await click('查看對照')
+  expect(host.textContent).toContain('已核對構造 · Verified 0')
+  expect(send).not.toHaveBeenCalled()
+  await click('另用本機 AI 判讀')
+  await act(async()=>{await vi.waitFor(()=>expect(requests.length).toBe(1))})
+  expect(requests[0]).not.toContain('Verified 0')
+ }finally{await act(async()=>root.unmount())}
+})
