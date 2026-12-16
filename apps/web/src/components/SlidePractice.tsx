@@ -1,3 +1,5 @@
+import {raster,reviewedMasks} from '../engines/examPixels'
+import {eligiblePoints} from '../engines/labReview'
 import {useEffect,useMemo,useState,useRef} from 'react'
 import type {LabSlideSpecimen as Spec,LabOspeQuestion,LabExtendedSpotterPoint} from '../types/labModels'
 import {ExplanationCard} from './ExplanationCard'
@@ -19,7 +21,8 @@ import {drafts} from '../engines/slidePractice'
 
 type Props={fromGallery?:boolean;points?:LabExtendedSpotterPoint[];inventory?:Inventory|null;mode:'free'|'ai';specimens:Spec[];questions:LabOspeQuestion[];answerSheet?:SessionKey;exit:()=>void}
 
-export function SlidePractice({fromGallery=false,points=[],inventory,mode,specimens,questions,answerSheet,exit}:Props){
+const emptyPoints:LabExtendedSpotterPoint[]=[]
+export function SlidePractice({fromGallery=false,points=emptyPoints,inventory,mode,specimens,questions,answerSheet,exit}:Props){
  const top=useRef<HTMLElement>(null)
  useEffect(()=>{if(fromGallery)top.current?.scrollIntoView?.({block:'start'})},[fromGallery])
  const pool=useMemo(()=>specimens.filter(canPractice),[specimens])
@@ -36,12 +39,16 @@ export function SlidePractice({fromGallery=false,points=[],inventory,mode,specim
   async function prepare(){
    if(!ai)return pool.map(s=>({s}))
    const rows=await drafts.bulkGet(pool.map(keyFor))
-   return pool.flatMap((s,i)=>usableDraft(s,rows[i]).map(hint=>({s,hint})))
+   return pool.flatMap<Card>((s,i)=>{
+    if(eligiblePoints(s,points).length||questions.some(q=>q.specimenId===s.id&&q.subQuestions.some(sq=>sq.verifiedByUser)))return [{s}]
+    const list=usableDraft(s,rows[i])
+    return list.length?list.map(hint=>({s,hint})):[{s}]
+   })
   }
   void prepare().then(list=>{if(live)setPrepared({pool,cards:list,error:''})})
    .catch(()=>{if(live)setPrepared({pool,cards:[],error:'本機草稿讀取失敗，仍可使用自由練習。'})})
   return ()=>{live=false}
- },[pool,ai])
+ },[pool,ai,questions,points])
  const [search,filterTitle]=useState('')
  const query=search.trim().toLowerCase()
  const filtered=cards.filter(c=>(!unit||c.s.unitName===unit)&&(!query||c.s.sourceMaterialTitle?.toLowerCase().includes(query)))
@@ -65,7 +72,7 @@ export function SlidePractice({fromGallery=false,points=[],inventory,mode,specim
    <h2 className="section-title">{title}</h2>
    <button className="btn" onClick={exit}>{fromGallery?'返回切片圖庫':'返回跑台設定'}</button>
   </div>
-  <small>{ai?'只練習已篩選的本機草稿。模型可能判錯，請以教材為準。':'同圖多支箭頭一起作答。沒有原始箭頭時，優先標出已核對的構造，其次標出組織觀察區。'} 按「查看對照」後仍保留遮罩，另按「顯示原圖標字」才揭露原圖。自由練習不計分。</small>
+  <small>{ai?'優先已核對答案，再用本機草稿，缺答案可自行對照。模型可能判錯，請以教材為準。':'同圖多支箭頭一起作答。沒有原始箭頭時，優先標出已核對的構造，其次標出組織觀察區。'} 按「查看對照」後仍保留遮罩，另按「顯示原圖標字」才揭露原圖。自由練習不計分。</small>
   {!!deck.length&&skipped>0&&<small role="status">已自動略過 {skipped} 張疑似大綱或空白頁。可在全圖庫遮罩檢查中對照原圖。</small>}
   {!deck.length?<div className="stack-sm">
    <div className="row" style={{flexWrap:'wrap',gap:12}}>
@@ -116,10 +123,32 @@ function PracticeImage({useText,model,round,points,inventory,card,questions,shee
  const [issue,flag]=useState<AuditIssue>('ok')
  const skippedPage=useRef(false)
  const [paused,pause]=useState(false)
+ const [preview,see]=useState('')
  useEffect(()=>{
-  const u=URL.createObjectURL(s.imageBlob!)
-  if(image.current)image.current.src=u
-  return ()=>URL.revokeObjectURL(u)
+  const raw=new Image(),u=URL.createObjectURL(s.imageBlob!)
+  let live=true,loaded=false,baked=''
+  image.current=raw
+  raw.src=u
+  void raw.decode().then(async()=>{
+   if(!live)return
+   loaded=true
+   const result=inspectCard(card,raw,{questions,points})
+   if(result.issue==='textPage'){
+    if(!skippedPage.current){skippedPage.current=true;skipPage()}
+    return
+   }
+   const reviewed=await reviewedMasks(s)
+   const masks=[...result.masks,...reviewed.masks]
+   if(result.targets.some(t=>reviewed.masks.some(b=>t.u>=b.u&&t.v>=b.v&&t.u<=b.u+b.w&&t.v<=b.v+b.h)))throw Error()
+   const blob=result.blocked?null:await raster(raw,masks)
+   if(!live)return
+   if(blob){baked=URL.createObjectURL(blob);see(baked)}
+   flag(result.issue);block(result.blocked);cover(masks);remember(result.blocked?[]:result.arrows)
+   const list=result.targets
+   setTargets(list);change(list.length?list.map(t=>!s.isReferenceOnly&&t.number?String(t.number):''):[''])
+   setReady(true)
+  }).catch(()=>{if(live){flag('error');block(true);failed(!loaded);setReady(true)}})
+  return ()=>{live=false;URL.revokeObjectURL(u);if(baked)URL.revokeObjectURL(baked)}
  },[s])
  useEffect(()=>{
   if(!ready||blocked||reveal||expired||!limit||paused)return
@@ -168,19 +197,7 @@ function PracticeImage({useText,model,round,points,inventory,card,questions,shee
   {blocked&&!expose&&<p role="alert">{issue==='error'?'圖片或遮罩檢查失敗':issue==='overlap'?'遮罩可能蓋到箭尖或針點':issue==='excess'?'遮罩可能蓋住過多組織':'無法可靠遮住圖上文字'}，已隱藏本圖。可跳過或在查看對照後按「顯示原圖標字」。</p>}
   {bad?<p role="alert">圖片無法讀取，請跳過本張。</p>:<div style={{overflow:'auto',maxHeight:'58vh',display:hidden?'none':'block'}}>
    <div style={{width:zoom?'200%':'100%',position:'relative'}}>
-    <img ref={image} draggable={false} onContextMenu={e=>{if(!expose)e.preventDefault()}} alt="實驗課練習圖片" style={{display:'block',width:'100%'}} onError={()=>failed(true)} onLoad={e=>{
-     try{
-      const result=inspectCard(card,e.currentTarget,{questions,points})
-      if(result.issue==='textPage'){
-       if(!skippedPage.current){skippedPage.current=true;skipPage()}
-       return
-      }
-      flag(result.issue);block(result.blocked);cover(result.masks);remember(result.blocked?[]:result.arrows)
-      const list=result.targets
-      setTargets(list);change(list.length?list.map(t=>!s.isReferenceOnly&&t.number?String(t.number):''):[''])
-     }catch{flag('error');block(true)}
-     setReady(true)
-    }}/>
+    <img draggable={false} onContextMenu={e=>{if(!expose)e.preventDefault()}} alt="實驗課練習圖片" style={{display:'block',width:'100%'}} src={expose?image.current?.src:preview||undefined} onError={()=>failed(true)}/>
     {!expose&&autoMasks.map((a,i)=><span key={'mask-'+i} data-practice-mask="" aria-hidden="true"
       style={{display:'block',position:'absolute',zIndex:1,background:'#152130',pointerEvents:'none',left:a.u*100+'%',top:a.v*100+'%',width:(a.w||0)*100+'%',height:(a.h||0)*100+'%'}}/>)}
     {targets.map((t,j)=><Pointer key={j} target={t} index={j} multiple={multiple} active={j===index} select={()=>focusPoint(j)}/>)}

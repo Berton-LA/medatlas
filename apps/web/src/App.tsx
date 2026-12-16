@@ -62,6 +62,7 @@ import { InteractiveLabs } from './components/InteractiveLabs';
 import { SyncSettingsCenter } from './components/SyncSettingsCenter';
 
 import {MediaCenter} from './components/MediaCenter'
+import {StudioGate} from './components/OcclusionStudio'
 import {HostDefense,UnitEntry} from './components/HostDefense'
 import {UnitExam,useExamGuard} from './components/UnitExam'
 import {UnitReader} from './components/UnitReader'
@@ -92,7 +93,7 @@ export default function App() {
   const [agendaSearch,setAgendaSearch]=useState('')
   const [labCenterSubTab, setLabCenterSubTab] = useState<LabCenterSubTab>('import_drive');
   const [specificSpecimen,toSpecimen]=useState<string>()
-  const [route,toBank]=useState<{page:number;status?:string;material?:string;at?:number;video?:string;slide?:string;digest?:string}>()
+  const [route,toBank]=useState<{page:number;status?:string;material?:string;at?:number;video?:string;slide?:string;digest?:string;cardQuestion?:string}>()
   const [qbankInitialMode, setQbankInitialMode] = useState<
     'study' | 'mock_exam' | 'wrong_review' | 'analytics'
   >('study');
@@ -583,6 +584,8 @@ export default function App() {
       </header>
 
       <main className="main-content">
+        {!lock.formal&&!lock.error&&<StudioGate tab={tab} active={activeMaterialId} page={activePageNum} materials={materials} versions={versions} videos={videos} questions={questions} papers={examPapers}
+         device={settings.deviceId} jump={readAt} play={openMedia} question={q=>{toBank({page:2,cardQuestion:q.id});setTab('qbank')}}/>}
         {lock.error||lock.formal&&!['qbank','sync'].includes(tab)?<section className="card">測驗尚未結束或無法確認狀態，暫停閱讀教材與解析。<button onClick={()=>setTab('qbank')}>回到題庫</button></section>:<>
         {(tab==='home'||tab==='courses')&&<UnitEntry open={enterUnit}/>}
         {unitOrigin&&(tab==='reader'||tab==='media')&&<button className="btn" onClick={enterUnit}>返回 BINF · {concept} 原題</button>}

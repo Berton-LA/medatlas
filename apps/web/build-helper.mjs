@@ -5,6 +5,18 @@ import {mkdtempSync,copyFileSync,mkdirSync,readFileSync,readdirSync,writeFileSyn
 import {tmpdir} from 'node:os'
 import {join,resolve} from 'node:path'
 import JSZip from 'jszip'
+// Self-host the offline LSTM runtime and compact English/Traditional Chinese weights.
+const offline='dist/vision156'
+mkdirSync(offline,{recursive:true})
+for(const lang of ['eng','chi_tra']){
+ const file=lang+'.traineddata.gz'
+ copyFileSync('node_modules/@tesseract.js-data/'+lang+'/4.0.0_best_int/'+file,offline+'/'+file)
+}
+for(const file of ['tesseract.js/dist/worker.min.js','tesseract.js-core/tesseract-core-lstm.wasm.js','sql.js/dist/sql-wasm.wasm']){
+ copyFileSync('node_modules/'+file,offline+'/'+file.split('/').at(-1))
+}
+for(const lib of ['sql.js','tesseract.js-core','tesseract.js'])copyFileSync('node_modules/'+lib+(lib==='tesseract.js'?'/LICENSE.md':'/LICENSE'),offline+'/'+lib+'.txt')
+writeFileSync(offline+'/NOTICE.txt','Tesseract LSTM traineddata (eng and chi_tra, unmodified best_int) https://github.com/tesseract-ocr/tessdata_fast Apache-2.0 see tesseract.js-core.txt. SQL.js MIT see sql.js.txt.')
 // Deterministic source packages. Never traverse an installed worker or learner directory.
 for(const [key,dir,entries] of [
   ['eeClass','eeclass-extension','manifest.json background.js content.js popup.html popup.js capture.js course.js media.js record.html record.js README.md'],

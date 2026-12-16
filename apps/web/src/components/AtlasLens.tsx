@@ -1,3 +1,4 @@
+import {seal} from '../engines/examPixels'
 import {useState,useEffect,useRef} from 'react'
 import {markKind,inside,regionBounds,type XY,type Rect,type Target,type Spec,type Region} from '../engines/atlasTargets'
 import {validRegion} from '../engines/ospeScope'
@@ -18,11 +19,21 @@ export function Lens({s,targets=[],masks=[],cursor=[],onDraw,areas=false,raw=fal
  s:Spec;targets?:Target[];masks?:Rect[];cursor?:XY[];onDraw?:(start:XY,end:XY)=>void;areas?:boolean;raw?:boolean;clip?:Rect;forceMany?:boolean;compact?:boolean;locked?:boolean;shape?:string}){
  const [ratio,measure]=useState((s.width||1)/(s.height||1))
  const aspect=clip?ratio*clip.w/clip.h:ratio
- const [url,set]=useState(''),[scale,zoom]=useState(1),[turn,rotate]=useState(0),[pan,move]=useState({u:0,v:0}),[drag,dragging]=useState(false),[visible,toggle]=useState(true)
+ const [view,set]=useState<{src:Blob;raw:boolean;url:string}>(),[scale,zoom]=useState(1),[turn,rotate]=useState(0),[pan,move]=useState({u:0,v:0}),[drag,dragging]=useState(false),[visible,toggle]=useState(true)
  const host=useRef<HTMLDivElement>(null),layer=useRef<HTMLDivElement>(null)
  const [preview,show]=useState<XY[]>([])
  const fingers=useRef(new Map<number,XY>()),start=useRef<XY|null>(null)
- useEffect(()=>{if(!s.imageBlob)return;const v=URL.createObjectURL(s.imageBlob);set(v);return()=>URL.revokeObjectURL(v)},[s.imageBlob])
+ const unmask=raw&&!locked||!!onDraw&&!locked
+ const url=view&&view.src===s.imageBlob&&view.raw===unmask?view.url:''
+ useEffect(()=>{
+  const src=s.imageBlob
+  if(!src)return
+  let live=true,url=''
+  void (unmask?Promise.resolve(src):seal(s)).then(b=>{
+   if(live){url=URL.createObjectURL(b);set({src,raw:unmask,url})}
+  }).catch(()=>{if(live)set(undefined)})
+  return()=>{live=false;if(url)URL.revokeObjectURL(url)}
+ },[s,unmask])
  const point=(e:React.PointerEvent)=>imageXY(e.clientX,e.clientY,layer.current!.getBoundingClientRect(),turn)
  const adjust=(v:number)=>zoom(Math.min(8,Math.max(.5,v)))
  const marks=preview.length?preview:cursor

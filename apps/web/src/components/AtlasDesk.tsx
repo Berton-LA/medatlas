@@ -1,3 +1,4 @@
+import {seal} from '../engines/examPixels'
 import {useState,useMemo,useEffect,useCallback} from 'react'
 import {citations,analysis,entries,partition,fingerprint,type Analysis,type Entry} from '../engines/atlasScan'
 import {names,levels,distinct,stations,choose,formats,key,checked,emptyFilter,scoped,validCandidate,closeImage,emptyPoint,classify,type Criteria,type Priority,type Format,type Station,type Target,type Spec,type Question,type Attempt,type Item} from '../engines/atlasTargets'
@@ -32,6 +33,16 @@ export function AtlasDesk(props:Props){
  const [saved,load]=useState<Analysis[]>([]),[changes,change]=useState<Entry[]>([]),[legacy,older]=useState<Target[]>([]),[warning,tell]=useState('')
  const [f,filter]=useState<Criteria>(()=>{try{return {...emptyFilter,...JSON.parse(localStorage.getItem('ospe-scope-'+scope)||'{}')}}catch{return emptyFilter}})
  const [format,type]=useState<Format>('single'),[source,select]=useState(0),[mode,setMode]=useState('正式模擬'),[priority,setPriority]=useState<Priority>('random'),[count,size]=useState(10),[seconds,clock]=useState(30),[balanced,balance]=useState(true)
+ const [notice,notify]=useState(''),[testing,check]=useState(false)
+ async function preflight(){
+  if(testing)return
+  check(true)
+  try{
+   for(const st of selected)for(const a of st.items)await seal(a.s,a.p.points)
+   notify('');begin(selected)
+  }catch(e){notify('未開卷 · '+(e as Error).message+'，請回圖庫修正後重測。')}
+  finally{check(false)}
+ }
  const [session,begin]=useState<Station[]>([])
  const [assisted,assist]=useState<Target[]>([])
  const [refs,setRefs]=useState<Citation[]>([]),[ppt,progress]=useState(''),[reading,busy]=useState(false)
@@ -145,7 +156,7 @@ export function AtlasDesk(props:Props){
     </div>
     <b>可用 {available.length} 站 · 本輪 {selected.length} 站 · {source>=4||['教學','AI 延伸練習','鑑別辨識','反向定位'].includes(mode)?'全輪練習不計分':'整份交卷後記錄成績'}</b>
     {selected.length<count&&<p>不足 {count-selected.length} 站。不補入範圍外題目。{({reverse:'需已確認且不被遮罩擋住的區域。',seek:'需已確認區域。',transfer:'同一構造須有至少兩張非近似圖。',compare:'同一構造須有至少兩張非近似圖。',ladder:'同圖須有兩種不同的已標層級。',swap:'同圖至少兩個不同構造。',many:'需兩個可分辨的局部位置。',contrast:'需同圖兩個互有鑑別關係與說明的構造。',function:'需逐一核對教材來源與功能。',stain:'需逐一核對教材來源與染色。',context:'需教材核對器官或組織及指定裁切區。'} as Partial<Record<Format,string>>)[format]||'請檢查範圍、排序、來源、位置、圖版與遮罩。'}</p>}
-    <button className="btn-primary" disabled={!selected.length} onClick={()=>begin(selected)}>開始動態跑台</button>
+    <button className="btn-primary" disabled={!selected.length||testing} onClick={preflight}>開始動態跑台</button>{testing?'檢查遮字中…':notice}
    </>}
    <p>有完整原考卷題幹、題號或共用箭頭的題目，請從「原有 OSPE 跑台」選原題模式。此處的原題針點只抽已綁定相同圖版的已核對位置。</p>
   </section>}

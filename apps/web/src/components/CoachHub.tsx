@@ -40,9 +40,9 @@ export function CoachHub({props,classic}:{props:Props;classic:()=>void}){
 function Hub({props,j,classic}:{props:Props;j:Journal;classic:()=>void}){
  const route=props.route
  const [tab,tabTo]=useState(route?.page??(props.initialMode==='mock_exam'?3:0)),[query,set]=useState<Query>({...empty,status:route?.status||'全部'})
- const [options,configure]=useState(j.prefs),[checked,mark]=useState<string[]>([]),[expanded,expand]=useState(''),[hold,reserve]=useState(false)
+ const [options,configure]=useState(j.prefs),[checked,mark]=useState<string[]>([]),[expanded,expand]=useState(route?.cardQuestion||''),[hold,reserve]=useState(false)
  const [msg,tell]=useState(''),[page,turn]=useState(0),[name,title]=useState(''),[active,review]=useState<Sheet>()
- const [subset,narrow]=useState<Set<string>>(),busy=useRef(false)
+ const [subset,narrow]=useState<Set<string>|undefined>(route?.cardQuestion?new Set([route.cardQuestion]):undefined),busy=useRef(false)
  const pending=j.runs.find(r=>!r.finished)
  const {questions,examPapers,knowledgePoints,attempts,srsStates,deviceId}=props
  const save:Save=async c=>{try{await write(deviceId,c);tell('已儲存')}catch(e){tell('儲存失敗 · '+e);throw e}}
@@ -86,6 +86,7 @@ function Hub({props,j,classic}:{props:Props;j:Journal;classic:()=>void}){
  return <section className="coach card stack-sm">
  <div className="cbar cnav">{tabs.map((v,i)=><button key={i} aria-pressed={tab===i} onClick={()=>go(i)}>{v}</button>)}<button onClick={classic}>原題庫與國考匯入</button></div>
  {tab===2&&!hold&&<PageEvidence jump={props.onJumpToMaterial}/>}
+ {route?.cardQuestion&&subset&&<div>遮蔽卡關聯題 · {filtered.length} 題 <button onClick={()=>narrow(undefined)}>解除範圍</button></div>}
  {media&&<div>{route?.video?'影片書籤':'指定切片'}相關題庫 · {regular.length} 題 <button onClick={()=>filterMedia(undefined)}>解除連結範圍</button></div>}
  {linked&&<div>教材 p.{route?.at} · 含同教材尚無頁碼的候選 <button onClick={()=>link(undefined)}>解除教材範圍</button></div>}
  {msg&&<div role="status">{msg}</div>}

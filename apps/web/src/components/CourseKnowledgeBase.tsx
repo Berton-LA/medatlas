@@ -651,6 +651,7 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
             >
               <BookOpen size={15} /> 課程首頁與清冊 ({inventoryItemsForCourse.length})
             </button>
+            <button className="btn" onClick={()=>window.dispatchEvent(new CustomEvent('ma-studio',{detail:[]}))}>教材轉遮蔽卡</button>
           </div>
         </div>
 

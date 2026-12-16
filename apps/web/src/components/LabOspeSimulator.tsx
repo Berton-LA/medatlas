@@ -1,3 +1,4 @@
+import {seal} from '../engines/examPixels'
 import {VisionBenchmark} from './VisionBenchmark'
 import {practiceImage,supportsOspe} from '../engines/ospeCourses'
 import {ExplanationCard,stationLesson} from './ExplanationCard'
@@ -263,7 +264,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
   const [currentIdx, setCurrentIdx] = useState(0);
   const [remainingSec, setRemainingSec] = useState(30);
   const [paused, setPaused] = useState(false);
-  const [stationImgUrl, setStationImgUrl] = useState<string | null>(null);
+  const [preview, setStationImgUrl] = useState<{blob:Blob;url:string} | null>(null);
   const [subInputs, setSubInputs] = useState<Record<string, string>>({});
   const [subClickCoords, setSubClickCoords] = useState<Record<string, { u: number; v: number }>>({});
   const [activeSubQuestionId, setActiveSubQuestionId] = useState<string | null>(null);
@@ -459,16 +460,17 @@ export const LabOspeSimulator: React.FC<Props> = ({
     }
   }, [phase, currentIdx, activeStation?.question.id]);
 
-  // Safely manage object URL for current station image
+  const [sealed,setSealed]=useState<Blob[]>([])
+  const [auditNote,auditMessage]=useState('')
+  const starting=useRef(false)
+  const stationImgUrl=preview?.blob===sealed[currentIdx]?preview?.url:null
   useEffect(() => {
-    if (phase !== 'running' || !activeStation?.specimen.imageBlob) {
-      setStationImgUrl(null);
-      return;
-    }
-    const url = URL.createObjectURL(activeStation.specimen.imageBlob);
-    setStationImgUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [phase, activeStation?.specimen.id, currentIdx]);
+    const blob=sealed[currentIdx]
+    if(phase!=='running'||!blob)return
+    const url=URL.createObjectURL(blob)
+    setStationImgUrl({blob,url})
+    return ()=>URL.revokeObjectURL(url)
+  }, [phase, sealed, currentIdx]);
 
   useEffect(()=>{
     advanceLock.current=false
@@ -481,7 +483,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
     return ()=>window.clearInterval(id)
   },[phase,paused,currentIdx,secondsPerStation])
 
-  const handleStartExam = (again?:ActiveStationItem,legacy=false) => {
+  const handleStartExam = async (again?:ActiveStationItem,legacy=false) => {
     const source=again?[again]:legacy?legacyPool:eligiblePool
     if (!source.length) return
     setLegacyRound(legacy)
@@ -497,6 +499,17 @@ export const LabOspeSimulator: React.FC<Props> = ({
     }
     const dispersed = spreadSameSpecimenStations(pool);
     const chosen = dispersed.slice(0, Math.min(stationCount, dispersed.length));
+    if(starting.current)return
+    starting.current=true
+    const baked:Blob[]=[]
+    try{
+     for(const x of chosen){
+      auditMessage('檢查遮字與箭尖 '+(baked.length+1)+' / '+chosen.length)
+      baked.push(await seal(x.specimen,x.extendedPoint?.points||x.question.subQuestions.flatMap(q=>q.locationSpots||[])))
+     }
+    }catch(e){auditMessage('未開卷 · '+(e as Error).message+'。請回圖庫修正後重測或改自由練習。');return}
+    finally{starting.current=false}
+    setSealed(baked);auditMessage('')
     examWrites.current=[]
     setStations(chosen);
     setCurrentIdx(0);
@@ -872,6 +885,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
         )}
 
         <div>
+          {auditNote&&<p role="status">{auditNote}</p>}
           <button
             id="btn-start-ospe-run"
             className="btn btn-primary"

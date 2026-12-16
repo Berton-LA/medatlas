@@ -47,7 +47,7 @@ import { MoexOfficialImportPanel } from './MoexOfficialImportPanel';
 export interface Props {
   openMedia?:(id:string,at:number)=>void;
   stationCourse?:(id:string,specimen?:string)=>void;
-  route?:{page:number;status?:string;material?:string;at?:number;video?:string;slide?:string;digest?:string};
+  route?:{page:number;cardQuestion?:string;status?:string;material?:string;at?:number;video?:string;slide?:string;digest?:string};
   questions: Question[];
   examPapers: ExamPaper[];
   knowledgePoints: KnowledgePoint[];

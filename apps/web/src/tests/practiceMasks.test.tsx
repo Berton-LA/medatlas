@@ -6,6 +6,7 @@ import {afterEach,expect,it,vi} from 'vitest'
 import type {LabSlideSpecimen as Spec} from '../types/labModels'
 import {slenderPointers,withPointers} from '../engines/practicePointers'
 import {targetsFor,letter} from '../engines/practiceTargets'
+import {detachedDecoder,decodedFixture} from './decodeFixture'
 import {SlidePractice} from '../components/SlidePractice'
 import {inspectFrame,scanPractice,summary,type Row} from '../engines/practiceAudit'
 import {analyzePractice,printedMasks} from '../engines/practiceMasks'
@@ -67,6 +68,7 @@ it('preserves isolated arrow marks and leaves clean fields alone',()=>{
 
 afterEach(()=>{vi.useRealTimers();vi.restoreAllMocks();vi.unstubAllGlobals()})
 async function mount(s=sample){
+ detachedDecoder()
  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true)
  vi.stubGlobal('URL',class extends URL{
   static createObjectURL(){return 'blob:local'}
@@ -77,7 +79,7 @@ async function mount(s=sample){
  const img=()=>host.querySelector('img')!
  const hidden=()=>img().parentElement!.parentElement!.style.display==='none'
  const masks=()=>host.querySelectorAll('[data-practice-mask]')
- const load=()=>act(async()=>{img().dispatchEvent(new Event('load'))})
+ const load=()=>act(async()=>{decodedFixture(img())})
  const click=(text:string)=>act(async()=>{
   const b=Array.from(host.querySelectorAll('button')).find(el=>el.textContent?.startsWith(text))
   expect(b).toBeDefined()

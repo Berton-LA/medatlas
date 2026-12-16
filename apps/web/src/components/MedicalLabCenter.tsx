@@ -1,3 +1,4 @@
+import {openStudio} from './OcclusionStudio'
 import {DeviceLibrary} from './DeviceLibrary'
 import type { SessionKey } from '../engines/slidePractice'
 import {AtlasDesk,type DeskPage} from './AtlasDesk'
@@ -1021,6 +1022,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
                 <div className="row" style={{gap:8,flexWrap:'wrap'}}>
                   <button className="btn btn-primary" disabled={!activeSpecimen||!practiceImage(activeSpecimen)}
                     onClick={()=>activeSpecimen&&setGalleryRound([activeSpecimen])}>本張直接出題</button>
+                  <button className="btn" disabled={!galleryPool.length} onClick={()=>openStudio(galleryPool)}>智慧遮字與遮蔽卡 · {galleryPool.length}</button>
                   <button className="btn" disabled={!galleryPool.length} onClick={()=>setGalleryRound(galleryPool)}>
                     {galleryBatchIds.length?'用勾選圖片出題':'用篩選結果出題'} · {galleryPool.length} 張
                   </button>

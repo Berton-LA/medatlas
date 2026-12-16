@@ -12,6 +12,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@tesseract.js-data/chi_tra": "1.0.0",
+    "@tesseract.js-data/eng": "1.0.0",
     "dexie": "^4.4.7",
     "jszip": "^3.10.2",
     "lucide-react": "^1.91.0",
@@ -21,6 +23,7 @@
     "pptxgenjs": "4.0.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "sql.js": "1.17.0",
     "tesseract.js": "^7.0.0",
     "three": "^0.187.0"
   },

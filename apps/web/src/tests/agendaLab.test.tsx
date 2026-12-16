@@ -16,7 +16,12 @@ const s={id:'image',courseId:'histology',sha256:'v',annotations:[],imageBlob:new
 const pt={id:'one',courseId:s.courseId,specimenId:s.id,imageVersionHash:'v',points:[{id:'tip',u:.4,v:.5}],
   verificationStatus:'verified',nameZh:'秘密標字',nameEn:'',aliases:[],acceptedRegions:[],origin:'past_exam'} as unknown as LabExtendedSpotterPoint
 afterEach(()=>{vi.unstubAllGlobals();localStorage.clear()})
+import * as pixels from '../engines/examPixels'
+import {detachedDecoder} from './decodeFixture'
+afterEach(()=>vi.restoreAllMocks())
 function mount(){
+  detachedDecoder()
+  vi.spyOn(pixels,'seal').mockResolvedValue(new Blob(['masked pixels']))
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true)
   vi.stubGlobal('URL',class extends URL{static createObjectURL(){return 'blob:test'} static revokeObjectURL(){}})
   const host=document.createElement('div')

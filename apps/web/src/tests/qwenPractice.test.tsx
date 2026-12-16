@@ -9,6 +9,7 @@ import {batch,localAnswer,checkLocal,initialStats,copiedReading,readPrintedLabel
 import {clearResults,checkedTranslation} from '../components/practiceCache'
 import {analyzeSlide,pairRound} from '../components/geminiRound'
 import {model as googleModel} from '../components/slideGemini'
+import {detachedDecoder,decodedFixture} from './decodeFixture'
 import {SlidePractice} from '../components/SlidePractice'
 import {db} from '../db/medatlasDb'
 import * as vision from '../engines/slideMarks'
@@ -159,12 +160,14 @@ it('a practice round only sends a masked local image on reveal, and opening revi
  const host=document.createElement('div'),root=createRoot(host)
  const click=(text:string)=>act(async()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent?.startsWith(text))!.click())
  try{
-  await act(async()=>root.render(<StrictMode><SlidePractice mode="free" specimens={[s]} questions={[]} exit={()=>{}}/></StrictMode>))
+  await act(async()=>{detachedDecoder();} )
+  await act(async()=>root.render(<StrictMode>
+    <SlidePractice mode="free" specimens={[s]} questions={[]} exit={()=>{}}/></StrictMode>))
   await click('開始練習')
   await act(async()=>{
    const img=host.querySelector('img')!
    Object.defineProperties(img,{naturalWidth:{value:100},naturalHeight:{value:60}})
-   img.dispatchEvent(new Event('load'))
+   decodedFixture(img)
   })
   expect(send).not.toHaveBeenCalled()
   expect(host.textContent).not.toContain('用原圖標字解析')
@@ -247,12 +250,14 @@ it('skips inference on a fully keyed reveal and still supports independent reche
  const host=document.createElement('div'),root=createRoot(host)
  const click=(text:string)=>act(async()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent?.startsWith(text))!.click())
  try{
-  await act(async()=>root.render(<StrictMode><SlidePractice mode="free" points={points as unknown as import("../types/labModels").LabExtendedSpotterPoint[]} specimens={[s]} questions={[]} exit={()=>{}}/></StrictMode>))
+  await act(async()=>{detachedDecoder();} )
+  await act(async()=>root.render(<StrictMode>
+    <SlidePractice mode="free" points={points as unknown as import("../types/labModels").LabExtendedSpotterPoint[]} specimens={[s]} questions={[]} exit={()=>{}}/></StrictMode>))
   await click('開始練習')
   await act(async()=>{
    const img=host.querySelector('img')!
    Object.defineProperties(img,{naturalWidth:{value:100},naturalHeight:{value:60}})
-   img.dispatchEvent(new Event('load'))
+   decodedFixture(img)
   })
   expect(send).not.toHaveBeenCalled()
   expect(host.textContent).not.toContain('用原圖標字解析')

@@ -10,6 +10,7 @@ import {db} from '../db/medatlasDb'
 import type {LabSlideSpecimen as Spec} from '../types/labModels'
 import {eligible,analyzeSlide,pairRound,slidePayload} from '../components/geminiRound'
 import {model} from '../components/slideGemini'
+import {detachedDecoder,decodedFixture} from './decodeFixture'
 import {SlidePractice} from '../components/SlidePractice'
 import {WINDOWS_SYNC_BASE_URL} from '../engines/windowsSyncClient'
 import * as vision from '../engines/slideMarks'
@@ -84,10 +85,12 @@ it('pairs once, skips without sending, and reveals all answers on one click unde
  const load=()=>act(async()=>{
   const img=host.querySelector('img')!
   Object.defineProperties(img,{naturalWidth:{value:100},naturalHeight:{value:60}})
-  img.dispatchEvent(new Event('load'))
+  decodedFixture(img)
  })
  try{
-  await act(async()=>root.render(<StrictMode><SlidePractice mode="free" specimens={[s,{...s,id:'two'}]} questions={[]} exit={()=>{}}/></StrictMode>))
+  await act(async()=>{detachedDecoder();} )
+  await act(async()=>root.render(<StrictMode>
+    <SlidePractice mode="free" specimens={[s,{...s,id:'two'}]} questions={[]} exit={()=>{}}/></StrictMode>))
   await act(async()=>host.querySelector<HTMLInputElement>('.card-subtle input[type=checkbox]')!.click())
   await act(async()=>{
    const sel=host.querySelector<HTMLSelectElement>('.card-subtle select')!
