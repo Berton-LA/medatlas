@@ -1,3 +1,4 @@
+import {VisionHelp} from './VisionHelp'
 import {allowCloudInference} from '../engines/aiPolicy'
 import {useEffect,useEffectEvent,useRef,useState,type RefObject} from 'react'
 import {localModels,type LocalModel} from './labVision'
@@ -73,6 +74,7 @@ export function LocalSetup({model,choose,useText,setText,cards,questions,points,
     {stats.lastError&&<small>最近錯誤 · {stats.lastError}</small>}
    </div>}
   </>}
+  {model&&!busy&&<details><summary>啟動 Windows 判讀服務或排查連線</summary><VisionHelp key={model} model={model}/></details>}
   {message&&<small role="status">{message}</small>}
   <details><summary>本機儲存與清除</summary>
    <p>AI 判讀僅供複習，不會改動正式答案。結果保存在這個瀏覽器，清除網站資料後將遺失。換模型、改箭頭或改遮罩會重新判讀。</p>
@@ -82,7 +84,11 @@ export function LocalSetup({model,choose,useText,setText,cards,questions,points,
 }
 
 type Props=Inputs&{model:LocalModel;image:RefObject<HTMLImageElement|null>;inventory?:Inventory|null}
-export function LocalResults({model,s,image,inventory,masks,targets,useText}:Props){
+export function LocalResults(props:Props){
+ const [model,choose]=useState(props.model)
+ return <LocalOutput key={model} {...props} model={model} choose={choose}/>
+}
+function LocalOutput({model,s,image,inventory,masks,targets,useText,choose}:Props&{choose:(model:LocalModel)=>void}){
  const [result,set]=useState<Awaited<ReturnType<typeof localAnswer>>>()
  const [notice,tell]=useState(''),[attempt,retry]=useState(0)
  const [review,pair]=useState<Round>()
@@ -114,6 +120,8 @@ export function LocalResults({model,s,image,inventory,masks,targets,useText}:Pro
     </div>)}
     <small>{{cached:'已讀取本機快取',saved:'已保存在本機',uncertain:'證據不足，未保存',unsaved:'未保存，請檢查儲存空間'}[result.source]} · 以原始解答為準</small>
    </>}
+  {notice&&/11435|本機網路|Ollama|連線中斷/.test(notice)&&<VisionHelp key={model} model={model} onReady={()=>{set(undefined);tell('');retry(n=>n+1)}}/>}
+  {(notice||result?.source==='uncertain')&&model!=='qwen3-vl:2b'&&<button type="button" className="btn btn-sm" onClick={()=>choose('qwen3-vl:2b')}>本圖改用較省記憶體的 2B 重試</button>}
   {(notice||result)&&<div><button className="btn btn-sm" onClick={()=>{set(undefined);tell('');retry(n=>n+1)}}>重新本機判讀</button></div>}
   {!allowCloudInference?<details><summary>僅限本機</summary>雲端 AI 已停用。</details>:block?<small>{block}</small>:review?
    <GeminiAnswers s={s} inventory={inventory} round={review} image={image} targets={targets} masks={masks}/>:

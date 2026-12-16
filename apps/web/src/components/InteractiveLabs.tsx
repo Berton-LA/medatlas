@@ -1,3 +1,4 @@
+import {Stage13} from './Stage13'
 import React, { useEffect, useState } from 'react';
 import {
   Box,
@@ -90,7 +91,7 @@ export const InteractiveLabs: React.FC<Props> = ({
   onReturnToOrigin,
   returnLabel,
 }) => {
-  const [labTab, setLabTab] = useState<'mus' | 'int' | 'immuno'>(initialTab);
+  const [labTab, setLabTab] = useState<'mus' | 'int' | 'immuno' | 'stage13'>(initialTab);
   useEffect(() => {
     setLabTab(initialTab);
   }, [initialTab]);
@@ -115,13 +116,14 @@ export const InteractiveLabs: React.FC<Props> = ({
     <div className="stack-lg">
       {/* Lab Subject Switcher */}
       <div className="card row-between">
-        <div className="row" style={{ gap: 8 }}>
+        <div className="row" style={{ gap: 8, flexWrap:'wrap' }}>
           <button
             className={`btn btn-sm ${labTab === 'mus' ? 'btn-primary' : ''}`}
             onClick={() => setLabTab('mus')}
           >
             <Box size={15} /> 3D 解剖圖譜｜全身八區真實模型（BodyParts3D 4.0）
           </button>
+          <button className={labTab==='stage13'?'btn btn-sm btn-primary':'btn btn-sm'} onClick={()=>setLabTab('stage13')}>全身跑台與神經損傷</button>
           <button
             className={`btn btn-sm ${labTab === 'int' ? 'btn-primary' : ''}`}
             onClick={() => setLabTab('int')}
@@ -140,6 +142,7 @@ export const InteractiveLabs: React.FC<Props> = ({
 
       {/* ================= REAL 3D MUS LAB ================= */}
       {labTab === 'mus' && <RealAnatomy3DAtlas />}
+      {labTab === 'stage13' && <Stage13 />}
 
       {/* ================= INT LAB ================= */}
       {labTab === 'int' && (

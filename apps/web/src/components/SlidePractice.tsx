@@ -174,7 +174,7 @@ function PracticeImage({useText,model,round,points,inventory,card,questions,shee
     onChange={e=>change(numbers.map((v,k)=>j===k?e.target.value:v))} placeholder="例如 55,56"/></label>}
   </div>)}
   {reveal&&<div className="card-subtle stack-xs" role="status">
-   {!round&&model&&ready&&!bad&&!blocked&&<LocalResults useText={useText} model={model} s={s} image={image} targets={targets} masks={autoMasks} inventory={inventory}/>}
+   {!round&&model&&ready&&!bad&&!blocked&&<LocalResults key={model} useText={useText} model={model} s={s} image={image} targets={targets} masks={autoMasks} inventory={inventory}/>}
    {round&&(blocked||bad?<small>此圖的遮罩或影像檢查未通過，未傳給 Gemini。</small>:
     <GeminiAnswers s={s} inventory={inventory} round={round} image={image} targets={targets} masks={autoMasks}/>)}
    {hint?<><strong>AI 候選（{hint.status||'待核對'}） · {hint.name}</strong><div>{hint.clue}</div></>:<>

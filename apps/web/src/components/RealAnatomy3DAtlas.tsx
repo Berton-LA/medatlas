@@ -183,9 +183,9 @@ function loadSpotterStats(): Record<string, SpotterStatRecord> {
   }
 }
 
-function loadManualReviews(): Record<string, boolean> {
+export function loadManualReviews(): Record<string, boolean> {
   try {
-    return JSON.parse(localStorage.getItem(MANUAL_REVIEWS_KEY) || '{}');
+    return JSON.parse(localStorage.getItem(MANUAL_REVIEWS_KEY) || '{}') || {};
   } catch {
     return {};
   }
@@ -231,10 +231,14 @@ function formatMb(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export const RealAnatomy3DAtlas: React.FC = () => {
+// A keyed station uses the same renderer and licensed assets as the atlas.
+type StationProps={region:string; target:string; onReady:()=>void; onUnavailable:()=>void}
+export const RealAnatomy3DAtlas: React.FC<{station?:StationProps}> = ({station}) => {
+  const targetId=station?.target
+  const [context,setContext]=useState(true)
   // Thin catalog + active region manifest (loaded on demand)
   const [catalog, setCatalog] = useState<AtlasCatalog | null>(null);
-  const [activeRegionId, setActiveRegionId] = useState<string>('upper_limb');
+  const [activeRegionId, setActiveRegionId] = useState<string>(station?.region ?? 'upper_limb');
   const [regionManifest, setRegionManifest] = useState<RegionManifest | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadingRegion, setLoadingRegion] = useState(false);
@@ -293,6 +297,7 @@ export const RealAnatomy3DAtlas: React.FC = () => {
 
   // 1. Load thin catalog on mount (NEVER downloads whole body!)
   useEffect(() => {
+    if(targetId)return
     let cancelled = false;
     (async () => {
       try {
@@ -382,8 +387,15 @@ export const RealAnatomy3DAtlas: React.FC = () => {
   // Structures matching current laterality filter via Stage 12 `matchesSide12`
   const activeStructures = useMemo(() => {
     if (!regionManifest) return [];
-    return regionManifest.structures.filter((s) => matchesSide12(s.laterality, sideFilter));
-  }, [regionManifest, sideFilter]);
+    const candidates=regionManifest.structures.filter((s) => matchesSide12(s.laterality, sideFilter));
+    if(!targetId)return candidates;
+    const target=candidates.find(s=>s.structure_id===targetId)
+    if(!target)return []
+    const distance=(s:AnatomyStructureEntry)=>Math.hypot(...s.centroid_m.map((x,i)=>x-target.centroid_m[i]))
+    const nearby=candidates.filter(s=>s!==target && (s.laterality===target.laterality || s.laterality==='midline'))
+      .sort((a,b)=>distance(a)-distance(b)).slice(0,6)
+    return [target,...nearby]
+  }, [regionManifest, sideFilter,targetId]);
 
   const visibleStructures = useMemo(() => {
     return activeStructures.filter(
@@ -563,7 +575,7 @@ export const RealAnatomy3DAtlas: React.FC = () => {
 
     if (toLoad.length === 0) {
       setRenderedIdsVersion((v) => v + 1);
-      frameCameraToEntries(activeStructures, 'anterior');
+      frameCameraToEntries(targetId?activeStructures.slice(0,1):activeStructures, 'anterior');
       return;
     }
 
@@ -593,7 +605,7 @@ export const RealAnatomy3DAtlas: React.FC = () => {
                 };
                 const oldMat = mesh.material as THREE.MeshStandardMaterial;
                 const mat = new THREE.MeshStandardMaterial({
-                  color: systemColorHex(entry.system),
+                  color: targetId ? (targetId===entry.structure_id?0x0071ba:0x7489a2) : systemColorHex(entry.system),
                   roughness: entry.system === 'Skeletal System' ? 0.55 : 0.62,
                   metalness: 0.04,
                   side: THREE.DoubleSide,
@@ -628,7 +640,7 @@ export const RealAnatomy3DAtlas: React.FC = () => {
       if (!cancelled) {
         setLoadMs(Math.round(performance.now() - startTs));
         setRenderedIdsVersion((v) => v + 1);
-        frameCameraToEntries(activeStructures, 'anterior');
+        frameCameraToEntries(targetId?activeStructures.slice(0,1):activeStructures, 'anterior');
       }
     })();
 
@@ -647,7 +659,7 @@ export const RealAnatomy3DAtlas: React.FC = () => {
       const hidden = Boolean(hiddenIds[sid]);
       const isolatedOk = !isolatedId || isolatedId === sid;
 
-      obj.visible = sideOk && sysOk && !hidden && isolatedOk;
+      obj.visible = sideOk && sysOk && !hidden && isolatedOk && (!targetId||context||sid===targetId);
 
       const isSelected =
         sid === selectedId ||
@@ -659,8 +671,10 @@ export const RealAnatomy3DAtlas: React.FC = () => {
           const mat = mesh.material as THREE.MeshStandardMaterial;
           if (!mat) return;
           const isMuscle = sys === 'Muscular System';
-          mat.transparent = isMuscle && muscleOpacity < 0.99;
-          mat.opacity = isMuscle ? muscleOpacity : 1.0;
+          const ghost=!!targetId && sid!==targetId
+          mat.transparent = ghost || (!targetId && isMuscle && muscleOpacity < 0.99);
+          mat.depthWrite=!ghost
+          mat.opacity = ghost ? 0.16 : !targetId && isMuscle ? muscleOpacity : 1.0;
           mat.emissive.setHex(isSelected ? 0x1e6091 : 0x000000);
           mat.emissiveIntensity = isSelected ? 0.55 : 0.0;
           mat.needsUpdate = true;
@@ -668,7 +682,7 @@ export const RealAnatomy3DAtlas: React.FC = () => {
       });
     });
     setRenderedIdsVersion((v) => v + 1);
-  }, [sideFilter, visibleSystems, hiddenIds, isolatedId, selectedId, muscleOpacity, activeQuiz, spotterMode]);
+  }, [sideFilter, visibleSystems, hiddenIds, isolatedId, selectedId, muscleOpacity, activeQuiz, spotterMode,context,targetId,loadedCount]);
 
   // Helper: record formal stat ONLY when NOT in testMode and NOT duplicate submission
   const recordAttempt = useCallback(
@@ -913,6 +927,28 @@ export const RealAnatomy3DAtlas: React.FC = () => {
     );
   };
 
+  const frameReady=!!targetId && loadedObjectsRef.current.has(targetId) && loadedCount+failedCount===activeStructures.length
+  const frameFailed=!!targetId && (webglUnavailable || (!!loadError&&!regionManifest&&!loadingRegion) || (!!regionManifest && loadedCount+failedCount===activeStructures.length && !frameReady))
+  const ready=station?.onReady,unavailable=station?.onUnavailable
+  useEffect(()=>{
+    if(frameFailed){unavailable?.();return}
+    if(!frameReady || !ready)return
+    const id=requestAnimationFrame(()=>ready())
+    return ()=>cancelAnimationFrame(id)
+  },[frameReady,frameFailed,ready,unavailable])
+  if(station)return <section className="stack-xs">
+    <div ref={mountRef} style={{width:'100%',height:'clamp(240px,40vh,440px)',borderRadius:14,overflow:'hidden',touchAction:'none'}}/>
+    {frameFailed?<div role="alert">3D 模型未能顯示。請檢查 WebGL 或分區離線包，本題不計分。</div>:!frameReady?<small>正在載入模型，尚未開始計時…</small>:
+      <div className="row" style={{gap:6,flexWrap:'wrap'}}>
+        <button className="btn btn-sm" onClick={()=>setContext(v=>!v)}>{context?'單獨顯示':'顯示鄰近構造'}</button>
+        <button className="btn btn-sm" onClick={()=>frameCameraToEntries(activeStructures.slice(0,1),'anterior')}>前面觀</button>
+        <button className="btn btn-sm" onClick={()=>frameCameraToEntries(activeStructures.slice(0,1),'posterior')}>後面觀</button>
+        <button className="btn btn-sm" onClick={()=>frameCameraToEntries(activeStructures.slice(0,1),'lateral')}>側面觀</button>
+        {failedCount>0&&<small>部分鄰近構造未載入</small>}
+      </div>}
+    <small>藍色為目標，灰色為位置參考。拖曳旋轉，雙指縮放。<a href="./anatomy/ATTRIBUTION.md" target="_blank" rel="noreferrer">BodyParts3D © DBCLS · CC BY 4.0</a></small>
+  </section>
+
   const activeCatalogSummary = catalog?.regions.find((r) => r.region_id === activeRegionId) ?? null;
   const pendingReviewCount = Math.max(0, activeStructures.length - activeStructures.filter((s) => reviewedIdSet.has(s.structure_id)).length);
   const missingCount = regionManifest?.missing_structures.length ?? activeCatalogSummary?.missing_count ?? 0;
@@ -1141,7 +1177,7 @@ export const RealAnatomy3DAtlas: React.FC = () => {
               onClick={() => {
                 setIsolatedId(null);
                 setHiddenIds({});
-                frameCameraToEntries(activeStructures, 'anterior');
+                frameCameraToEntries(targetId?activeStructures.slice(0,1):activeStructures, 'anterior');
               }}
             >
               <RotateCcw size={13} /> 重新置中與還原

@@ -1,3 +1,4 @@
+import {VisionHelp} from './VisionHelp'
 import {discover,markedView,relocated} from './spotterCheck'
 import {getExpectedMaterialAccountKey} from '../engines/driveAction'
 import {ospeCourses} from '../engines/ospeCourses'
@@ -157,6 +158,7 @@ export function LabReview(props:Props){
       </div>
     )}
   </div>
+  <details><summary>本機模型連線與啟動</summary><VisionHelp key={model} model={model}/></details>
   <p className="small muted" style={{ margin: 0 }}>可只載入本機標籤檔。若要找未標示構造，在下方勾選圖片後啟動分析。僅送至本機 11435，結果留在此瀏覽器。重做分析或換圖會重設未儲存的勾選。</p>
   <div className="row" style={{flexWrap:'wrap',gap:8}}>
    <label style={{minHeight:40,display:'inline-flex',alignItems:'center',gap:6}}>載入標籤 JSON <input type="file" accept=".json" disabled={busy} onChange={async e=>{

@@ -1,3 +1,4 @@
+import {visionPost} from './VisionConnection'
 import { findArrows,hasEvidence,isStructure,pinIssue,type PixelFrame } from '../engines/slideMarks'
 import {ospeCourses} from '../engines/ospeCourses'
 import type {LabCourseId} from '../types/labModels'
@@ -77,9 +78,7 @@ export async function checkVision(image?:HTMLImageElement,signal?:AbortSignal,co
 export async function inspectVision(image?:HTMLImageElement,signal?:AbortSignal,batch=true,model:LocalModel=localModels[0],focus?:{u:number;v:number},course:LabCourseId='histology'):Promise<Findings>{
  if(!localModels.includes(model))throw Error('不支援的本機模型')
  const post=async(route:'show'|'chat'|'generate',body:object)=>{
- const r=await fetch('http://127.0.0.1:11435/api/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model,...body}),credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal})
- if(!r.ok)throw Error(r.status===404?'尚未安裝 '+model:'本機服務錯誤 '+r.status)
- return r.json()
+ return visionPost(model,route,body,signal)
  }
  const status=await post('show',{})
  if(!Array.isArray(status.capabilities)||!status.capabilities.includes('vision')||status.remote_host||status.remote_model)throw Error('未確認本機看圖能力')

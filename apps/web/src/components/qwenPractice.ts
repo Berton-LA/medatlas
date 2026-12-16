@@ -1,3 +1,4 @@
+import {ServiceError,visionPost} from './VisionConnection'
 import type {LabSlideSpecimen as Spec,LabOspeQuestion,LabExtendedSpotterPoint} from '../types/labModels'
 import {inspectFrame} from '../engines/practiceAudit'
 import {isHeld,type PracticeMask} from '../engines/practiceMasks'
@@ -20,19 +21,10 @@ export function inspectCard({s,hint}:Card,img:HTMLImageElement,{questions,points
  return {s,targets,masks:result.masks,blocked,issue:result.issue}
 }
 
-class ServiceError extends Error{}
+
 export async function localRequest(model:LocalModel,route:'show'|'generate',data:object,signal:AbortSignal){
  if(!localModels.includes(model))throw new ServiceError('不支援的本機模型。')
- let res:Response
- try{
-  res=await fetch('http://127.0.0.1:11435/api/'+route,{method:'POST',signal,credentials:'omit',redirect:'error',
-   referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,model})})
- }catch{
-  signal.throwIfAborted()
-  throw new ServiceError('無法連到本機 Ollama。請在 Windows 啟動 11435 服務並允許瀏覽器本機連線。')
- }
- if(!res.ok)throw new ServiceError(res.status===404?'找不到 '+model+'，請先安裝或切換模型。':'本機模型服務錯誤 HTTP '+res.status+'，請檢查記憶體和 Ollama。')
- return res.json()
+ return visionPost(model,route,data,signal)
 }
 export async function checkLocal(model:LocalModel,signal:AbortSignal){
  const info=await localRequest(model,'show',{},signal)
@@ -75,6 +67,7 @@ export async function localAnswer(model:LocalModel,input:Inputs,img:HTMLImageEle
   const reply=await localRequest(model,'generate',request(payload,useText,s),combined)
   combined.throwIfAborted()
   if(account!==getExpectedMaterialAccountKey())throw Error('帳號已變更')
+  if(reply.done_reason==='length')throw Error('輸出達到上限，未取得完整答案。請減少同圖考點或選用 2B 重試。')
   if(reply.done_reason!=='stop'||reply.model!==model||!reply.response)throw Error('本機模型未完成，請重新判讀。')
   let obj
   try{obj=JSON.parse(reply.response)}catch{throw Error('本機判讀格式無法讀取。')}
