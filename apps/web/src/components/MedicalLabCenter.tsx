@@ -764,7 +764,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
                 <select
                   id="select-local-import-unit"
                   className="select"
-                  style={{ width: 200 }}
+                  style={{ width: '19em', maxWidth:'100%' }}
                   value={importUnitName}
                   onChange={(e) => setImportUnitName(e.target.value)}
                 >
@@ -788,6 +788,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
               </div>
               <div className="small muted">
                 {selectedCourseId==='histology' && <div className="stack-xs">
+                  <span className="small" style={{flexBasis:'100%',overflowWrap:'anywhere'}}>匯入單元：{importUnitName}</span>
                   <label className="btn btn-sm">匯入單元與針點索引（本機 JSON）
                     <input type="file" accept=".json" hidden disabled={!!importBusyMsg} onChange={async e=>{
                       const file=e.currentTarget.files?.[0]; e.currentTarget.value='';
@@ -804,7 +805,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
                       }catch(ex){setErrorMsg(String(ex));}finally{setImportBusyMsg(null);}
                     }}/>
                   </label>
-                  <span>先匯入原頁圖。索引僅建立待核對點位，未經核對不計分。</span>
+                  <span style={{flexBasis:"100%",lineHeight:1.65}}>先匯入原頁圖。索引僅建立待核對點位，未經核對不計分。</span>
                 </div>}
                 自動計算 SHA-256 精確去重與 64-bit 感知雜湊（dHash）相似圖偵測；PPTX 自動關聯投影片頁碼與文字。
               </div>

@@ -1,0 +1,33 @@
+.topbar {gap:10px;flex-wrap:wrap;padding:9px 14px}
+.brand-lockup,.topbar-controls,.topbar-controls .badge {flex:none;white-space:nowrap}
+.brand-lockup {font-size:17px;gap:7px}
+.topbar-controls {gap:6px}
+.topbar-controls .btn,.topbar-controls .badge {font-size:14px;white-space:nowrap;padding:6px 9px}
+.nav-tabs {overflow:visible;flex-wrap:wrap;justify-content:center}
+.nav-tab {font-size:clamp(14px,1.18vw,16px);padding-inline:9px;gap:5px}
+button.card-subtle.stack-xs {display:flex;flex-direction:column;gap:.45rem;align-items:flex-start;color:var(--text-primary);font-variant-numeric:tabular-nums}
+button.card-subtle.stack-xs strong {overflow-wrap:anywhere}
+.install-links {display:flex;flex-wrap:wrap;gap:8px}
+.install-links a,.install-links a:visited,.install-links a:hover {display:inline-block;font-size:15px;font-weight:600;background:#164477;color:white;padding:10px 12px;border-radius:9px;text-decoration:underline;text-underline-offset:3px}
+[data-theme=dark] .install-links a {color:#09213f;background:#c5e6ff}
+.chooser {display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0;max-width:100%}
+.chooser small,.agenda,.return-bank {overflow-wrap:anywhere}
+.guide145 {display:grid;gap:.65rem;padding:.8rem;border-left:3px solid #458fc3;background:var(--bg-surface-subtle);border-radius:6px}
+.guide145 summary {font-weight:600;cursor:pointer}
+.guide145 select,.agenda select {max-width:100%;min-height:38px}
+.guide145 button {white-space:normal}
+.guide145 ol {padding-inline-start:1.3em;margin:0}
+@media(max-width:1190px){
+ .nav-tabs {order:3;flex-basis:100%}
+}
+@media(max-width:700px){
+ .topbar {gap:7px;padding:7px 10px;position:relative}
+ .topbar-controls .btn,.topbar-controls .badge {padding:4px;font-size:13px}
+ .brand-lockup {font-size:15px}
+ .nav-tabs {display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:3px}
+ .nav-tab {padding:6px 2px;justify-content:center;font-size:14px;gap:3px;min-height:41px}
+ .nav-tab svg {width:14px}
+ .row:has(>select),.row:has(>.chooser),.agenda .row {flex-wrap:wrap}
+ .agenda .row>* {min-width:0;max-width:100%}
+ .card:has(#select-local-import-unit) .btn,.agenda .btn {white-space:normal}
+}

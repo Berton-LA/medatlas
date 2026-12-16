@@ -4,7 +4,7 @@ import type {Rect} from './atlasTargets'
 // For Wright-style peripheral smears only. Use a stained component as a
 // candidate leukocyte, reject clipped, masked or densely stained fields.
 // The enclosing cell membrane and leukocyte subtype are not inferred.
-export function smearCells(frame:PixelFrame,masks:Rect[]):Rect[]{
+export function smearCells(frame:PixelFrame,masks:Rect[],minChroma=36):Rect[]{
  const {width:w,height:h,data}=frame
  const size=Math.min(w,h),n=w*h
  if(size<190||n>4e6||data.length!==n*4)return []
@@ -13,7 +13,7 @@ export function smearCells(frame:PixelFrame,masks:Rect[]):Rect[]{
  for(let i=0;i<n;i++){
   const r=data[i*4],g=data[i*4+1],b=data[i*4+2]
   if(data[i*4+3]<240)continue
-  if(b-g>36&&r-g>13&&b>=r-46&&g<120){purple[i]=1;colored++}
+  if(b-g>minChroma&&r-g>13&&b>=r-46&&g<120){purple[i]=1;colored++}
   if(g>=120&&Math.max(r,g,b)-Math.min(r,g,b)<75)light++
  }
  if(colored/n<.001||colored/n>.23||light/n<.52)return []

@@ -29,7 +29,9 @@ export const DRIVE_MATERIAL_SCOPE_READONLY = 'https://www.googleapis.com/auth/dr
 export const DRIVE_MATERIAL_SCOPE_FILE = 'https://www.googleapis.com/auth/drive.file';
 export const DRIVE_MATERIAL_SCOPE_METADATA_RO = 'https://www.googleapis.com/auth/drive.metadata.readonly';
 
-export type DriveCourseBucket = SubjectCode | 'INF' | 'PUL' | 'YEAR3' | 'MOEX_GENERAL' | 'SCHEDULE_INFO' | 'UNCLASSIFIED';
+import {catalogue,m125Code} from './m125'
+type Expanded='BCAR'|'BGAS'|'BNEU'|'BNEP'|'BREP'|'BEND'|'ANAT_LAB'
+export type DriveCourseBucket = Expanded | SubjectCode | 'INF' | 'PUL' | 'YEAR3' | 'MOEX_GENERAL' | 'SCHEDULE_INFO' | 'UNCLASSIFIED';
 
 export type MaterialResourceCategory =
   | 'teacher_slides'       // 教師上課簡報
@@ -268,7 +270,7 @@ export interface DriveInventoryReport {
   downloadedCount: number; // Always 0 during inventory-first scan!
   updatedCount?: number;
   missingOrDeadCount?: number;
-  byCourse: Record<DriveCourseBucket, number>;
+  byCourse: Record<Exclude<DriveCourseBucket,Expanded>,number>&Partial<Record<Expanded,number>>;
   byCategory: Record<MaterialResourceCategory, number>;
   items: DriveInventoryItem[];
   pendingExternalFolderShortcuts: PendingExternalFolderShortcut[];
@@ -602,6 +604,8 @@ export function detectGradeTerm(folderPath: string, name: string): string | unde
 
 export function detectCourseBucket(folderPath: string, name: string): DriveCourseBucket {
   const hay = `${folderPath} ${name}`.toLowerCase();
+  const code=m125Code('',folderPath+' '+name)
+  if(code)return ({MICRO:'IMMUNO_MICRO',BINT:'INT',BMUS:'MUS',BINF:'INF',BPUL:'PUL'}[code]||code) as DriveCourseBucket
   if (/微免|微生物|免疫|immuno|micro|mhc|bcr|tcr|抗原呈現|細菌|病毒/.test(hay)) return 'IMMUNO_MICRO';
   if (/\bmus\b|肌骨|肌肉骨骼|上肢|下肢|前臂|手掌|臂神經叢|大體解剖|解剖/.test(hay)) return 'MUS';
   if (/\bint\b|人導|人體導論|基礎醫學整合|整合|組織學|胚胎|結締組織|histology|embryology|皮膚|上皮/.test(hay)) return 'INT';
@@ -1927,7 +1931,7 @@ export function summarizeInventoryReport(params: {
   truncatedWarning?: string;
   observedShortcutTargets?: Record<string, string>;
 }): DriveInventoryReport {
-  const byCourse: Record<DriveCourseBucket, number> = {
+  const byCourse: DriveInventoryReport['byCourse'] = {
     INT: 0,
     MUS: 0,
     IMMUNO_MICRO: 0,
@@ -2282,6 +2286,19 @@ export const COURSE_HOMEPAGE_PROFILES: CourseHomepageProfile[] = [
   },
 ];
 
+for(const c of catalogue){
+ const old=COURSE_HOMEPAGE_PROFILES.find(p=>p.courseCode===c.alias&&c.id!=='ANAT_LAB')
+ const base=old||COURSE_HOMEPAGE_PROFILES.find(p=>p.courseCode==='YEAR3')!
+ const profile:CourseHomepageProfile={...base,courseCode:old?.courseCode||c.id as DriveCourseBucket,
+  titleZh:c.title,titleEn:c.en,semesterTag:c.term,
+  introduction:c.id+' · '+c.term+' · 週數／學分 '+c.credits+' · '+(old?.isStage1Priority?old.introduction:'課表與考程請見首頁 M125。'),
+  currentTermInstructorAndSchedule:{...base.currentTermInstructorAndSchedule,notice:'課表請見首頁 M125，授課教師以校方公告為準。'}}
+ if(old)Object.assign(old,profile)
+ else COURSE_HOMEPAGE_PROFILES.push(profile)
+}
+export function courseView(i:Pick<DriveInventoryItem,'courseBucket'|'folderPath'|'name'>){
+ return i.courseBucket==='YEAR3'?m125Code('YEAR3',i.folderPath+' '+i.name):i.courseBucket
+}
 export const CORE_THREE_UNIT_GRAPHS: CourseUnitKnowledgeGraph[] = [
   {
     unitId: 'unit_immuno_mhc',

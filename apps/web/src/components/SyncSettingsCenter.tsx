@@ -1,4 +1,6 @@
 import {allowCloudInference} from '../engines/aiPolicy'
+import {LocalPanel,campusUrl,school} from './LocalPanel'
+import {catalogue} from '../engines/m125'
 import React, { useState } from 'react';
 import {
   RefreshCw,
@@ -115,23 +117,21 @@ export const SyncSettingsCenter: React.FC<Props> = ({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   // ee-class Integration: Material Sync Center state (private URLs entered locally only, never bundled)
-  const [eclassPlatformUrl, setEclassPlatformUrl] = useState('');
+  const [eclassPlatformUrl, setEclassPlatformUrl] = useState(()=>{try{return localStorage.getItem('medatlas.campus.home')||''}catch{return ''}});
   const [workerUrl, setWorkerUrl] = useState('http://127.0.0.1:8765');
   const [workerStatus, setWorkerStatus] = useState<'unchecked' | 'connected' | 'unreachable'>('unchecked');
   const [autoSyncFreq, setAutoSyncFreq] = useState<'daily' | 'twice_daily' | 'weekly' | 'off'>('daily');
   const [autoSyncTime, setAutoSyncTime] = useState('07:00');
   const [campusBrowserAuthorized, setCampusBrowserAuthorized] = useState(false);
 
-  const [courses, setCourses] = useState<SyncCourseConfig[]>([
-    {
-      courseId: 'biochem2_stage1',
-      courseName: '生物化學（二）[第一階段測試課程]',
-      enabled: true,
-      connector: 'LocalFolderConnector',
-      newCount: 0,
-      updatedCount: 0,
-    },
-  ]);
+  const [courses, setCourses] = useState<SyncCourseConfig[]>(()=>{
+    try{
+      const saved=JSON.parse(localStorage.getItem('medatlas.courses.local')||'null')
+      if(Array.isArray(saved)&&saved.every(c=>typeof c?.courseId==='string'&&typeof c?.enabled==='boolean'))return saved
+    }catch{/* no access */}
+    return catalogue.map(c=>({courseId:c.id,courseName:c.title,enabled:false,connector:'LocalFolderConnector',newCount:0,updatedCount:0}))
+  })
+  React.useEffect(()=>{try{localStorage.setItem('medatlas.courses.local',JSON.stringify(courses))}catch{/* session only */}},[courses])
   const [newCourseId, setNewCourseId] = useState('');
   const [newCourseName, setNewCourseName] = useState('');
 
@@ -144,7 +144,8 @@ export const SyncSettingsCenter: React.FC<Props> = ({
   // Probe local Windows FastAPI worker (127.0.0.1:8765)
   const handleCheckLocalWorker = async () => {
     try {
-      const res = await fetch(`${workerUrl}/api/sync/status`);
+      if(workerUrl!=='http://127.0.0.1:8765')throw Error()
+      const res = await fetch(workerUrl+'/api/sync/status',{redirect:'error',signal:AbortSignal.timeout(4500)});
       if (!res.ok) throw new Error('HTTP error');
       const data = await res.json();
       setWorkerStatus('connected');
@@ -164,7 +165,8 @@ export const SyncSettingsCenter: React.FC<Props> = ({
     const files = Array.from(e.target.files ?? []);
     if (files.length === 0) return;
 
-    const targetCourse = courses.find((c) => c.enabled) ?? courses[0];
+    const targetCourse = courses.find((c) => c.enabled)
+    if(!targetCourse){setStatusMsg('請先勾選要匯入的課程。');return}
     const now = new Date().toISOString();
     let newCnt = 0;
     let updCnt = 0;
@@ -243,7 +245,7 @@ export const SyncSettingsCenter: React.FC<Props> = ({
   };
 
   return (
-    <div className="stack-lg">
+    <div className="stack-lg"><LocalPanel/>
       {/* ==================== NEW: ee-class 教材同步中心 ==================== */}
       <section className="card stack-md" style={{ borderLeft: '4px solid var(--brand-navy)' }}>
         <div className="row-between">
@@ -283,10 +285,10 @@ export const SyncSettingsCenter: React.FC<Props> = ({
               <strong>ee-class 登入已過期，已安全停止同步：</strong>
               系統絕不儲存明文密碼，請您本人前往學校官方頁面重新登入後再點擊「立即同步」。
             </span>
-            {eclassPlatformUrl && (
+            {campusUrl(eclassPlatformUrl) && (
               <a
                 className="btn btn-sm btn-primary"
-                href={eclassPlatformUrl}
+                href={campusUrl(eclassPlatformUrl)}
                 target="_blank"
                 rel="noreferrer"
               >
@@ -365,10 +367,12 @@ export const SyncSettingsCenter: React.FC<Props> = ({
             <strong className="small">連結 ee-class（僅儲存在本機瀏覽器，不寫入公開程式碼）</strong>
             <input
               className="input"
-              placeholder="輸入學校 ee-class 首頁網址（選填，僅供本機捷徑開啟）"
+              placeholder="https://eclass.ndmctsgh.edu.tw/"
               value={eclassPlatformUrl}
               onChange={(e) => setEclassPlatformUrl(e.target.value)}
+              onBlur={()=>{try{if(!eclassPlatformUrl||campusUrl(eclassPlatformUrl))localStorage.setItem('medatlas.campus.home',eclassPlatformUrl)}catch{/* optional */}}}
             />
+            <small>{eclassPlatformUrl&&!campusUrl(eclassPlatformUrl)?'無法核實或網址含參數，未啟用。':''}<a href={school} target="_blank" rel="noreferrer">校方數位學習平台</a> · 僅允許 eclass.ndmutsgh.edu.tw</small>
             <input
               className="input"
               placeholder="Windows 本機同步服務位址（限定 127.0.0.1）"
@@ -458,7 +462,7 @@ export const SyncSettingsCenter: React.FC<Props> = ({
             <input
               className="input"
               style={{ maxWidth: 240 }}
-              placeholder="課程名稱（如：生物化學（二））"
+              placeholder="課程名稱（如人類生物學導論）"
               value={newCourseName}
               onChange={(e) => setNewCourseName(e.target.value)}
             />
@@ -519,7 +523,7 @@ export const SyncSettingsCenter: React.FC<Props> = ({
                       <span className="badge badge-navy">{c.connector}</span>
                     </td>
                     <td>
-                      +{c.newCount} / ↻{c.updatedCount}
+                      新增 {c.newCount}／更新 {c.updatedCount}
                     </td>
                     <td className="small muted">
                       {c.lastSyncAt ? c.lastSyncAt.slice(0, 16).replace('T', ' ') : '待同步'}

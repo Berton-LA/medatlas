@@ -373,7 +373,7 @@ export const GrantsVideoCenter: React.FC<Props> = ({
         <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
           <div>
             <h2 className="section-title" style={{ margin: 0 }}>
-              <Film size={18} style={{ verticalAlign: 'middle' }} /> 大體解剖影片學習中心（Grant&apos;s Dissection Videos）與跨教材構造串聯
+              <Film size={18} style={{ verticalAlign: 'middle' }} /> 大體解剖影片學習中心（Grant’s Dissection Videos）與跨教材構造串聯
             </h2>
             <div className="small muted">
               官方收錄規模：{GRANTS_OFFICIAL_TOTAL_VIDEOS} 部影片 · {GRANTS_OFFICIAL_TOTAL_HOURS_NOTE}｜本機已建立索引 {videos.length} 筆（實際核對內容 {verifiedContentCount} 筆）
@@ -392,7 +392,7 @@ export const GrantsVideoCenter: React.FC<Props> = ({
         {!isOnline ? (
           <div className="notice-banner notice-warn small">
             <WifiOff size={14} style={{ verticalAlign: 'middle' }} />{' '}
-            <strong>目前為離線模式：</strong>LWW Grant&apos;s Dissection Videos 線上串流需網路與學校機構授權，目前無法開啟外部影片；但您已儲存的<strong>個人影片筆記、手動時間戳、解剖構造知識卡、已下載組織學切片與 Active Recall</strong>均可正常離線使用。
+            <strong>目前為離線模式：</strong>LWW Grant’s Dissection Videos 線上串流需網路與學校機構授權，目前無法開啟外部影片；但您已儲存的<strong>個人影片筆記、手動時間戳、解剖構造知識卡、已下載組織學切片與 Active Recall</strong>均可正常離線使用。
           </div>
         ) : (
           <div className="notice-banner small">
@@ -407,7 +407,7 @@ export const GrantsVideoCenter: React.FC<Props> = ({
             className={`btn btn-sm ${innerTab === 'videos' ? 'btn-primary' : ''}`}
             onClick={() => setInnerTab('videos')}
           >
-            <Film size={14} /> 1. Grant&apos;s 影片目錄與筆記 ({videos.length})
+            <Film size={14} /> 1. Grant’s 影片目錄與筆記 ({videos.length})
           </button>
           <button
             id="btn-grants-tab-structures"
@@ -479,7 +479,7 @@ export const GrantsVideoCenter: React.FC<Props> = ({
 
             {showAddVideo && (
               <div className="card-subtle stack-sm small">
-                <strong>新增已核實之 Grant&apos;s 官方影片連結（請由已登入之 LWW 頁面複製真實永久連結，禁止杜撰網址）</strong>
+                <strong>新增已核實之 Grant’s 官方影片連結（請由已登入之 LWW 頁面複製真實永久連結，禁止杜撰網址）</strong>
                 <div className="grid-2">
                   <input className="input" placeholder="官方英文標題 (officialTitle)" value={newVidTitle} onChange={(e) => setNewVidTitle(e.target.value)} />
                   <input className="input" placeholder="中文標題 (選填)" value={newVidTitleZh} onChange={(e) => setNewVidTitleZh(e.target.value)} />
@@ -837,7 +837,7 @@ export const GrantsVideoCenter: React.FC<Props> = ({
 
             {/* C. Grant's Dissection Videos */}
             <div className="card-subtle stack-xs">
-              <strong>C. Grant&apos;s Dissection Videos（{crossBundle.grantsVideos.length}）</strong>
+              <strong>C. Grant’s Dissection Videos（{crossBundle.grantsVideos.length}）</strong>
               {crossBundle.grantsVideos.length === 0 ? (
                 <span className="muted">尚未取得對應影片索引（可切換至分頁 1 匯入官方連結）</span>
               ) : (

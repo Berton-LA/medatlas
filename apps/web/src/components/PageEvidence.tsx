@@ -7,7 +7,7 @@ import {topic,topics,pattern,locate,pagesOf,proposal,official,links,linkKey,stat
 import type {Question} from '../types/models'
 import './PageEvidence.css'
 
-type Props={question?:Question;at?:{id:string;version:string;page:number};jump:(id:string,page:number)=>void;initial?:string}
+type Props={expanded?:boolean;question?:Question;at?:{id:string;version:string;page:number};jump:(id:string,page:number)=>void;initial?:string}
 async function source(){
  const log=await events()
  if(replay(log).runs.some(r=>!r.finished))return null
@@ -155,7 +155,7 @@ function Live(props:Props){
  return data?<Results {...props} account={account} data={data}/>:<p>{err||(data===null?'正式測驗進行中，暫停查找。':'正在比對這台裝置的索引…')}</p>
 }
 export function PageEvidence(props:Props){
- const [on,open]=useState(false)
+ const [on,open]=useState(!!props.expanded)
  return <div className="ev">
   <button className="btn btn-sm" aria-expanded={on} onClick={()=>open(!on)}>國考與教材互查</button>
   {on&&<Live key={JSON.stringify([getExpectedMaterialAccountKey(),props.at,props.question?.id])} {...props}/>}

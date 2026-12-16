@@ -91,9 +91,13 @@ const SELECTABLE_COURSES: Array<{ id: DriveCourseBucket; label: string }> = [
   { id: 'MUS', label: '大二下｜MUS／肌骨（解剖）' },
   { id: 'SCHEDULE_INFO', label: '二下課表／課程說明／學習指引' },
   { id: 'MOEX_GENERAL', label: '醫師一階國考相關' },
-  { id: 'INF', label: '後續｜INF 感染' },
-  { id: 'PUL', label: '後續｜PUL 呼吸' },
-  { id: 'YEAR3', label: '後續｜大三課程' },
+  { id: 'INF', label: 'BINF｜INF 感染' },
+  { id: 'PUL', label: 'BPUL｜PUL 呼吸' },
+  { id: 'YEAR3', label: 'YEAR3｜舊資料待分類' },
+  {id:'BCAR',label:'BCAR 心臟血管'}, {id:'BGAS',label:'BGAS 腸胃'},
+  {id:'BNEU',label:'BNEU 神經'}, {id:'BNEP',label:'BNEP 腎臟和泌尿'},
+  {id:'BREP',label:'BREP 生殖'}, {id:'BEND',label:'BEND 內分泌與新陳代謝'},
+  {id:'ANAT_LAB',label:'ANAT_LAB 解剖學實驗'},
 ];
 
 export const DriveMaterialSourcePanel: React.FC<Props> = ({

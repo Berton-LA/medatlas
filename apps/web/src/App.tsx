@@ -1,5 +1,6 @@
 import {watchWindowsCatalog} from './engines/windowsCatalog';
-import { useCallback, useEffect, useState } from 'react';
+import './layout145.css'
+import { useCallback, useEffect, useState, useRef, useLayoutEffect } from 'react';
 import {
   Home,
   BookOpen,
@@ -66,6 +67,15 @@ type LabCenterSubTab = 'import_drive' | 'gallery' | 'ospe' | 'compare' | 'offlin
 export default function App() {
   useEffect(watchWindowsCatalog, []);
   const [tab, setTab] = useState<NavTab>('home');
+  const [back,rememberBank]=useState<number>()
+  const restoring=useRef<number|undefined>(undefined)
+  useLayoutEffect(()=>{
+    if(tab!=='reader'&&tab!=='labs')rememberBank(undefined)
+    const y=tab==='qbank'?restoring.current:undefined
+    restoring.current=undefined
+    window.scrollTo({top:y??0,behavior:'instant'})
+    if(y!==undefined)requestAnimationFrame(()=>window.scrollTo({top:y,behavior:'instant'}))
+  },[tab])
   const [labInitialTab, setLabInitialTab] = useState<'mus' | 'int' | 'immuno'>('mus');
   const [labReturnTab, setLabReturnTab] = useState<'home' | 'courses' | 'lab_center' | 'reader' | 'qbank' | null>(null);
   const [agendaCourse,setAgendaCourse]=useState<import('./types/labModels').LabCourseId>()
@@ -496,11 +506,11 @@ export default function App() {
             <Microscope size={16} /> 實驗與跑台
           </button>
           <button
-            id="nav-tab-reader"
+            aria-label="iPad 閱讀與 AI 家教" id="nav-tab-reader"
             className={`nav-tab ${tab === 'reader' ? 'active' : ''}`}
             onClick={() => setTab('reader')}
           >
-            <BookOpen size={16} /> iPad 閱讀與 AI 家教
+            <BookOpen size={16} /> 閱讀家教
           </button>
           <button
             className={`nav-tab ${tab === 'qbank' ? 'active' : ''}`}
@@ -515,11 +525,11 @@ export default function App() {
             <Box size={16} /> 解剖與機轉
           </button>
           <button
-            id="nav-tab-sync"
+            aria-label="同步與獨立啟用" id="nav-tab-sync"
             className={`nav-tab ${tab === 'sync' ? 'active' : ''}`}
             onClick={() => setTab('sync')}
           >
-            <Settings size={16} /> 同步與獨立啟用
+            <Settings size={16} /> 同步設定
           </button>
         </nav>
 
@@ -544,6 +554,7 @@ export default function App() {
       </header>
 
       <main className="main-content">
+        {back!==undefined&&tab!=='qbank'&&<button className="btn btn-primary return-bank" onClick={()=>{restoring.current=back;setTab('qbank')}}>返回知識點與原題</button>}
         {tab === 'home' && (
           <><DashboardLaunch props={{questions,examPapers,knowledgePoints,attempts,srsStates}} open={(page,status)=>{toBank({page,status});setTab('qbank')}}/>
           <HomeDashboard
@@ -689,7 +700,7 @@ export default function App() {
           />
         )}
 
-        {tab === 'qbank' && (
+        {(tab === 'qbank'||back!==undefined) && (<div hidden={tab!=='qbank'}>
           <QuestionBankCenter route={route} stationCourse={(id,specimen)=>{toSpecimen(specimen);setAgendaCourse(id as import('./types/labModels').LabCourseId);setLabCenterSubTab('gallery');setTab('lab_center')}}
             questions={questions}
             examPapers={examPapers}
@@ -705,22 +716,25 @@ export default function App() {
             onAddRealExamRecord={handleAddRealExamRecord}
             onRefreshFromDb={loadAllFromDb}
             onJumpToMaterial={(matId, page) => {
+              rememberBank(window.scrollY)
               setActiveMaterialId(matId);
               setActivePageNum(page);
               setTab('reader');
             }}
             onJumpToBookmark={(bmk) => {
+              rememberBank(window.scrollY)
               setJumpToBookmark(bmk);
               if (bmk.materialId) setActiveMaterialId(bmk.materialId);
               if (bmk.pageNum) setActivePageNum(bmk.pageNum);
               setTab('reader');
             }}
             onJumpToLab={(lab) => {
+              rememberBank(window.scrollY)
               setLabReturnTab('qbank');
               setLabInitialTab(lab);
               setTab('labs');
             }}
-          />
+          /></div>
         )}
 
         {tab === 'labs' && (

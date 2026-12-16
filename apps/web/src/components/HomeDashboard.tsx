@@ -183,7 +183,7 @@ export const HomeDashboard: React.FC<Props> = ({
             <select
               id="daily-min-select"
               className="select"
-              style={{ width: 120, minHeight: 34 }}
+              style={{ width: '12em', maxWidth:'100%', minHeight: 38 }}
               value={settings.fatigueMode ? 5 : settings.dailyMinutesTarget}
               onChange={(e) => {
                 const mins = Number(e.target.value);

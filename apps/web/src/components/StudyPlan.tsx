@@ -1,3 +1,4 @@
+import {useM125} from './M125'
 import {useEffect,useState} from 'react'
 import {dayName,delta,forGroup,groupKey,isExam,labFor,parsePlan,planKey,shift,studyTasks,taipeiDay,type Group,type Lesson,type Plan} from '../engines/studyPlan'
 import type {LabCourseId} from '../types/labModels'
@@ -22,7 +23,7 @@ function actionFor(e:Lesson,go?:GoStudy){
 }
 const labels={lab:'實驗',exam:'考試',class:'課程',other:'其他測驗',info:'行程',pbl:'PBL'}
 export function StudyPlan({go,minutes}:{go?:GoStudy;minutes:number}){
-  const [{plan,prefs},update]=useState(load)
+  const [{plan:original,prefs},update]=useState(load)
   const [today,refresh]=useState(taipeiDay)
   const [picked,pick]=useState('')
   const [view,show]=useState<'week'|'exams'|'tasks'>('week')
@@ -35,35 +36,19 @@ export function StudyPlan({go,minutes}:{go?:GoStudy;minutes:number}){
 
   function save(next:Plan,p:Preferences){
     try{
-      if(next!==plan)localStorage.setItem(planKey,JSON.stringify(next))
+      if(next!==plan&&next!==original)localStorage.setItem(planKey,JSON.stringify(next))
       localStorage.setItem(planKey+'.progress',JSON.stringify(p))
-      update({plan:next,prefs:p})
+      update({plan:next===plan?original:next,prefs:p})
       warn('')
     }catch{warn('本機儲存失敗，請檢查瀏覽器空間與權限。')}
   }
-  const importer=<label className="btn btn-sm">{plan?'更新課表':'匯入課表 JSON'}
-    <input aria-label="匯入課表 JSON" type="file" accept=".json,application/json" style={{maxWidth:170}} onChange={async ev=>{
-      const f=ev.currentTarget.files?.[0]
-      ev.currentTarget.value=''
-      if(!f)return
-      try{
-        if(f.size>3000000)throw Error()
-        const next=parsePlan(await f.text())
-        if(plan&&!window.confirm('用新課表取代這個瀏覽器的課表？名稱相同時會保留複習勾選。'))return
-        save(next,next.name===plan?.name?prefs:blank())
-        pick('');show('week');filter('')
-      }catch{warn('無法讀取，請選擇 MedAtlas 課表 JSON 檔。原有資料未變更。')}
-    }}/>
-  </label>
-  if(!plan)return <section className="card stack-sm">
-    <div className="row-between" style={{flexWrap:'wrap'}}><strong>我的課表與複習</strong>{importer}</div>
-    <small>在此瀏覽器匯入一次，就能依課表安排預習、複習、實驗跑台與考前練習。</small>
-    {error&&<span role="alert">{error}</span>}
-  </section>
-  const list=forGroup(plan.entries,prefs.groups)
+  const preset=useM125(original,today,warn,next=>{save(next,prefs);pick('');show('week');filter('')})
+  const {plan}=preset
+  if(!plan)return <section className="card stack-sm">{preset.ui}{error&&<span role="alert">{error}</span>}</section>
+  const list=forGroup(plan.entries,preset.enabled?preset.groups:prefs.groups)
   const upcoming=list.find(e=>e.date>=today)
   const first=list[0]?.date||today
-  const day=picked||(today<first?first:today)
+  const day=picked||(today<first&&!preset.enabled?first:today)
   const monday=shift(day,-((new Date(day+'T00:00:00Z').getUTCDay()+6)%7))
   const next=list.find(e=>isExam(e)&&e.date>=today)
   const tasks=studyTasks(list,day)
@@ -74,20 +59,20 @@ export function StudyPlan({go,minutes}:{go?:GoStudy;minutes:number}){
   const rows=list.filter(e=>view==='exams'?isExam(e)&&match(e):search.trim()?match(e):e.date>=monday&&e.date<shift(monday,7))
   const jump=(d:string)=>{pick(d);filter('');show('week')}
   return <section className="card stack-sm agenda" aria-label="我的課表與複習">
-    <div className="row-between"><div><small>我的課表 · 台北時間</small><h2 className="section-title">{plan.name}</h2></div>
-    <details><summary>管理課表</summary>{importer}
+    {preset.ui}<div className="row-between"><div><small>我的課表 · 台北時間</small><h2 className="section-title">{plan.name}</h2></div>
+    {original&&<details><summary>管理個人課表</summary>
       <button className="btn btn-sm" onClick={()=>{
         if(!window.confirm('移除此瀏覽器的課表和任務勾選？不影響教材或作答紀錄。'))return
         localStorage.removeItem(planKey);localStorage.removeItem(planKey+'.progress');update({plan:undefined,prefs:blank()})
-      }}>移除</button></details></div>
+      }}>移除個人課表</button></details>}</div>
     {error&&<span role="alert">{error}</span>}
     <div className="agenda-head">
-      <div><small>{today} · {today<first?'開課前預覽':'今天'}</small>
+      <div><small>{today} · {today<first?'開課前':'今天'}</small>
         <div>{upcoming?(upcoming.date===today?'今日有 '+list.filter(e=>e.date===today).length+' 項安排':'下次行程 '+dayName(upcoming.date)):'目前沒有後續行程'}</div></div>
-      {next&&<button onClick={()=>jump(next.date)}><small>距下一場測驗 {delta(today,next.date)} 天</small>
+      {next&&<button onClick={()=>jump(next.date)}><small>距下一場已採用測驗 {delta(today,next.date)} 天</small>
         <div>{dayName(next.date)} {next.title} {next.note?'· 待確認':''}</div></button>}
     </div>
-    <div className="row">{groups.map(g=><label key={g}>{g} <select value={prefs.groups[g]||''} onChange={ev=>save(plan,{...prefs,groups:{...prefs.groups,[g]:ev.target.value as Group}})}>
+    <div className="row">{!preset.enabled&&groups.map(g=><label key={g}>{g} <select value={prefs.groups[g]||''} onChange={ev=>save(plan,{...prefs,groups:{...prefs.groups,[g]:ev.target.value as Group}})}>
       <option value="">兩班</option><option value="A">A 班</option><option value="B">B 班</option>
     </select></label>)}</div>
     <div className="row">
@@ -136,7 +121,7 @@ export function StudyPlan({go,minutes}:{go?:GoStudy;minutes:number}){
           </div>
         </div>)}
       </div>
-      {view==='exams'&&<small>有衝突的日期分列，請以教務公告為準。模擬考及其他測驗另列。</small>}
+      {view==='exams'&&<small>未決考程請見上方考程差異。模擬考及其他測驗另列。</small>}
     </>}
   </section>
 }

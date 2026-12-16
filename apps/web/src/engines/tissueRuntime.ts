@@ -1,4 +1,4 @@
-import {smearCells} from './cellFocus'
+import {cellReview,fieldConsensus} from './fieldConsensus'
 import {sourceFor} from './tissuePack'
 import {microFocus} from './microFocus'
 import * as ort from 'onnxruntime-web/wasm'
@@ -93,7 +93,7 @@ export async function indexBook(file:File,images:Spec[],signal:AbortSignal,progr
  await citations.bulkPut(matched)
  return lib
 }
-async function scan(s:Spec,lib:Library,signal:AbortSignal,f:Finding){
+export async function scan(s:Spec,lib:Library,signal:AbortSignal,f:Finding){
  const blob=s.imageBlob!,hash=await sha(blob)
  if(!allowedImage(s)||s.sha256?.toLowerCase()!==hash)throw Error('原圖版本或用途不符')
  const img=await createImageBitmap(blob),original=new Image(),src=URL.createObjectURL(blob)
@@ -148,7 +148,7 @@ async function scan(s:Spec,lib:Library,signal:AbortSignal,f:Finding){
    else if(extra&&match.label==='Hyaline cartilage'&&!peaks.length)match.reason='未確認密集軟骨陷窩形態'
    else if(extra&&match.label==='Decalcified bone')match.reason='脫鈣骨與其他組織需人工鑑別'
   }
-  const extra=supplement(views,all)
+  const extra=supplement(views,all)??(match?.reason?fieldConsensus(views,all):undefined)
   if(extra){
    if(match&&!match.reason&&match.label!==extra.label)match.reason='兩組特徵判讀衝突，須人工確認'
    else if(!match||match.reason){
@@ -161,7 +161,7 @@ async function scan(s:Spec,lib:Library,signal:AbortSignal,f:Finding){
   f.match=match
   f.reason=match?.reason??'排除同頁與近重複圖片後，參考類別未滿三種'
   if(match&&!f.reason){
-   const note=(zoomed?'全圖類別接近，另以三處基質各三個視野的最佳分數取平均複核 · ':'')+(dual?'遮罩版與講義原圖各 11/11 視野一致 · 原圖指標 · ':'')+'DINOv2 跨頁相似視野 · '+(ref?.file||lib.file)+' p.'+match.page+' · 相似度 '+match.score.toFixed(3)+' · 領先 '+(match.score-match.other).toFixed(3)+' · '+match.votes+(zoomed?'/9':'/11')+' 個視野支持。相似度不代表正確率。'
+   const note=(match.consensus?'全圖分類 · 特徵中心化複核 '+match.consensus.votes+'/11 視野，領先 '+match.consensus.gap.toFixed(3)+' · ':'')+(zoomed?'全圖類別接近，另以三處基質各三個視野的最佳分數取平均複核 · ':'')+(dual?'遮罩版與講義原圖各 11/11 視野一致 · 原圖指標 · ':'')+'DINOv2 跨頁相似視野 · '+(ref?.file||lib.file)+' p.'+match.page+' · 相似度 '+match.score.toFixed(3)+' · 領先 '+(match.score-match.other).toFixed(3)+' · '+match.votes+(zoomed?'/9':'/11')+' 個視野支持。相似度不代表正確率。'
    f.targets.push(candidate(s,lib,match.label,match.page,match.rect,'view',note,ref))
    for(const peak of peaks){
     const title=peak.name==='Cartilage lacuna'?'軟骨陷窩':'中央管'
@@ -183,9 +183,13 @@ async function scan(s:Spec,lib:Library,signal:AbortSignal,f:Finding){
   }
   const blood=!f.reason&&match?.label==='Blood smear'?ref:page?.label==='Blood smear'&&!conflict?page:undefined
   if(blood&&!s.hasEmbeddedAnswerText){
-   for(const rect of smearCells(frame,masks)){
+   const auto=safeForNewTarget(s)?[]:result.masks
+   const hard=masks.filter(m=>!auto.includes(m))
+   const visible=cellReview(frame,masks,[])
+   for(const rect of cellReview(frame,hard,auto)){
+    const flag=visible.some(r=>r.u===rect.u&&r.v===rect.v)?'':'自動遮字可能與染色區重疊，僅供對照原圖，遮罩與計分均不變。'
     const t=candidate(s,lib,'Leukocyte',blood.page,rect,'focus',
-     (blood===page?'同圖教材':'跨頁相似圖')+'支持血液抹片背景。依本圖染色區自動定位白血球候選，請人工核對。無法判定亞型或細胞邊界。',blood)
+     flag+(blood===page?'同圖教材':'跨頁相似圖')+'支持血液抹片背景。依本圖染色區自動定位白血球候選，請人工核對。無法判定亞型或細胞邊界。',blood)
     t.atlas!.levels=['cell']
     f.targets.push(t)
    }
@@ -206,7 +210,7 @@ export async function compare(src:Spec[],lib:Library,signal:AbortSignal,progress
   progress('正在比對 '+(i+1)+' / '+src.length)
   const old=await findings.get(id)
   if(old&&currentFinding(old,s,lib))continue
-  const f:Finding={algorithm:3,id,scope:lib.scope,specimen:s.id,fingerprint:fingerprint(s),library:lib.revision,reason:'',targets:[],seconds:0}
+  const f:Finding={algorithm:4,id,scope:lib.scope,specimen:s.id,fingerprint:fingerprint(s),library:lib.revision,reason:'',targets:[],seconds:0}
   try{
    await scan(s,lib,signal,f);signal.throwIfAborted()
    const now=await db.labSpecimens.get(s.id)

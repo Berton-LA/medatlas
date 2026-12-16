@@ -34,7 +34,7 @@ import type {
 } from '../types/models';
 import {
   CORE_THREE_UNIT_GRAPHS,
-  COURSE_HOMEPAGE_PROFILES,
+  COURSE_HOMEPAGE_PROFILES, courseView,
   CREDIBILITY_TIER_META,
   MATERIAL_CATEGORY_LABELS,
   fetchAuthorizedDriveMaterialContent,
@@ -251,7 +251,7 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
   // Real-only personal learning progress (consistent across unit header & top summary bar)
   const courseProgress = useMemo(() => {
     const isSubj = selectedCourse === 'INT' || selectedCourse === 'MUS' || selectedCourse === 'IMMUNO_MICRO';
-    const driveItemsForCourse = (inventoryReport?.items ?? []).filter((i) => i.courseBucket === selectedCourse);
+    const driveItemsForCourse = (inventoryReport?.items ?? []).filter((i) => courseView(i) === selectedCourse);
     const indexedForCourse = knowledgeIndices.filter(
       (k) => k.courseBucket === selectedCourse && k.status === 'indexed'
     );
@@ -288,7 +288,7 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
   }, [selectedCourse, inventoryReport, knowledgeIndices, materials, knowledgePoints, srsStates, attempts, ankiCards]);
 
   const inventoryItemsForCourse = useMemo(
-    () => (inventoryReport?.items ?? []).filter((item) => item.courseBucket === selectedCourse),
+    () => (inventoryReport?.items ?? []).filter((item) => courseView(item) === selectedCourse),
     [inventoryReport, selectedCourse]
   );
 
@@ -776,7 +776,7 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
               className={`btn btn-sm ${selectedCourse === c.courseCode ? 'btn-primary' : ''}`}
               onClick={() => setSelectedCourse(c.courseCode)}
             >
-              {c.courseCode === 'IMMUNO_MICRO' ? '微免' : c.courseCode} · {c.titleZh.split('（')[0]}
+              {c.courseCode==='YEAR3'?'舊 ID 待分類':c.introduction.split(' · ')[0]} · {c.titleZh.split('（')[0]}
               {c.isStage1Priority ? ' ★' : ''}
             </button>
           ))}
@@ -1232,7 +1232,7 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
               </div>
               <div className="card-subtle stack-sm">
                 <strong className="small">2. 本學期教師與課表（可信度 A）</strong>
-                <div className="badge badge-warn">狀態：待本人匯入本學期官方課表</div>
+                <div className="badge badge-warn">課表可於首頁載入 · 任課資料待核</div>
                 <p className="small" style={{ margin: 0 }}>{profile.currentTermInstructorAndSchedule.notice}</p>
               </div>
               <div className="card-subtle stack-sm">
@@ -1243,13 +1243,15 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
                 <strong className="small">4. 成績計算方式（官方規則 B）</strong>
                 <p className="small" style={{ margin: 0 }}>{profile.gradingPolicy.notice}</p>
               </div>
+              <div className="card-subtle stack-sm"><strong>5. 參考書目與實驗講義</strong><p>待補 · 請依本學期課綱及下方已連結的實驗教材核對。</p></div>
+              <div className="card-subtle stack-sm"><strong>6. PBL 教案與評量方式</strong><p>待補 · 以教學單位發布的教案與評量表為準。</p></div>
             </div>
 
             {/* Unified Course Material Inventory Table */}
             <div className="card-subtle stack-sm">
               <div className="row-between" style={{ flexWrap: 'wrap', gap: 6 }}>
                 <strong className="small">
-                  7–10. 本課程真實 Google Drive 清冊（共 {inventoryItemsForCourse.length} 份，與同步頁完全同步）
+                  7. 本課程真實 Google Drive 清冊（共 {inventoryItemsForCourse.length} 份，與同步頁完全同步）
                 </strong>
                 <button className="btn btn-sm" onClick={onGoToSync}>
                   前往同步頁更新清冊

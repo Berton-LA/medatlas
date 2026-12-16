@@ -75,6 +75,14 @@ def create_app(
         allow_headers=["Content-Type"],
     )
 
+    @app.get("/api/health")
+    def health():
+        # No course, folder, job, log or identifier is disclosed to Pages.
+        from fastapi.responses import JSONResponse
+        return JSONResponse({"worker_bind": "127.0.0.1", "paired": False, "version": "0.2.1"},
+                            headers={"Access-Control-Allow-Origin": "https://berton-la.github.io",
+                                     "Cache-Control": "no-store"})
+
     @app.get("/api/sync/status")
     def get_status():
         courses = [

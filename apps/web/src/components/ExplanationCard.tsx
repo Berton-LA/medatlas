@@ -15,12 +15,12 @@ export function stationLesson(s:Spec,q:Question,sub:OspeSubQuestion,p:Point|unde
   principle:sub.explanation||p?.identificationClues||'尚無已核對的判讀線索。',contrast:p?.differentialPoints?[p.differentialPoints]:[],
   pin,spec:s,accepted:sub.acceptedAnswers,selection,material:s.sourceMaterialId,terms:sub.acceptedAnswers.join(' '),guide:ospeCourses[s.courseId].guide}
 }
-type Props={lesson:Lesson;jump?:(id:string,page:number)=>void;initialModel?:LocalModel}
+type Props={concept?:import('react').ReactNode;lesson:Lesson;jump?:(id:string,page:number)=>void;initialModel?:LocalModel}
 export function ExplanationCard(props:Props){
  const l=props.lesson
  return <Panel key={JSON.stringify([getExpectedMaterialAccountKey(),l.id,l.selection,l.prompt,l.answer,l.practiceObservation,props.initialModel])} {...props}/>
 }
-function Panel({lesson:l,jump,initialModel}:Props){
+function Panel({lesson:l,jump,initialModel,concept}:Props){
  const [model,choose]=useState<LocalModel>(initialModel||'qwen3-vl:2b')
  const [open,show]=useState(false),[row,set]=useState<Explanation>()
  const [reading,read]=useState<Reading>({pages:[]})
@@ -68,7 +68,7 @@ function Panel({lesson:l,jump,initialModel}:Props){
    if(active())tell(c.signal.aborted?'已取消。':'待處理 · '+(e instanceof Error?e.message:'本機暫時無法使用')+'。可在 Windows 開啟本機服務後重試。')
   }finally{if(job.current===c){job.current=null;wait(false)}}
  }
- return <section className="lesson">
+ return <section className="lesson">{concept}
   <div className="lesson-controls">
    <button className="btn btn-sm" aria-expanded={open} onClick={()=>{if(open){show(false);stop();wait(false);tell('')}else if(row)show(true);else void run()}}>
     {open?'收合解析':'AI 解題解析'}</button>

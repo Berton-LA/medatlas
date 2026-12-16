@@ -1,6 +1,8 @@
 import {PageEvidence} from './PageEvidence'
 import {CoachHub} from './CoachHub'
 import {QuickNotes,useJournal} from './CoachNotes'
+import {ConceptReturn} from './ConceptReturn'
+const PublicStudy=React.lazy(()=>import('./PublicStudy'))
 import {ExplanationCard} from './ExplanationCard'
 import {questionLesson} from '../engines/lesson'
 import React, { useMemo, useState } from 'react';
@@ -86,12 +88,13 @@ const ERROR_REASON_LABELS: Record<ErrorReason, string> = {
 
 export const QuestionBankCenter: React.FC<Props> = props=>{
  const {j,error}=useJournal()
+ const [sample,see]=useState(false)
  const [page,open]=useState<number|undefined>(props.route?.page??(props.initialMode==='mock_exam'?3:undefined))
  React.useEffect(()=>{if(j?.runs.some(r=>!r.finished)&&page===undefined)open(7)},[j,page])
  if(error)return <div role="alert">無法確認進行中的考試 · {error}</div>
  if(!j)return <p>載入題庫…</p>
  if(page!==undefined||j.runs.some(r=>!r.finished))return <CoachHub props={{...props,route:{...props.route,page:page??0}}} classic={()=>open(undefined)}/>
- return <><div className="coach card cbar" style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+ return <><button className="btn btn-sm" onClick={()=>see(!sample)}>公開範例</button>{sample&&<React.Suspense fallback="載入中"><PublicStudy/></React.Suspense>}<div className="coach card cbar" style={{display:'flex',gap:8,flexWrap:'wrap'}}>
  {['智慧組卷','章節複習','題庫搜尋','模擬考','我的錯題本','我的標籤','學習分析','歷次考試','題庫管理與匯出'].map((v,i)=><button key={v} onClick={()=>open(i)}>{v}</button>)}
  </div><Classic {...props} initialMode={props.initialMode==='mock_exam'?'study':props.initialMode} launch={()=>open(3)}/></>
 }
@@ -626,7 +629,7 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
                   </div>
 
                   {activeQuestion.sourceCategory==='moex_official'&&<PageEvidence question={activeQuestion} jump={onJumpToMaterial}/>}
-                  <ExplanationCard lesson={questionLesson(activeQuestion,selectedLabels,SOURCE_LABELS[activeQuestion.sourceCategory])} jump={onJumpToMaterial}/>
+                  <ExplanationCard concept={<ConceptReturn key={activeQuestion.id} q={activeQuestion} bank={questions} points={knowledgePoints} jump={onJumpToMaterial}/>} lesson={questionLesson(activeQuestion,selectedLabels,SOURCE_LABELS[activeQuestion.sourceCategory])} jump={onJumpToMaterial}/>
                   {lastFeedback && <div className="notice-banner small">{lastFeedback}</div>}
 
                   {/* Error reason selection when wrong */}
