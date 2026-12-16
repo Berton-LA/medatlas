@@ -67,6 +67,7 @@ import {
   type MaterialKnowledgeIndexRecord,
 } from '../db/medatlasDb';
 
+import {PageEvidence} from './PageEvidence'
 interface Props {
   initialSearch?:string;
   isOnline: boolean;
@@ -619,6 +620,7 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
 
   return (
     <div className="stack-lg">
+      <PageEvidence jump={onOpenMaterial} initial={initialSearch}/>
       {/* Top Banner: Live Unified Status + Navigation */}
       <section className="card stack-md">
         <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>

@@ -27,7 +27,7 @@ export type Answer={selected:string[];ms:number;confidence:Attempt['confidence']
 export type Sheet={id:string;name:string;self:boolean;start:number;end?:number;scope:string;index:number;questions:Question[];answers:Answer[];paused?:boolean;finished?:number;revision:number;paths:string[][]}
 export type Prefs={size:number;minutes:number;weights:number[];exam:string;target:number;quotas:string;weighted:boolean}
 export const defaults:Prefs={size:10,minutes:0,weights,exam:'',target:80,quotas:'',weighted:false}
-export type Change={append?:string;tag?:Tag;ids?:string[];note?:Partial<Note>;toggle?:[string,boolean];sheet?:Sheet;step?:{id:string;index:number;pos:number;answer:Answer;paused:boolean;revision:number};finish?:Sheet;prefs?:Prefs}
+export type Change={evidence?:import('./pageEvidence').Link;append?:string;tag?:Tag;ids?:string[];note?:Partial<Note>;toggle?:[string,boolean];sheet?:Sheet;step?:{id:string;index:number;pos:number;answer:Answer;paused:boolean;revision:number};finish?:Sheet;prefs?:Prefs}
 export function event(deviceId:string,payload:Change,id=crypto.randomUUID() as string):SyncEvent{
  return {deviceId,entityType:'coach',eventId:id,entityId:payload.step?.id||payload.finish?.id||payload.sheet?.id||id,op:'upsert',payload,createdAt:new Date().toISOString()}
 }

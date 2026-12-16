@@ -102,6 +102,7 @@ try {
   // Fallback when bundled inline
 }
 
+import {PageEvidence} from './PageEvidence'
 interface Props {
   isOnline?: boolean;
   materials: Material[];
@@ -965,6 +966,7 @@ export const ReaderWorkspace: React.FC<Props> = ({
 
   return (
     <div className="stack-md">
+      {activeMaterial&&<PageEvidence at={{id:activeMaterial.id,version:selectedVersionId,page:pageNum}} jump={(id,page)=>{onSelectMaterial(id,page);setPageNum(page)}}/>}
       {/* Step 1 Concept-First Card (collapsible if in Step 2+) */}
       {activeStep === 1 && activeKp && (
         <section className="card stack-sm" style={{ borderLeft: '4px solid var(--brand-navy)' }}>

@@ -1,3 +1,4 @@
+import {PageEvidence} from './PageEvidence'
 import {CoachLinks} from './CoachLinks'
 import {useState} from 'react'
 import {type Row,type Journal,sources,stat,confidence,uniq} from '../engines/coach'
@@ -30,7 +31,8 @@ export function Detail({r,text,j,save,props,after=false,more}:{r:Row;text:string
  {q.options.map(o=><p key={o.label}>{o.label}　<Hit text={text} s={o.explanation||'詳解待補充'}/></p>)}
  <p>主動回憶　蓋住答案，你會用哪個條件排除最容易混淆的選項？</p>
  {last&&last.creditType==='incorrect'&&<p>可能錯因（推論）　{note.why.length?'已記錄 '+note.why.join('、'):!last.selectedLabels.length?'未作答，無法推斷原因。':confidence(last)===3?'高信心仍失分，建議逐一比對所選項與正解的成立條件。':confidence(last)===1?'自評為猜測，先嘗試不看選項回想考點。':'目前資訊不足，可在下方記錄原因。'}</p>}
- <ExplanationCard lesson={lesson} jump={props.onJumpToMaterial}/></div>}
+ <ExplanationCard lesson={lesson} jump={props.onJumpToMaterial}/>
+ {!r.hold&&q.sourceCategory==='moex_official'&&<PageEvidence question={q} jump={props.onJumpToMaterial}/>}</div>}
  <div className="cbar">
  {q.sourceMaterialId&&<button onClick={()=>props.onJumpToMaterial(q.sourceMaterialId!,q.sourcePageNum||1)}>講義與手寫筆記 {q.sourcePageNum?'p.'+q.sourcePageNum:'（頁碼待確認）'}</button>}
  {b&&<button onClick={()=>props.onJumpToBookmark(b)}>影片時間點</button>}

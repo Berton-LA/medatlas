@@ -245,6 +245,8 @@ export interface MoexOfficialImportQuestionInput {
   stem: string;
   options: Array<{ label: string; text: string }>;
   officialAnswerRaw: string; // e.g. 'A', 'B或D', '一律給分', '刪題', 'BD'
+  sourcePage?: number;
+  groupId?: string;
   correctedAnswerRaw?: string; // Official MOEX corrected answer takes priority!
   explanation?: string;
   hasFigure?: boolean;
@@ -260,6 +262,8 @@ export interface MoexOfficialPaperImportPayload {
   subject: string;
   paperType?: string;
   officialSourceUrl?: string;
+  officialFiles?: Partial<Record<'Q'|'S'|'M',string>>;
+  sha256?: string;
   isCorrectedAnswerUpdate?: boolean;
   questions: MoexOfficialImportQuestionInput[];
 }
@@ -276,7 +280,10 @@ export function parseMoexOfficialScoringRule(
   isCorrected: boolean;
   validForScoring: boolean;
 } {
-  const effective = (correctedAnswerRaw?.trim() || rawAnswer.trim());
+  const input=(correctedAnswerRaw?.trim() || rawAnswer.trim()).normalize('NFKC');
+  // An explicitly enumerated set of answers is not unconditional credit.
+  const choices=input.match(/^(?:第\d+題)?答?([A-Ea-e或、, /]+?)(?:者)?均給分[。.]?$/);
+  const effective=/除未作答者不給分外[，,]?其餘均給分/.test(input)?'A或B或C或D':choices?.[1]||input;
   const isCorrected = Boolean(correctedAnswerRaw?.trim());
 
   if (!effective) {
@@ -301,7 +308,7 @@ export function parseMoexOfficialScoringRule(
     };
   }
 
-  if (/一律給分|送分|均給分|全給分/.test(effective)) {
+  if (/一律給分|送分|^均給分$|全給分/.test(effective)) {
     return {
       rule: {
         type: 'all_credit',
@@ -463,11 +470,8 @@ export async function importOfficialMoexPaper(
       item.explanation?.trim() ||
       `來源：考選部 ${rocYear} 年第 ${sitting} 次醫師(一) ${subject} 第 ${item.originalQuestionNumber} 題（${examCode}）${parsedRule.isCorrected ? ' · 已套用官方更正答案' : ''}`;
 
-    if (existing && !existing.isTestFixture && existing.reviewStatus === 'approved' &&
-        (missingAssetOrAnswer || !payload.isCorrectedAnswerUpdate)) {
-      if (!missingAssetOrAnswer) skippedUnverifiedCount++;
-      continue;
-    }
+    const keepApproved=existing&&!existing.isTestFixture&&existing.reviewStatus==='approved'&&
+      (missingAssetOrAnswer||!payload.isCorrectedAnswerUpdate)
     const nextQuestion: Question = {
       id: qKey,
       examPaperId: paperId,
@@ -497,7 +501,34 @@ export async function importOfficialMoexPaper(
       isTestFixture: false,
     };
 
-    await database.questions.put(nextQuestion);
+    const files=Object.fromEntries((['Q','S','M'] as const).flatMap(k=>{
+      const url=payload.officialFiles?.[k]
+      if(typeof url!=='string'||!url.startsWith('https://wwwq.moex.gov.tw/exam/wHandExamQandA_File.ashx?'))return []
+      const params=new URL(url).searchParams
+      return params.get('code')===String(examCode)&&params.get('t')===k?[[k,url]]:[]
+    }))
+    const previous=existing?.officialEvidence?.history||[]
+    nextQuestion.officialEvidence={
+      page:Number.isSafeInteger(item.sourcePage)&&item.sourcePage!>0?item.sourcePage:undefined,
+      group:typeof item.groupId==='string'?item.groupId:undefined,figure:!!item.hasFigure,missing:!!item.figureMissing,
+      files,hash:typeof payload.sha256==='string'&&/^[a-f0-9]{64}$/i.test(payload.sha256)?payload.sha256:undefined,
+      history:existing&&!existing.isTestFixture&&JSON.stringify(existing.scoringRule)!==JSON.stringify(nextQuestion.scoringRule)?
+        [...previous,{rule:existing.scoringRule,until:nowIso,hash:existing.officialEvidence?.hash}]:previous
+    }
+    if(existing&&keepApproved){
+      // Evidence metadata can be added to a matching old record without
+      // replacing the user's question, notes or grading rule.
+      if(!missingAssetOrAnswer)skippedUnverifiedCount++
+      if(!existing.officialEvidence&&!missingAssetOrAnswer&&existing.stem===nextQuestion.stem&&
+        JSON.stringify(existing.options.map(o=>[o.label,o.text]))===JSON.stringify(nextQuestion.options.map(o=>[o.label,o.text]))&&
+        JSON.stringify(existing.scoringRule)===JSON.stringify(nextQuestion.scoringRule)){
+        await database.questions.update(existing.id,{officialEvidence:nextQuestion.officialEvidence})
+      }
+      continue
+    }
+    // A replay of a quarantined record must not count as an answer revision.
+    if(existing&&!existing.isTestFixture&&JSON.stringify(existing)===JSON.stringify(nextQuestion))continue
+    await database.questions.put(existing&&!existing.isTestFixture?{...existing,...nextQuestion}:nextQuestion);
     if (existing) {
       updatedVersionCount += 1;
     } else {
@@ -523,7 +554,7 @@ export async function importOfficialMoexPaper(
     status: verifiedCount > 0 ? 'imported' : totalPaperQs.length > 0 ? 'pending_verification' : 'missing',
     importedQuestionCount: totalPaperQs.length,
     verifiedQuestionCount: verifiedCount,
-    answerVersion: (existingCat?.answerVersion ?? 0) + (payload.isCorrectedAnswerUpdate ? 1 : existingCat ? 0 : 1),
+    answerVersion: (existingCat?.answerVersion ?? 0) + (!existingCat || (payload.isCorrectedAnswerUpdate && updatedVersionCount>0) ? 1 : 0),
     lastCheckedAt: nowIso,
   };
   await database.moexCatalogEntries.put(nextCat);

@@ -268,6 +268,7 @@ export interface ExamPaper {
 }
 
 export interface Question {
+  officialEvidence?:{page?:number;group?:string;figure:boolean;missing:boolean;files:Partial<Record<'Q'|'S'|'M',string>>;hash?:string;history:{rule:ScoringRule;until:string;hash?:string}[]};
   id: string;
   examPaperId: string;
   examInstanceId: string;

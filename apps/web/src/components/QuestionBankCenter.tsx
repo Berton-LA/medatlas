@@ -1,3 +1,4 @@
+import {PageEvidence} from './PageEvidence'
 import {CoachHub} from './CoachHub'
 import {QuickNotes,useJournal} from './CoachNotes'
 import {ExplanationCard} from './ExplanationCard'
@@ -624,6 +625,7 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
                     </button>
                   </div>
 
+                  {activeQuestion.sourceCategory==='moex_official'&&<PageEvidence question={activeQuestion} jump={onJumpToMaterial}/>}
                   <ExplanationCard lesson={questionLesson(activeQuestion,selectedLabels,SOURCE_LABELS[activeQuestion.sourceCategory])} jump={onJumpToMaterial}/>
                   {lastFeedback && <div className="notice-banner small">{lastFeedback}</div>}
 

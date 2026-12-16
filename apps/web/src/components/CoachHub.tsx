@@ -5,6 +5,7 @@ import {type Query,empty,filters,select,order} from '../engines/coachQuery'
 import {card} from '../engines/coachExport'
 import {type Save,useJournal,BatchNotes,Exporter} from './CoachNotes'
 import {CoachExam} from './CoachExam'
+import {PageEvidence} from './PageEvidence'
 import {Detail,Hit} from './CoachDetail'
 import {History} from './CoachHistory'
 import {TaggedStations} from './CoachStation'
@@ -84,6 +85,7 @@ function Hub({props,j,classic}:{props:Props;j:Journal;classic:()=>void}){
  const limit=20
  return <section className="coach card stack-sm">
  <div className="cbar cnav">{tabs.map((v,i)=><button key={i} aria-pressed={tab===i} onClick={()=>go(i)}>{v}</button>)}<button onClick={classic}>原題庫與國考匯入</button></div>
+ {tab===2&&!hold&&<PageEvidence jump={props.onJumpToMaterial}/>}
  {media&&<div>{route?.video?'影片書籤':'指定切片'}相關題庫 · {regular.length} 題 <button onClick={()=>filterMedia(undefined)}>解除連結範圍</button></div>}
  {linked&&<div>教材 p.{route?.at} · 含同教材尚無頁碼的候選 <button onClick={()=>link(undefined)}>解除教材範圍</button></div>}
  {msg&&<div role="status">{msg}</div>}
