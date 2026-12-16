@@ -10,22 +10,18 @@ async function renderCourses() {
     container.textContent = '尚無勾選課程（未勾選課程零匯入）。';
     return;
   }
-  container.innerHTML = selectedCourses
-    .map((c) => {
-      const st = courseStates[c.id] || {};
-      return `<div style="margin-top:6px;padding-top:6px;border-top:1px solid #e2e8f0;">
-        <div><strong>${c.name}</strong> <span class="badge">${st.status || '待同步'}</span></div>
-        <div style="font-size:11px;color:#64748b;">上次成功：${st.lastSuccessAt || '尚未成功'}</div>
-        ${st.lastError ? `<div style="font-size:11px;color:#b91c1c;">${st.lastError}</div>` : ''}
-      </div>`;
-    })
-    .join('');
+  container.replaceChildren()
+  for(const c of selectedCourses){
+    const st=courseStates[c.id]||{}, row=document.createElement('p')
+    row.textContent=[c.name,st.status||'待同步',st.lastSuccessAt||'尚未成功',st.lastError].filter(Boolean).join(' · ')
+    container.append(row)
+  }
 }
 
 document.getElementById('btnAddCurrentCourse').addEventListener('click', async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const output = document.getElementById('output');
-  if (!tab?.url || !tab.url.startsWith(ECLASS_ORIGIN)) {
+  if (!tab?.url || !stable(tab.url)) {
     output.textContent = '請先在目前分頁開啟已登入的 ee-class 課程教材頁面。';
     return;
   }
@@ -48,7 +44,7 @@ document.getElementById('btnAddCurrentCourse').addEventListener('click', async (
 document.getElementById('btnInspectDom').addEventListener('click', async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const output = document.getElementById('output');
-  if (!tab?.id || !tab.url?.startsWith(ECLASS_ORIGIN)) {
+  if (!tab?.id || !stable(tab.url)) {
     output.textContent = '請先切換到 https://eclass.ndmutsgh.edu.tw/ 的單一已選修課程頁面。';
     return;
   }

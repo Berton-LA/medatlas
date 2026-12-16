@@ -69,6 +69,19 @@
   </div>
 
   <div class="card">
+    <strong>加入 MedAtlas · 影音</strong>
+    <p>勾選目前已登入的教材頁後操作。只匯出選定講次的索引。請在影音中心補上原生下載的字幕或影音。</p>
+    <input id="paste" type="url" placeholder="選填 · 本頁中可見的講次網址" style="width:95%">
+    <button id="inspect">檢查可用教材／重試</button>
+    <div id="lessons"></div>
+    <button id="add" class="primary" disabled>加入 MedAtlas · 匯出勾選項</button>
+    <p id="note" role="status"></p>
+    <label><input type="checkbox" id="consent">校方及教師已允許這一頁錄音和轉錄</label>
+    <button id="start" disabled>開始擷取本分頁聲音</button>
+    <p id="rec" role="status"></p>
+    <div style="display:flex;gap:4px"><button id="hold">暫停</button><button id="stop">停止存檔</button><button id="cancel">取消</button></div>
+  </div>
+  <div class="card">
     <div><strong>階段 1 可行性探勘（唯讀去識別化）</strong></div>
     <button id="btnInspectDom">檢查目前課程頁 DOM 結構（無個資）</button>
     <pre id="output">尚未執行檢查。</pre>
@@ -79,6 +92,6 @@
     <div id="courseList">尚無勾選課程。</div>
   </div>
 
-  <script src="popup.js"></script>
+  <script src="course.js"></script><script src="popup.js"></script>
 </body>
 </html>

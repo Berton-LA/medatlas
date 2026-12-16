@@ -272,6 +272,8 @@ async function runSelectedCoursesSync(triggerReason = 'scheduled') {
   }
 }
 
+import './capture.js'
+
 chrome.runtime.onInstalled.addListener(() => {
   scheduleDefaultAlarms();
 });

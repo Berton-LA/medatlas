@@ -45,6 +45,7 @@ import { MOEX_MIN_ROC_YEAR, getCurrentTaipeiRocYear } from '../engines/moexExamE
 import { MoexOfficialImportPanel } from './MoexOfficialImportPanel';
 
 export interface Props {
+  openMedia?:(id:string,at:number)=>void;
   stationCourse?:(id:string,specimen?:string)=>void;
   route?:{page:number;status?:string;material?:string;at?:number;video?:string;slide?:string;digest?:string};
   questions: Question[];
@@ -115,7 +116,7 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
   onRefreshFromDb,
   onJumpToMaterial,
   onJumpToBookmark,
-  onJumpToLab,
+  openMedia,onJumpToLab,
 }) => {
   const latestRocYear = useMemo(() => getCurrentTaipeiRocYear(), []);
   const [mode, setMode] = useState<'study' | 'mock_exam' | 'wrong_review' | 'analytics' | 'moex_import'>(initialMode);
@@ -629,7 +630,7 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
                   </div>
 
                   {activeQuestion.sourceCategory==='moex_official'&&<PageEvidence question={activeQuestion} jump={onJumpToMaterial}/>}
-                  <ExplanationCard concept={<ConceptReturn key={activeQuestion.id} q={activeQuestion} bank={questions} points={knowledgePoints} jump={onJumpToMaterial}/>} lesson={questionLesson(activeQuestion,selectedLabels,SOURCE_LABELS[activeQuestion.sourceCategory])} jump={onJumpToMaterial}/>
+                  <ExplanationCard concept={<ConceptReturn openMedia={openMedia} key={activeQuestion.id} q={activeQuestion} bank={questions} points={knowledgePoints} jump={onJumpToMaterial}/>} lesson={questionLesson(activeQuestion,selectedLabels,SOURCE_LABELS[activeQuestion.sourceCategory])} jump={onJumpToMaterial}/>
                   {lastFeedback && <div className="notice-banner small">{lastFeedback}</div>}
 
                   {/* Error reason selection when wrong */}

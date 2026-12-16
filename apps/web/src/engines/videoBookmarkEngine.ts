@@ -90,8 +90,9 @@ export function parseAuthorizedVttOrSrt(rawText: string): TranscriptSegment[] {
     const line = lines[i].trim();
     const match = line.match(timeRangeRegex);
     if (match) {
-      const startSec = parseTimestampToSeconds(match[1]);
-      const endSec = parseTimestampToSeconds(match[2]);
+      const exact=(t:string)=>parseTimestampToSeconds(t)+Number('0.'+(t.split(/[.,]/)[1]||0));
+      const startSec = exact(match[1]);
+      const endSec = exact(match[2]);
       const textLines: string[] = [];
       i += 1;
       while (i < lines.length && lines[i].trim() !== '') {

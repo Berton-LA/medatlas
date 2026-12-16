@@ -1,14 +1,16 @@
 {
   "manifest_version": 3,
   "name": "MedAtlas ee-class 教材同步助手（個人專用）",
-  "version": "0.1.0",
+  "version": "15.0.0",
+  "minimum_chrome_version": "116",
+  "optional_permissions": ["tabCapture"],
   "description": "僅限個人於已登入之國防醫學院 ee-class 勾選課程中讀取可見教材並以平台原生下載匯入本機 MedAtlas，絕不碰觸帳密、Cookie、作業或成績。",
   "permissions": [
     "alarms",
     "downloads",
     "storage",
     "tabs",
-    "nativeMessaging"
+    "nativeMessaging", "offscreen", "activeTab"
   ],
   "host_permissions": [
     "https://eclass.ndmutsgh.edu.tw/*"
@@ -27,7 +29,7 @@
         "https://eclass.ndmutsgh.edu.tw/*"
       ],
       "js": [
-        "content.js"
+        "content.js", "media.js"
       ],
       "run_at": "document_idle"
     }

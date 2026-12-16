@@ -208,6 +208,7 @@ export interface TranscriptSegment {
 }
 
 export interface VideoAsset {
+  lecture?: import('../engines/media15').LectureInfo;
   id: string;
   title: string;
   subject: SubjectCode;
@@ -222,6 +223,7 @@ export interface VideoAsset {
 }
 
 export interface VideoBookmark {
+  version?:string;
   id: string;
   eventId: string;
   videoId: string;

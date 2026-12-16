@@ -1,3 +1,4 @@
+import {workerHeaders} from '../engines/media15'
 import {useState} from 'react'
 
 export function InstallLinks(){
@@ -16,7 +17,7 @@ export const services=[[8765,'Windows 同步助手'],[11434,'Ollama 文字家教
 export async function probe(port:typeof services[number][0]){
  const worker=port===8765
  try{
-  const r=await fetch('http://127.0.0.1:'+port+(worker?'/api/health':'/api/tags'),{credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(4500)})
+  const r=await fetch('http://127.0.0.1:'+port+(worker?'/api/health':'/api/tags'),{headers:worker?workerHeaders():{},credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(4500)})
   if(worker&&r.status===404)return '舊版助手未提供健康檢查，請更新'
   if(r.status===401)return '已連線 · 未配對或授權已失效'
   if(r.status===403)return '拒絕存取 · 請核對來源與本機權限'

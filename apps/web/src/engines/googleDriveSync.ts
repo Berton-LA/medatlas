@@ -57,6 +57,7 @@ export type DriveSyncState =
   | 'offline_queued'
   | 'error';
 
+import {portable,mergeLecture,type Lecture} from './media15'
 export interface CloudSyncEnvelope {
   schemaVersion: 1;
   revision: number;
@@ -393,7 +394,7 @@ export class GoogleDriveAppDataClient {
       parents: ['appDataFolder'],
       mimeType: 'application/json',
     };
-    const jsonBody = JSON.stringify(envelope);
+    const jsonBody = JSON.stringify(portable(envelope));
     const multipart =
       `--${boundary}\r\n` +
       `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
@@ -439,7 +440,7 @@ export class GoogleDriveAppDataClient {
     envelope: CloudSyncEnvelope,
     concurrency?: { expectedRevision?: number; expectedModifiedTime?: string }
   ): Promise<{ meta: DriveFileMeta | null; authExpired?: boolean; conflict412?: boolean }> {
-    const jsonBody = JSON.stringify(envelope);
+    const jsonBody = JSON.stringify(portable(envelope));
     const extraHeaders: Record<string, string> = {
       'Content-Type': 'application/json; charset=UTF-8',
     };
@@ -630,6 +631,7 @@ async function applyRemoteEventToDatabase(
       break;
     }
     case 'subtitle': {
+      if(ev.entityId.startsWith('lecture-'))break
       const incomingVid = ev.payload as VideoAsset;
       const existingVid = await database.videoAssets.get(incomingVid.id);
       await database.videoAssets.put({
@@ -923,6 +925,11 @@ export async function syncWithGoogleDriveAppData(params: {
       }
 
       // Case C: Both local & remote have real user data -> idempotent merge + OCC push
+      for(const remote of remoteEnvelope.snapshot.data.videoAssets||[]){
+        if(!remote.id.startsWith('lecture-')||!remote.lecture)continue
+        const old=await database.videoAssets.get(remote.id) as Lecture|undefined
+        await database.videoAssets.put(mergeLecture(old,remote as Lecture))
+      }
       const ospe=await mergeLabRecords(database,localSnapshot,remoteEnvelope.snapshot)
       const mergeRes = mergeSyncEventLogs(localEvents, remoteEnvelope.events);
       const conflictEntityIds = new Set(mergeRes.conflicts.map((c) => c.entityId));

@@ -74,6 +74,32 @@ self.addEventListener('fetch', (event) => {
   if (req.headers && req.headers.has('Authorization')) return;
 
   const url = new URL(req.url);
+  // The controlled page owns credentials. Relay one bounded range only.
+  // Never put the stream, its authorization or any bytes in a cache.
+  const media = new URL('_lecture/', self.registration.scope);
+  if (url.href.startsWith(media.href)) {
+    event.respondWith((async () => {
+      const client = await self.clients.get(event.clientId);
+      const nonce = url.href.slice(media.href.length);
+      if (!client || !client.url.startsWith(self.registration.scope) || !/^[a-f0-9-]{36}$/.test(nonce)) return new Response(null,{status:403});
+      const {port1,port2} = new MessageChannel();
+      const result = new Promise(resolve=>{
+        const timeout=setTimeout(()=>resolve({error:true}),22000);
+        port1.onmessage=e=>{clearTimeout(timeout);resolve(e.data)};
+      });
+      client.postMessage({type:'lecture-range',nonce,range:req.headers.get('Range')||'bytes=0-'},[port2]);
+      const reply=await result;
+      port1.close();
+      if(reply.error)return new Response(null,{status:416,headers:{'Cache-Control':'no-store'}});
+      return new Response(reply.bytes,{status:206,headers:{
+        'Content-Range':reply.content,'Accept-Ranges':'bytes','Content-Length':String(reply.bytes.byteLength),
+        'Content-Type':/^(video|audio)\//.test(reply.mime)?reply.mime:'video/mp4',
+        'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'
+      }});
+    })());
+    return;
+  }
+  if (/\/MedAtlas-(Media|eeClass)-.*\.zip(\.sha256)?$/.test(url.pathname)) return;
   // Strictly same-origin only (excludes googleapis.com, Ollama 11434/11435, LWW, etc.)
   if (url.origin !== self.location.origin) return;
   // The portable desktop build and its digest must come from the same current release.

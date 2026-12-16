@@ -124,6 +124,7 @@ interface Props {
   onChangeStep: (step: 1 | 2 | 3 | 4 | 5) => void;
   onSaveInkLayer: (layer: InkLayer) => Promise<void>;
   onSaveBookmark: (bmk: VideoBookmark) => Promise<void>;
+  openMedia?:()=>void;
   onImportSubtitles: (videoId: string, rawText: string) => Promise<void>;
   onQueueTutorQuestion: (q: PendingTutorQuestion) => Promise<void>;
   onDeletePendingQuestion?: (id: string) => Promise<void>;
@@ -154,7 +155,7 @@ export const ReaderWorkspace: React.FC<Props> = ({
   onChangeStep,
   onSaveInkLayer,
   onSaveBookmark,
-  onImportSubtitles,
+  openMedia,onImportSubtitles,
   onQueueTutorQuestion,
   onDeletePendingQuestion,
   onSaveAnkiCards,
@@ -1603,6 +1604,7 @@ export const ReaderWorkspace: React.FC<Props> = ({
             </button>
           </div>
 
+          {sidebarTab==='video'&&<button className="btn" onClick={openMedia}>課程影音中心 · 播放與逐字稿</button>}
           {sidebarTab === 'video' && activeVideo && (
             <div className="stack-md">
               <div className="card-subtle stack-sm">

@@ -5,6 +5,24 @@ import {mkdtempSync,copyFileSync,mkdirSync,readFileSync,readdirSync,writeFileSyn
 import {tmpdir} from 'node:os'
 import {join,resolve} from 'node:path'
 import JSZip from 'jszip'
+// Deterministic source packages. Never traverse an installed worker or learner directory.
+for(const [key,dir,entries] of [
+  ['eeClass','eeclass-extension','manifest.json background.js content.js popup.html popup.js capture.js course.js media.js record.html record.js README.md'],
+  ['Media','win-worker','medatlas_worker/__init__.py medatlas_worker/lecture.py medatlas_worker/media_server.py media-requirements.txt MEDIA.md Start-MedAtlas-Media.cmd start_media.py']
+]){
+ const archive=new JSZip()
+ for(const entry of entries.split(' ')){
+  const raw=readFileSync(resolve('../../packages',dir,entry),'utf8').replace(/\r\n/g,'\n')
+  archive.file(entry,entry.endsWith('.cmd')?raw.replace(/\n/g,'\r\n'):raw,{date:new Date('2025-01-01T00:00:00Z'),createFolders:false})
+ }
+ const buf=await archive.generateAsync({type:'nodebuffer',compression:'DEFLATE'})
+ const pkg='MedAtlas-'+key+'-15.zip'
+ const sha=createHash('sha256').update(buf).digest('hex')
+ mkdirSync('dist',{recursive:true})
+ writeFileSync('dist/'+pkg,buf)
+ writeFileSync('dist/'+pkg+'.sha256',sha+'  '+pkg+'\n')
+ console.log(pkg,buf.length,sha)
+}
 if(process.env.MEDATLAS_WINDOWS_BUILD!=='1' && !(process.env.GITHUB_ACTIONS==='true' && process.env.GITHUB_REPOSITORY?.toLowerCase()==='berton-la/medatlas')) process.exit(0)
 const root=mkdtempSync(join(tmpdir(),'medatlas-build-'))
 const name='MedAtlas.WindowsSync.'

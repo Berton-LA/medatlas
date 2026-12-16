@@ -61,16 +61,19 @@ import { QuestionBankCenter } from './components/QuestionBankCenter';
 import { InteractiveLabs } from './components/InteractiveLabs';
 import { SyncSettingsCenter } from './components/SyncSettingsCenter';
 
-type NavTab = 'home' | 'courses' | 'lab_center' | 'reader' | 'qbank' | 'labs' | 'sync';
+import {MediaCenter} from './components/MediaCenter'
+type NavTab = 'media' | 'home' | 'courses' | 'lab_center' | 'reader' | 'qbank' | 'labs' | 'sync';
 type LabCenterSubTab = 'import_drive' | 'gallery' | 'ospe' | 'compare' | 'offline_pack';
 
 export default function App() {
   useEffect(watchWindowsCatalog, []);
   const [tab, setTab] = useState<NavTab>('home');
+  const [jump,setJump]=useState({id:'',at:0})
+  const openMedia=(id:string,at:number)=>{if(tab==='qbank')rememberBank(window.scrollY);setJump({id,at});setTab('media')}
   const [back,rememberBank]=useState<number>()
   const restoring=useRef<number|undefined>(undefined)
   useLayoutEffect(()=>{
-    if(tab!=='reader'&&tab!=='labs')rememberBank(undefined)
+    if(tab!=='reader'&&tab!=='labs'&&tab!=='media')rememberBank(undefined)
     const y=tab==='qbank'?restoring.current:undefined
     restoring.current=undefined
     window.scrollTo({top:y??0,behavior:'instant'})
@@ -281,7 +284,15 @@ export default function App() {
     const vid = await db.videoAssets.get(videoId);
     if (!vid) return;
     const now = new Date().toISOString();
-    const segments = parseAuthorizedVttOrSrt(rawText);
+    if(vid.lecture){
+        const m=await import('./engines/media15')
+        const segments=m.parseText(rawText)
+        const version=await m.digest(rawText)
+        await m.saveLecture({...vid,lecture:{...vid.lecture,version},segments},settings.deviceId)
+        setVideos(await db.videoAssets.toArray())
+        return
+      }
+      const segments = parseAuthorizedVttOrSrt(rawText);
     const updated: VideoAsset = {
       ...vid,
       captionStatus: 'verified_by_user',
@@ -531,6 +542,7 @@ export default function App() {
           >
             <Settings size={16} /> 同步設定
           </button>
+          <button className={'nav-tab '+(tab==='media'?'active':'')} onClick={()=>setTab('media')}>影音中心</button>
         </nav>
 
         <div className="topbar-controls">
@@ -554,6 +566,10 @@ export default function App() {
       </header>
 
       <main className="main-content">
+        {tab==='media'&&<MediaCenter jump={jump} device={settings.deviceId} videos={videos} marks={bookmarks} materials={materials} questions={questions} points={knowledgePoints}
+          refresh={loadAllFromDb} saveMark={handleSaveBookmark} update={handleUpdateSrs}
+          reader={(id,page,from)=>{setJump(from);setActiveMaterialId(id);setActivePageNum(page);setTab('reader')}}
+          bank={video=>{toBank({page:2,video});setTab('qbank')}}/>}
         {back!==undefined&&tab!=='qbank'&&<button className="btn btn-primary return-bank" onClick={()=>{restoring.current=back;setTab('qbank')}}>返回知識點與原題</button>}
         {tab === 'home' && (
           <><DashboardLaunch props={{questions,examPapers,knowledgePoints,attempts,srsStates}} open={(page,status)=>{toBank({page,status});setTab('qbank')}}/>
@@ -659,7 +675,7 @@ export default function App() {
         )}
 
         {tab === 'reader' && (
-          <ReaderWorkspace relatedVideo={video=>{toBank({page:2,video});setTab('qbank')}} relatedQuestions={(material,at)=>{toBank({page:2,material,at});setTab('qbank')}}
+          <ReaderWorkspace openMedia={()=>openMedia(jump.id||videos.find(v=>v.lecture?.material===activeMaterialId)?.id||'',jump.at)} relatedVideo={video=>{toBank({page:2,video});setTab('qbank')}} relatedQuestions={(material,at)=>{toBank({page:2,material,at});setTab('qbank')}}
             isOnline={isOnline}
             materials={materials}
             versions={versions}
@@ -701,7 +717,7 @@ export default function App() {
         )}
 
         {(tab === 'qbank'||back!==undefined) && (<div hidden={tab!=='qbank'}>
-          <QuestionBankCenter route={route} stationCourse={(id,specimen)=>{toSpecimen(specimen);setAgendaCourse(id as import('./types/labModels').LabCourseId);setLabCenterSubTab('gallery');setTab('lab_center')}}
+          <QuestionBankCenter openMedia={openMedia} route={route} stationCourse={(id,specimen)=>{toSpecimen(specimen);setAgendaCourse(id as import('./types/labModels').LabCourseId);setLabCenterSubTab('gallery');setTab('lab_center')}}
             questions={questions}
             examPapers={examPapers}
             knowledgePoints={knowledgePoints}
