@@ -1,0 +1,41 @@
+import Dexie from 'dexie'
+import type {PracticeMask} from '../engines/practiceMasks'
+import type {Target} from '../engines/practiceTargets'
+import {letter} from '../engines/practiceTargets'
+import {isStructure,hasEvidence} from '../engines/slideMarks'
+
+export type Answer={label:string;name:string;zh:string;clue:string;differential:string}
+type Entry={key:string;answers:Answer[]}
+const local=new Dexie('MedAtlasPrivateSlideAnswers')
+local.version(1).stores({results:'key'})
+const results=local.table<Entry,string>('results')
+export const clearResults=()=>results.clear()
+
+// The lookup digest contains no cleartext paths, Drive IDs, answer keys or notes.
+export async function answerKey(sha:string,model:string,targets:Target[],masks:PracticeMask[]){
+ const identity=['slide-v1',model,sha,targets.map(t=>[t.u,t.v,t.kind]),masks.map(m=>[m.u,m.v,m.w,m.h])]
+ const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(identity)))
+ return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('')
+}
+
+export function cleanAnswers(raw:unknown,count:number):Answer[]{
+ if(!Array.isArray(raw)||raw.length!==count)throw Error('判讀數量與題目不符，已停止配對。')
+ return Array.from({length:count},(_,i)=>{
+  const label=letter(i)
+  const a=raw.find(v=>v?.label===label)
+  if(!a||!['name','zh','clue','differential'].every(k=>typeof a[k]==='string'&&a[k].length<=300))
+   throw Error('判讀代號或格式有誤，已停止配對。')
+  if(!isStructure(a.name)||!hasEvidence(a.clue))return {label,name:'',zh:'',clue:'',differential:''}
+  return {label,name:a.name.trim(),zh:a.zh.trim(),clue:a.clue.trim(),differential:a.differential.trim()}
+ })
+}
+export async function readAnswers(key:string,count:number){
+ const entry=await results.get(key)
+ if(!entry)return
+ try{return cleanAnswers(entry.answers,count)}catch{return}
+}
+export async function saveAnswers(key:string,answers:Answer[]){
+ if(!answers.some(a=>a.name))return false
+ await results.put({key,answers})
+ return true
+}

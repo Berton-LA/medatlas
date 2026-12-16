@@ -1,0 +1,123 @@
+import {useEffect,useEffectEvent,useRef,useState,type RefObject} from 'react'
+import {localModels,type LocalModel} from './labVision'
+import {localAnswer,checkLocal,batch,initialStats,type Inputs,type Scope,type Card} from './qwenPractice'
+import {clearResults} from './practiceCache'
+import {roundPolicy,type Round} from './geminiRound'
+import {GeminiAnswers,StartPractice} from './GeminiAnswers'
+import type {DriveInventoryReport as Inventory} from '../engines/driveMaterialLibrary'
+
+export type Choice=LocalModel|''
+const reason=(e:unknown)=>e instanceof Error?e.message:'本機判讀失敗。'
+type Options=Scope&{setText:(b:boolean)=>void;cards:Card[];disabled:boolean;model:Choice;choose:(m:Choice)=>void;busy:boolean;lock:(b:boolean)=>void}
+export function LocalSetup({model,choose,useText,setText,cards,questions,points,disabled,busy,lock}:Options){
+ const job=useRef<AbortController|null>(null)
+ const [stats,update]=useState(initialStats),[message,tell]=useState('')
+ const [tested,setTested]=useState(false)
+ const [wake,showWake]=useState(false)
+ useEffect(()=>{
+  if(!busy||tested||!navigator.wakeLock)return
+  let active=true
+  let lock:WakeLockSentinel|undefined
+  async function acquire(){
+   if(document.visibilityState!=='visible'||(lock&&!lock.released))return
+   try{
+    const granted=await navigator.wakeLock.request('screen')
+    if(!active){void granted.release();return}
+    lock=granted;showWake(true)
+    granted.addEventListener('release',()=>{if(active&&lock===granted)showWake(false)},{once:true})
+   }catch{if(active)showWake(false)}
+  }
+  void acquire()
+  document.addEventListener('visibilitychange',acquire)
+  return ()=>{active=false;document.removeEventListener('visibilitychange',acquire);void lock?.release();showWake(false)}
+ },[busy,tested])
+ useEffect(()=>()=>{job.current?.abort();job.current=null;lock(false)},[lock])
+ async function run(test:boolean){
+  if(!model||job.current)return
+  const c=new AbortController()
+  job.current=c
+  lock(true);setTested(test);tell(test?'正在檢查本機模型…':'正在檢查圖片並逐張判讀…')
+  update({...initialStats})
+  try{
+   if(test)await checkLocal(model,AbortSignal.any([c.signal,AbortSignal.timeout(10000)]))
+   else await batch(cards,{questions,points,useText},model,c.signal,update)
+   if(job.current===c)tell(test?'已確認 '+model+' 可在本機看圖。':'本次批次已完成。')
+  }catch(e){
+   if(job.current===c)tell(c.signal.aborted?'已停止。下次可接續，已保存的答案會直接讀取。':reason(e))
+  }finally{if(job.current===c){job.current=null;lock(false)}}
+ }
+ async function clear(){
+  if(!window.confirm('清除這個瀏覽器內所有 Qwen 和 Gemini 練習答案？原始教材、核對答案與題庫都會保留。'))return
+  try{await clearResults();tell('已清除本機練習答案。');update({...initialStats})}catch{tell('無法清除，請檢查瀏覽器儲存權限。')}
+ }
+ return <section aria-label="本機判讀" className="local-practice" style={{padding:14,borderRadius:14,border:"1px solid var(--border, #cbd5e1)",display:'grid',gap:10}}>
+  <div className="row-between" style={{flexWrap:'wrap',gap:8}}>
+   <strong>本機判讀 · 圖片留在這台電腦</strong>
+   <label>練習模型 <select value={model} disabled={busy} onChange={e=>{choose(e.target.value as Choice);tell('');update({...initialStats})}}>
+    {localModels.map(m=><option key={m} value={m}>{m}</option>)}<option value="">關閉本機判讀</option>
+   </select></label>
+  </div>
+  {model&&<>
+   <label><input type="checkbox" disabled={busy} checked={useText} onChange={e=>{setText(e.target.checked);tell('');update({...initialStats})}}/> 允許本機模型參考原圖標字（作答時仍遮字）</label>
+   <small>按「查看對照」後顯示答案。批次只在本機逐張處理，略過純文字頁、遮罩異常和已保存的答案。請保留分頁並接上電源。</small>
+   <div className="row" style={{flexWrap:'wrap',gap:8}}>
+    <button className="btn btn-sm" disabled={busy} onClick={()=>void run(true)}>檢查本機模型</button>
+    <button className="btn btn-sm" disabled={disabled||busy} onClick={()=>void run(false)}>批次判讀／接續 · {cards.length} 張</button>
+    {busy&&<button className="btn btn-sm" onClick={()=>job.current?.abort()}>停止</button>}
+   </div>
+   {!tested&&(busy||stats.done>0)&&<div style={{display:'grid',gap:4}}>
+    {busy&&<small>{wake?'批次進行中，停留此分頁可保持螢幕喚醒。':'請保持此頁開啟並避免電腦睡眠。'}</small>}
+    <progress aria-label="本機批次進度" style={{width:'100%'}} max={Math.max(1,cards.length)} value={stats.done}/>
+    <small>{stats.done} / {cards.length} · 新保存 {stats.saved} · 讀取快取 {stats.cached} · 略過 {stats.skipped} · 證據不足 {stats.uncertain} · 未保存 {stats.unsaved} · 失敗 {stats.failed}</small>
+    {stats.lastError&&<small>最近錯誤 · {stats.lastError}</small>}
+   </div>}
+  </>}
+  {message&&<small role="status">{message}</small>}
+  <details><summary>本機儲存與清除</summary>
+   <p>AI 判讀僅供複習，不會改動正式答案。結果保存在這個瀏覽器，清除網站資料後將遺失。換模型、改箭頭或改遮罩會重新判讀。</p>
+   <button disabled={busy} className="btn btn-sm" onClick={()=>void clear()}>清除已保存的 AI 答案</button>
+  </details>
+ </section>
+}
+
+type Props=Inputs&{model:LocalModel;image:RefObject<HTMLImageElement|null>;inventory?:Inventory|null}
+export function LocalResults({model,s,image,inventory,masks,targets,useText}:Props){
+ const [result,set]=useState<Awaited<ReturnType<typeof localAnswer>>>()
+ const [notice,tell]=useState(''),[attempt,retry]=useState(0)
+ const [review,pair]=useState<Round>()
+ const job=useRef<AbortController|null>(null)
+ const submit=useEffectEvent((signal:AbortSignal)=>{
+  if(!image.current)throw Error('圖片尚未載入。')
+  return localAnswer(model,{s,masks,targets,useText},image.current,signal,attempt>0)
+ })
+ useEffect(()=>{
+  const c=new AbortController()
+  job.current=c
+  let active=true
+  void Promise.resolve().then(()=>{c.signal.throwIfAborted();return submit(c.signal)})
+   .then(r=>{if(active)set(r)})
+   .catch(e=>{if(active)tell(c.signal.aborted?'已取消本機判讀。':reason(e))})
+   .finally(()=>{if(active)job.current=null})
+  return ()=>{active=false;c.abort()}
+ },[attempt,model])
+ const block=roundPolicy(s,inventory)
+ return <section aria-label="本機參考答案" style={{display:'grid',gap:10}}>
+  <strong>Qwen · {model.split(':')[1].toUpperCase()} · {useText?'可參考原圖標字':'遮字判讀'} · 待核對</strong>
+  {notice?<span role="alert">{notice}</span>:!result?
+   <div>本機判讀中… <button className="btn btn-sm" onClick={()=>job.current?.abort()}>取消判讀</button></div>:
+   <>
+    {result.answers.length>1&&result.answers[0]?.name&&result.answers.every(a=>a.name===result.answers[0].name)&&<small>多支箭頭得到相同答案，請逐一核對原圖。</small>}
+    {result.answers.map(a=><div key={a.label} style={{display:'grid',gap:4}}>
+     <strong>{result.answers.length>1?a.label+' · ':''}{a.name?[a.zh,a.name].filter(Boolean).join(' / '):'形態證據不足，請對照教材。'}</strong>
+     {a.clue&&<span>{a.clue}</span>}
+    </div>)}
+    <small>{{cached:'已讀取本機快取',saved:'已保存在本機',uncertain:'證據不足，未保存',unsaved:'未保存，請檢查儲存空間'}[result.source]} · 以原始解答為準</small>
+   </>}
+  {(notice||result)&&<div><button className="btn btn-sm" onClick={()=>{set(undefined);tell('');retry(n=>n+1)}}>重新本機判讀</button></div>}
+  {block?<small>{block}</small>:review?
+   <GeminiAnswers s={s} inventory={inventory} round={review} image={image} targets={targets} masks={masks}/>:
+   <details><summary style={{cursor:'pointer'}}>以 Gemini 複核這一張</summary>
+    <StartPractice single pool={[s]} inventory={inventory} begin={pair} disabled={false} title="確認並送出單張複核"/>
+   </details>}
+ </section>
+}

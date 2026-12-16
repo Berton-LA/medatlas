@@ -1,19 +1,20 @@
 import {useEffect,useMemo,useState,useRef} from 'react'
 import type {LabSlideSpecimen as Spec,LabOspeQuestion,LabExtendedSpotterPoint} from '../types/labModels'
-import {keyFor,type Candidate} from '../engines/labReview'
-import {inspectFrame} from '../engines/practiceAudit'
-import {isHeld,type PracticeMask,type AuditIssue} from '../engines/practiceMasks'
+import {keyFor} from '../engines/labReview'
+import {LocalSetup,LocalResults,type Choice} from './LocalPractice'
+import {inspectCard,type Card} from './qwenPractice'
+import {type PracticeMask,type AuditIssue} from '../engines/practiceMasks'
 import {StartPractice,GeminiAnswers} from './GeminiAnswers'
 import type {Round} from './geminiRound'
 import {SlideAnalysis} from './SlideAnalysis'
 import {PracticeAnswers} from './PracticeAnswers'
 import type {DriveInventoryReport as Inventory} from '../engines/driveMaterialLibrary'
-import {targetsFor,letter,type Target} from '../engines/practiceTargets'
+import {letter,type Target} from '../engines/practiceTargets'
 import {canPractice,groupNumbers,usableDraft,type SessionKey} from '../engines/slidePractice'
 import {drafts} from '../engines/slidePractice'
 
 type Props={points?:LabExtendedSpotterPoint[];inventory?:Inventory|null;mode:'free'|'ai';specimens:Spec[];questions:LabOspeQuestion[];answerSheet?:SessionKey;exit:()=>void}
-type Card={s:Spec;hint?:Candidate}
+
 export function SlidePractice({points=[],inventory,mode,specimens,questions,answerSheet,exit}:Props){
  const pool=useMemo(()=>specimens.filter(canPractice),[specimens])
  const [prepared,setPrepared]=useState<{pool:Spec[];cards:Card[];error:string}>()
@@ -36,6 +37,9 @@ export function SlidePractice({points=[],inventory,mode,specimens,questions,answ
   return ()=>{live=false}
  },[pool,ai])
  const filtered=unit?cards.filter(c=>c.s.unitName===unit):cards
+ const [useText,setText]=useState(true)
+ const [model,choose]=useState<Choice>('qwen3-vl:4b')
+ const [busy,lock]=useState(false)
  const [round,pair]=useState<Round>()
  const finish=()=>{pair(undefined);start([])}
  const begin=(session?:Round)=>{
@@ -57,7 +61,7 @@ export function SlidePractice({points=[],inventory,mode,specimens,questions,answ
   {!!deck.length&&skipped>0&&<small role="status">已自動略過 {skipped} 張疑似大綱或空白頁。可在全圖庫遮罩檢查中對照原圖。</small>}
   {!deck.length?<div className="stack-sm">
    <div className="row" style={{flexWrap:'wrap',gap:12}}>
-    <label>單元 <select value={unit} onChange={e=>setUnit(e.target.value)}><option value="">全部單元</option>
+    <label>單元 <select disabled={busy} value={unit} onChange={e=>setUnit(e.target.value)}><option value="">全部單元</option>
      {[...new Set(pool.map(s=>s.unitName))].filter(Boolean).map(t=><option key={t}>{t}</option>)}
     </select></label>
     <label>每站 <select value={limit} onChange={e=>setLimit(+e.target.value)}>
@@ -66,8 +70,11 @@ export function SlidePractice({points=[],inventory,mode,specimens,questions,answ
     <label><input type="checkbox" checked={random} onChange={e=>shuffle(e.target.checked)}/> 隨機順序</label>
    </div>
    {!ai&&<small>{answerSheet?'已讀取 '+answerSheet.name+'，僅同資料夾按題號試配。':'按「查看對照」會先查本機。已登入唯讀教材庫時可直接讀取相符的解答，或當場選擇 DOCX。'}</small>}
-   <StartPractice key={unit} pool={filtered.map(c=>c.s)} inventory={inventory} begin={begin}
-    disabled={loading||!filtered.length||!!error} title={loading?'準備中…':'開始練習 · '+filtered.length+(ai?' 個候選':' 張圖')}/>
+   <StartPractice batchBusy={busy} key={unit} pool={filtered.map(c=>c.s)} inventory={inventory} begin={begin}
+    disabled={loading||!filtered.length||!!error} title={loading?'準備中…':'開始練習 · '+filtered.length+(ai?' 個候選':' 張圖')}>
+    <LocalSetup useText={useText} setText={setText} cards={filtered} disabled={loading||!filtered.length||!!error} questions={questions} points={points}
+     model={model} choose={choose} busy={busy} lock={lock}/>
+   </StartPractice>
    {!ai&&<a className="btn" href="?maskAudit=1" target="_blank" rel="noopener noreferrer">檢查全圖庫遮罩</a>}
    {!loading&&!filtered.length&&<p>{error||(ai?'沒有符合條件的新版草稿。可先到切片圖庫分析，或改用自由練習。':'此範圍尚無可讀的切片圖片。')}</p>}
   </div>:i>=deck.length?<div className="stack-sm">
@@ -79,12 +86,12 @@ export function SlidePractice({points=[],inventory,mode,specimens,questions,answ
    </div>
    {round&&<div className="row-between"><small>Gemini 自動判讀已啟用 · 本機每日上限 {round.limit} 次</small>
     <button className="btn btn-sm" onClick={()=>pair(undefined)}>關閉自動判讀</button></div>}
-   <PracticeImage round={round} points={points} inventory={inventory} key={i} card={deck[i]} limit={limit} questions={questions} sheet={answerSheet} next={()=>go(i+1)} skipPage={()=>{skip(n=>n+1);go(i+1)}}/>
+   <PracticeImage useText={useText} model={model} round={round} points={points} inventory={inventory} key={i} card={deck[i]} limit={limit} questions={questions} sheet={answerSheet} next={()=>go(i+1)} skipPage={()=>{skip(n=>n+1);go(i+1)}}/>
   </>}
  </section>
 }
 
-function PracticeImage({round,points,inventory,card,questions,sheet,next,skipPage,limit}:{round?:Round;points:LabExtendedSpotterPoint[];skipPage:()=>void;inventory?:Inventory|null;card:Card;questions:LabOspeQuestion[];sheet?:SessionKey;next:()=>void;limit:number}){
+function PracticeImage({useText,model,round,points,inventory,card,questions,sheet,next,skipPage,limit}:{useText:boolean;model:Choice;round?:Round;points:LabExtendedSpotterPoint[];skipPage:()=>void;inventory?:Inventory|null;card:Card;questions:LabOspeQuestion[];sheet?:SessionKey;next:()=>void;limit:number}){
  const {s,hint}=card
  const image=useRef<HTMLImageElement>(null)
  const [ready,setReady]=useState(false),[bad,failed]=useState(false)
@@ -138,15 +145,13 @@ function PracticeImage({round,points,inventory,card,questions,sheet,next,skipPag
    <div style={{width:zoom?'200%':'100%',position:'relative'}}>
     <img ref={image} alt="組織學練習切片" style={{display:'block',width:'100%'}} onError={()=>failed(true)} onLoad={e=>{
      try{
-      const {frame,result}=inspectFrame(s,e.currentTarget,hint?.pin)
+      const result=inspectCard(card,e.currentTarget,{questions,points})
       if(result.issue==='textPage'){
        if(!skippedPage.current){skippedPage.current=true;skipPage()}
        return
       }
-      const unsafe=isHeld(result.issue)
-      flag(result.issue);block(unsafe);cover(result.masks)
-      const list:Target[]=unsafe?[]:hint?.pin?[{u:hint.pin[0],v:hint.pin[1],kind:'draft'}]:
-       targetsFor(s,questions,points,frame,result.masks,result.arrows)
+      flag(result.issue);block(result.blocked);cover(result.masks)
+      const list=result.targets
       setTargets(list);change(list.length?list.map(t=>!s.isReferenceOnly&&t.number?String(t.number):''):[''])
      }catch{flag('error');block(true)}
      setReady(true)
@@ -166,6 +171,7 @@ function PracticeImage({round,points,inventory,card,questions,sheet,next,skipPag
     onChange={e=>change(numbers.map((v,k)=>j===k?e.target.value:v))} placeholder="例如 55,56"/></label>}
   </div>)}
   {reveal&&<div className="card-subtle stack-xs" role="status">
+   {!round&&model&&ready&&!bad&&!blocked&&<LocalResults useText={useText} model={model} s={s} image={image} targets={targets} masks={autoMasks} inventory={inventory}/>}
    {round&&(blocked||bad?<small>此圖的遮罩或影像檢查未通過，未傳給 Gemini。</small>:
     <GeminiAnswers s={s} inventory={inventory} round={round} image={image} targets={targets} masks={autoMasks}/>)}
    {hint?<><strong>AI 候選（待核對） · {hint.name}</strong><div>{hint.clue}</div></>:<>
@@ -180,7 +186,7 @@ function PracticeImage({round,points,inventory,card,questions,sheet,next,skipPag
     {!!nums.length&&<PracticeAnswers tags={tags} s={s} nums={nums} questions={questions} sheet={sheet} inventory={inventory} manual={reveal}/>}
     {(s.teacherNotes||s.highYieldExamSpots)&&<div>{s.teacherNotes||s.highYieldExamSpots}</div>}
    </>}
-   {!round&&target&&!hint&&ready&&!bad&&<div>
+   {!round&&!model&&target&&!hint&&ready&&!bad&&!blocked&&<div>
     {multiple&&<strong>目前判讀 {letter(index)}，點選其他字母可切換。</strong>}
     <SlideAnalysis key={index} point={target} image={image} s={s} inventory={inventory}/>
    </div>}
