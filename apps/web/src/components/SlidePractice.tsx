@@ -40,7 +40,7 @@ export function SlidePractice({points=[],inventory,mode,specimens,questions,answ
  },[pool,ai])
  const filtered=unit?cards.filter(c=>c.s.unitName===unit):cards
  const [useText,setText]=useState(false)
- const [model,choose]=useState<Choice>('qwen3-vl:4b')
+ const [model,choose]=useState<Choice>('qwen3-vl:2b')
  const [busy,lock]=useState(false)
  const [round,pair]=useState<Round>()
  const finish=()=>{pair(undefined);start([])}

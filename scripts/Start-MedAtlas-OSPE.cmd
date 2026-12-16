@@ -10,6 +10,7 @@ set "OLLAMA_CONTEXT_LENGTH=4096"
 set "NO_PROXY=127.0.0.1,localhost"
 if exist "C:\workspace\MedAtlasLocal\models\manifests\registry.ollama.ai\library\qwen3-vl" set "OLLAMA_MODELS=C:\workspace\MedAtlasLocal\models"
 set "BIN=%LOCALAPPDATA%\Programs\Ollama\ollama.exe"
+if not exist "%BIN%" set "BIN=%USERPROFILE%\AppData\Local\Programs\Ollama\ollama.exe"
 if not exist "%BIN%" set "BIN=%ProgramFiles%\Ollama\ollama.exe"
 if not exist "%BIN%" (
   echo Install Ollama for Windows first. No model has been downloaded.
