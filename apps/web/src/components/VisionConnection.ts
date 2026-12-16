@@ -12,6 +12,7 @@ async function loopbackPermission(){
 
 // One request at a time on the single-runner Windows service, including other tabs.
 export class VisionTimeout extends Error {}
+const slowUntil=new Map<string,number>()
 export async function visionPost(model:string,route:'show'|'generate'|'chat',data:object,signal?:AbortSignal,progress?:(n:number)=>void){
  if(route==='show')return sendVision(model,route,data,signal)
  signal?.throwIfAborted()
@@ -21,7 +22,10 @@ export async function visionPost(model:string,route:'show'|'generate'|'chat',dat
   const stop=signal?AbortSignal.any([timer.signal,signal]):timer.signal
   const slow=model!=='qwen3-vl:2b'
   const first=slow?150:90
-  const expire=(msg:string)=>timer.abort(new VisionTimeout(msg+'，已停止。請重試或改用 2B。'))
+  const expire=(msg:string)=>{
+   slowUntil.set(model,Date.now()+180000)
+   timer.abort(new VisionTimeout(msg+'，已停止。請先暫停其他模型工作或關閉閒置分頁。'))
+  }
   const hard=setTimeout(()=>expire('單張判讀時間過長'),slow?225000:180000)
   let idle=setTimeout(()=>expire('等待模型輸出超過 '+first+' 秒'),first*1000)
   const tick=(n:number)=>{
@@ -35,7 +39,21 @@ export async function visionPost(model:string,route:'show'|'generate'|'chat',dat
    stop.addEventListener('abort',cancel,{once:true})
   })
   try{
-   return await Promise.race([canceled,sendVision(model,route,{keep_alive:'10m',...data},stop,route==='generate'?tick:undefined)])
+   // /show and empty preload requests can succeed while the runner itself is blocked.
+   // After a timeout, test one token without a slide before queuing another image.
+   if(route==='generate'&&'images' in data&&(slowUntil.get(model)||0)>Date.now()){
+    clearTimeout(idle)
+    idle=setTimeout(()=>expire('本機仍忙碌，12 秒內沒有通過回應測試，未送出本張圖'),12000)
+    const probe=await Promise.race([canceled,sendVision(model,'generate',{
+     raw:true,stream:false,prompt:'1 + 1 =',keep_alive:'3m',options:{num_ctx:4096,num_predict:1,temperature:0}
+    },stop)])
+    stop.throwIfAborted()
+    if(probe.model!==model||!probe.done||!probe.eval_count)throw new ServiceError('模型未完成回應測試，未送出圖片。')
+    slowUntil.delete(model)
+    clearTimeout(idle)
+    idle=setTimeout(()=>expire('等待模型輸出超過 '+first+' 秒'),first*1000)
+   }
+   return await Promise.race([canceled,sendVision(model,route,{keep_alive:'3m',...data},stop,route==='generate'?tick:undefined)])
   }finally{
    stop.removeEventListener('abort',cancel)
    clearTimeout(idle);clearTimeout(hard)

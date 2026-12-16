@@ -10,7 +10,7 @@ it('releases a hung first request and aborts the underlying fetch',async()=>{
  let signal:AbortSignal|undefined
  vi.stubGlobal('fetch',async(_:string,opts:RequestInit)=>{
   signal=opts.signal!
-  expect(JSON.parse(String(opts.body))).toMatchObject({stream:true,keep_alive:'10m'})
+  expect(JSON.parse(String(opts.body))).toMatchObject({stream:true,keep_alive:'3m'})
   return new Promise(()=>{})
  })
  const failed=expect(visionPost(model,'generate',{})).rejects.toThrow('90 秒')
@@ -50,4 +50,30 @@ it('uses verified pins matching the same image and strict reference names only',
  expect(matchBlind(pt,'sample alias')).toBe(true)
  expect(matchBlind(pt,'sample')).toBe(false)
  expect(matchBlind(pt,'')).toBe(false)
+})
+it('checks actual generation without a picture before retrying an overloaded runner',async()=>{
+ vi.useFakeTimers()
+ const calls:Record<string,unknown>[]=[]
+ vi.stubGlobal('fetch',async(_:string,init:RequestInit)=>{
+  calls.push(JSON.parse(String(init.body)))
+  return new Promise(()=>{})
+ })
+ const input={images:['private-fixture']}
+ const other='qwen3-vl:4b'
+ const stalled=expect(visionPost(other,'generate',input)).rejects.toThrow('150 秒')
+ await vi.advanceTimersByTimeAsync(150001)
+ await stalled
+ const busy=expect(visionPost(other,'generate',input)).rejects.toThrow('12 秒')
+ await vi.advanceTimersByTimeAsync(12001)
+ await busy
+ expect(calls).toHaveLength(2)
+ expect(calls[1]).not.toHaveProperty('images')
+ expect(calls[1].options).toMatchObject({num_predict:1})
+ vi.stubGlobal('fetch',async(_:string,init:RequestInit)=>{
+  calls.push(JSON.parse(String(init.body)))
+  return Response.json({model:other,done:true,eval_count:1,response:'ok'})
+ })
+ await expect(visionPost(other,'generate',input)).resolves.toMatchObject({response:'ok'})
+ expect(calls[2]).not.toHaveProperty('images')
+ expect(calls[3].images).toEqual(input.images)
 })
