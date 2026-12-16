@@ -21,12 +21,20 @@ public sealed class LocalPreparationTests
             Assert.Empty((await Scan()).Rows);
             string file=Path.Combine(root,"unit.pdf");
             await File.WriteAllBytesAsync(file,"%PDF-1.5\nunit\n%%EOF"u8.ToArray());
+            // A pre-upgrade index for the very same bytes must not hide the correct line breaks.
+            Directory.CreateDirectory(cache);
+            var digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(file))).ToLowerInvariant();
+            var legacy=Path.Combine(cache,digest+".json");
+            await File.WriteAllTextAsync(legacy,"[\"onlyMHC\"]");
             var first=Assert.Single((await Scan()).Rows);
             File.Copy(file,Path.Combine(root,"unit-copy.pdf"));
             var reload=await Scan();
             var only=Assert.Single(reload.Rows);
             Assert.Equal(first.Hash,only.Hash);
             Assert.Equal(2,only.Paths.Length);
+            Assert.Equal(2,reload.IndexFormat);
+            Assert.Equal("[\"onlyMHC\"]",await File.ReadAllTextAsync(legacy));
+            Assert.True(File.Exists(Path.Combine(cache,digest+".layout2.json")));
             Assert.Equal(1,reads);
             Assert.Equal(1,reload.Reused);
             await File.WriteAllBytesAsync(file,"%PDF-1.5\nrevision\n%%EOF"u8.ToArray());

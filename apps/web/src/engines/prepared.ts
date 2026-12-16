@@ -59,7 +59,7 @@ export function schedulePriority(today=taipeiDay()){
 type Root=NonNullable<ReturnType<typeof boundary>>
 export type Entry={id:string;version:string;handle:string;hash:string;mime:string;paths:string[]}
 export type Prepared=Entry & {pages:string[];offline?:boolean}
-type Manifest={key:string;time:string;gen:number;rows:Prepared[];skipped:number;failed:number;reused:number;added:number;updated:number}
+type Manifest={indexFormat?:number;key:string;time:string;gen:number;rows:Prepared[];skipped:number;failed:number;reused:number;added:number;updated:number}
 const vault=new Dexie('MedAtlasDeviceReadingV1')
 vault.version(1).stores({books:'key',bytes:'key'})
 const books:Table<Manifest,string>=vault.table('books')
@@ -120,7 +120,7 @@ export async function readPrepared(b:Root,gen:number,valid:()=>boolean,time:stri
  for(const row of incoming.rows as Entry[]){
    if(!validEntry(row)||!valid()||seen.has(row.id))throw Error('清冊驗證失敗')
    seen.add(row.id)
-   const old=previous?.rows.find(e=>e.hash===row.hash)
+   const old=previous&&previous.indexFormat===incoming.indexFormat?previous.rows.find(e=>e.hash===row.hash):undefined
    const index=old??await part(b,gen,'index',row.handle)
    if(index.hash!==row.hash||!Array.isArray(index.pages)||!index.pages.every((s:unknown)=>typeof s==='string'))throw Error('索引驗證失敗')
    rows.push({...row,pages:index.pages})
@@ -129,7 +129,7 @@ export async function readPrepared(b:Root,gen:number,valid:()=>boolean,time:stri
    const end=await signedFetch('GET','/status').then(r=>r.json())
    if(end.lastSyncAt!==time||end.generation!==gen||end.isSyncing||end.isPaused||end.lastError)throw Error('正在更新，稍後重試')
  }
- await publish({key:b.match,gen,time,rows,skipped:incoming.skipped,failed:incoming.failed,reused:incoming.reused,...changes(previous?.rows??[],rows)},valid)
+ await publish({key:b.match,gen,time,rows,indexFormat:incoming.indexFormat,skipped:incoming.skipped,failed:incoming.failed,reused:incoming.reused,...changes(previous?.rows??[],rows)},valid)
 }
 async function pin(key:string,hash:string,blob:Blob){
  if(blob.size>limit||blob.size===0||await computeBytesSha256(new Uint8Array(await blob.arrayBuffer()))!==hash)throw Error('檔案校驗失敗')

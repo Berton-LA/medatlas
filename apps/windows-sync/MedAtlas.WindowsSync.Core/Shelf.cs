@@ -5,7 +5,9 @@ using System.Text.Json;
 
 namespace MedAtlas.WindowsSync.Core;
 public record ShelfEntry(string Id,string Version,string Handle,string Hash,string Mime,string[] Paths);
-public record ShelfSnapshot(string Scope,long Generation,ShelfEntry[] Rows,int Failed,int Skipped,int Reused);
+public record ShelfSnapshot(string Scope,long Generation,ShelfEntry[] Rows,int Failed,int Skipped,int Reused){
+    public int IndexFormat => 2;
+}
 public sealed partial class GoogleCatalog
 {
     const int Limit=48*1024*1024;
@@ -50,9 +52,22 @@ public sealed partial class GoogleCatalog
             var resource=state.Keys?.GetValueOrDefault(id);
             try{
                 string? hash=File.Exists(locator)?File.ReadAllText(locator):null;
-                if(hash is {Length:64} && hash.All(char.IsAsciiHexDigit) && File.Exists(Path.Combine(dir,hash+".json")) &&
+                if(hash is {Length:64} && hash.All(char.IsAsciiHexDigit) &&
                     File.Exists(Path.Combine(dir,hash+".bin")) && (e.Sha256==""||hash.Equals(e.Sha256,StringComparison.OrdinalIgnoreCase))){
-                    reused++;rows.Add(new(id,e.Version,handle,hash,mime,paths));continue;
+                    var layout=Path.Combine(dir,hash+".layout2.json");
+                    if(!File.Exists(layout)){
+                        var original=Path.Combine(dir,hash+".bin");
+                        if(new FileInfo(original).Length is >0 and <=Limit){
+                            var cached=await File.ReadAllBytesAsync(original,ct);
+                            if(Digest(cached)==hash){
+                                var rebuilt=await extract(mime,cached,ct).WaitAsync(TimeSpan.FromMinutes(2),ct);
+                                Atomic(layout,JsonSerializer.SerializeToUtf8Bytes(rebuilt));
+                            }
+                        }
+                    }
+                    if(File.Exists(layout)){
+                        reused++;rows.Add(new(id,e.Version,handle,hash,mime,paths));continue;
+                    }
                 }
                 if(downloaded>=60 || new DriveInfo(Path.GetPathRoot(Path.GetFullPath(dir))!).AvailableFreeSpace<1024L*1024*1024){skipped++;continue;}
                 using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -81,7 +96,7 @@ public sealed partial class GoogleCatalog
                 hash=Digest(bytes);
                 if(bytes.Length==0||(!export && e.SizeBytes>0 && bytes.Length!=e.SizeBytes)||
                    (e.Sha256!=""&&!e.Sha256.Equals(hash,StringComparison.OrdinalIgnoreCase)))throw new InvalidDataException();
-                var index=Path.Combine(dir,hash+".json");
+                var index=Path.Combine(dir,hash+".layout2.json");
                 var pages=File.Exists(index)?null:await extract(mime,bytes,t).WaitAsync(t);
                 await Validate(e,resource,token,folders,t);
                 t.ThrowIfCancellationRequested();
@@ -108,7 +123,7 @@ public sealed partial class GoogleCatalog
         var row=snapshot.Rows.FirstOrDefault(r=>r.Handle==handle);
         if(row==null||row.Hash.Length!=64||!row.Hash.All(char.IsAsciiHexDigit))return null;
         var path=Path.Combine(dir,row.Hash);
-        if(part=="index")return new {row.Hash,pages=JsonSerializer.Deserialize<string[]>(File.ReadAllBytes(path+".json"))};
+        if(part=="index")return new {row.Hash,pages=JsonSerializer.Deserialize<string[]>(File.ReadAllBytes(path+".layout2.json"))};
         if(part!="file")return null;
         var bytes=File.ReadAllBytes(path+".bin");
         return Digest(bytes)==row.Hash?new {row.Hash,bytes}:null;

@@ -30,9 +30,12 @@ internal static class Extractor
             var map=rel.Descendants().Where(n=>n.Name.LocalName=="Relationship"&&(string?)n.Attribute("TargetMode")!="External")
                 .ToDictionary(e=>(string)e.Attribute("Id")!,e=>(string)e.Attribute("Target")!);
             XNamespace r="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-            foreach(var slide in doc.Descendants().Where(n=>n.Name.LocalName=="sldId").Take(600)){
+            var ordered=doc.Descendants().Where(n=>n.Name.LocalName=="sldId").Take(601).ToArray();
+            if(ordered.Length is <1 or >600)throw new InvalidDataException();
+            foreach(var slide in ordered){
                 var target=map[(string)slide.Attribute(r+"id")!];
-                if(!target.StartsWith("slides/")||target.Contains(".."))throw new InvalidDataException();
+                if(target.StartsWith("/ppt/",StringComparison.Ordinal))target=target[5..];
+                if(!System.Text.RegularExpressions.Regex.IsMatch(target,@"\Aslides/slide[0-9]+\.xml\z"))throw new InvalidDataException();
                 var xml=Read(archive.GetEntry("ppt/"+target)??throw new InvalidDataException());
                 pages.Add(Clip(string.Join("\n",xml.Descendants().Where(x=>x.Name.LocalName=="p").Select(TextOf))));
             }
@@ -61,7 +64,14 @@ internal static class Extractor
         var pages=new List<string>();
         for(int i=1;i<=doc.NumberOfPages;i++){
             ct.ThrowIfCancellationRequested();
-            var text=Clip(doc.GetPage(i).Text);
+            var pageText=doc.GetPage(i);
+            // Page.Text concatenates adjacent text runs even across lines.
+            // Keep layout boundaries so a preceding word cannot hide a medical term.
+            string text;
+            try{
+                text=Clip(UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor.ContentOrderTextExtractor.GetText(pageText,true));
+                if(string.IsNullOrWhiteSpace(text))text=Clip(pageText.Text);
+            }catch(InvalidOperationException){text=Clip(pageText.Text);}
             if(text.Trim().Length<12){
                 try{
                     render??=await PdfDocument.LoadFromStreamAsync(stream);

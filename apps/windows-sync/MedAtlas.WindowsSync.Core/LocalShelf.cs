@@ -49,9 +49,9 @@ public sealed partial class GoogleCatalog
                 var id="local_"+Digest(Encoding.UTF8.GetBytes(shelf.Scope+"|"+relative));
                 var handle=Digest(Encoding.UTF8.GetBytes(shelf.Scope+"|"+shelf.Generation+"|"+id+"|"+hash));
                 var path=Path.Combine(dir,hash);
-                if(!File.Exists(path+".json")){
+                if(!File.Exists(path+".layout2.json")){
                     var pages=await extract(mime,bytes,ct).WaitAsync(TimeSpan.FromMinutes(2),ct);
-                    Atomic(path+".json",System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(pages));
+                    Atomic(path+".layout2.json",System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(pages));
                 }else reused++;
                 if(!File.Exists(path+".bin")||Digest(await File.ReadAllBytesAsync(path+".bin",ct))!=hash)Atomic(path+".bin",bytes);
                 collected[hash]=new(id,hash[..12],handle,hash,mime,[relative]);

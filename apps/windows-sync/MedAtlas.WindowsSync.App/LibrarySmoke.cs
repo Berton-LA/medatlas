@@ -21,7 +21,7 @@ internal static class LibrarySmoke
         using(var zip=ZipFile.Open(Path.Combine(course,"lecture.pptx"),ZipArchiveMode.Create)){
             void Put(string path,string text){using var w=new StreamWriter(zip.CreateEntry(path).Open());w.Write(text);}
             Put("ppt/presentation.xml","<p xmlns:r='http://schemas.openxmlformats.org/officeDocument/2006/relationships'><sldId r:id='r7'/></p>");
-            Put("ppt/_rels/presentation.xml.rels","<r><Relationship Id='r7' Target='slides/slide2.xml'/></r>");
+            Put("ppt/_rels/presentation.xml.rels","<r><Relationship Id='r7' Target='/ppt/slides/slide2.xml'/></r>");
             Put("ppt/slides/slide2.xml","<slide><p><t>example</t></p></slide>");
         }
         using(var image=new Bitmap(160,120)){
