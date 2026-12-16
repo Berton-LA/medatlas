@@ -10,19 +10,37 @@ const SHELL_CACHE_NAME = 'medatlas-v2-shell-v3';
 const ANATOMY_PACK_CACHE_NAME = 'medatlas-anatomy-pack-v1';
 
 const SHELL_ASSETS = [
-  './',
-  './index.html',
   './manifest.webmanifest',
   './icon.svg',
   './anatomy/atlas-catalog.json',
 ];
+
+// Pages may keep a previous HTML response at the bare path for ten minutes.
+// Only vary the public shell request. Preserve deep links and the visible URL.
+function fetchShell() {
+  const url = new URL(self.registration.scope);
+  url.searchParams.set('ma_shell', String(Math.floor(Date.now() / 60000)));
+  return fetch(url.href, { cache: 'no-store', credentials: 'omit' });
+}
+
+async function storeShell(cache, response) {
+  if (!response.ok || !response.headers.get('content-type')?.includes('text/html')) return;
+  // Always keep the previous offline entry until the replacement bundle is available.
+  const html = await response.clone().text();
+  const files = [...html.matchAll(/(?:src|href)="(\.\/assets\/[\w.-]+\.(?:js|css))"/g)].map(m => m[1]);
+  if (!files.some(f => f.endsWith('.js'))) return;
+  await Promise.all(files.map(async file => {
+    if (!await cache.match(file)) await cache.add(file);
+  }));
+  await cache.put('./index.html', response);
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(SHELL_CACHE_NAME)
       .then((cache) =>
-        Promise.allSettled(SHELL_ASSETS.map((asset) => cache.add(asset)))
+        Promise.allSettled([...SHELL_ASSETS.map((asset) => cache.add(asset)), fetchShell().then(res => storeShell(cache, res))])
       )
       .then(() => self.skipWaiting())
   );
@@ -61,17 +79,16 @@ self.addEventListener('fetch', (event) => {
 
   // Navigation: network-first with shell fallback (works under /medatlas/ subpath)
   if (req.mode === 'navigate') {
-    event.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res.ok) {
-            const clone = res.clone();
-            caches.open(SHELL_CACHE_NAME).then((c) => c.put('./index.html', clone));
-          }
-          return res;
-        })
-        .catch(() => caches.match('./index.html'))
-    );
+    const root = new URL(self.registration.scope);
+    const shell = url.pathname === root.pathname || url.pathname === root.pathname + 'index.html';
+    const network = shell && !url.search ? fetchShell() : fetch(req);
+    if (shell) {
+      event.waitUntil(network.then(res => {
+        const clone = res.clone();
+        return caches.open(SHELL_CACHE_NAME).then(cache => storeShell(cache, clone));
+      }).catch(() => undefined));
+    }
+    event.respondWith(network.catch(() => caches.match('./index.html')));
     return;
   }
 
