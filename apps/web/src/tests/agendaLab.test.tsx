@@ -59,6 +59,33 @@ it('opens a gallery round immediately, excluding answer sheets',async()=>{
     expect(host.textContent).not.toContain('hidden filename')
   }finally{await act(async()=>root.unmount())}
 })
+it('keeps a sealed image across consecutive stations and replaces its URL between rounds',async()=>{
+  const {host,root}=mount()
+  let seq=0
+  const revoked=new Set<string>()
+  vi.spyOn(URL,'createObjectURL').mockImplementation(()=>'blob:station-'+(++seq))
+  vi.spyOn(URL,'revokeObjectURL').mockImplementation(u=>{revoked.add(u)})
+  const select=(name:string)=>act(async()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent?.includes(name))!.click())
+  const region=(u:number)=>[{id:String(u),kind:'box' as const,box:{u:u-.04,v:.46,w:.08,h:.08},confirmedByUser:true}]
+  const other={...pt,acceptedRegions:region(.75),id:'second',nameZh:'second target',points:[{...pt.points[0],u:.75}]}
+  try{
+    await act(async()=>root.render(<LabOspeSimulator courseConfig={{id:'histology',examScopes:[]} as unknown as LabCourseConfig}
+      specimens={[s]} questions={[]} extendedPoints={[{...pt,acceptedRegions:region(.4)},other]} priorAttempts={[]} onRecordAttempt={vi.fn()}/>))
+    await act(async()=>Array.from(host.querySelectorAll('label')).find(b=>b.textContent?.includes('正式模擬考'))!.querySelector('input')!.click())
+    for(let i=0;i<2;i++){
+      await select('反向定位 ·')
+      await act(async()=>host.querySelector<HTMLButtonElement>('#btn-start-ospe-run')!.click())
+      const url=host.querySelector<HTMLImageElement>('img[alt*="第 1 站"]')!.src
+      expect(revoked.has(url)).toBe(false)
+      await select('送出並進入下一站')
+      expect(host.querySelector<HTMLImageElement>('img[alt*="第 2 站"]')?.src).toBe(url)
+      expect(revoked.has(url)).toBe(false)
+      await select('交卷並統一公布答案')
+      expect(revoked.has(url)).toBe(true)
+      await select('重新設定跑台')
+    }
+  }finally{await act(async()=>root.unmount())}
+})
 const day='2030-02-01'
 const e={date:day,start:'10:00',end:'11:00',title:'組織學實驗',group:'A',source:'test',kind:'lab',note:'',block:'intro'}
 const raw=JSON.stringify({version:1,name:'test',entries:[e,{...e,group:'B'},{...e,title:'exam',group:'',kind:'exam'}]})

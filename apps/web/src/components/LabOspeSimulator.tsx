@@ -639,7 +639,6 @@ export const LabOspeSimulator: React.FC<Props> = ({
     if (currentIdx + 1 >= stations.length) {
       setPhase('summary');
     } else {
-      setStationImgUrl(null)
       setCurrentIdx((i) => i + 1);
       setRemainingSec(secondsPerStation);
       stationStartMsRef.current = Date.now();
