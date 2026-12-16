@@ -1,7 +1,7 @@
 import {fetchDriveAccountIdentity} from './driveMaterialLibrary'
 import {getExpectedMaterialAccountKey} from './driveAction'
 import {googleAuthManager} from './googleAuthManager'
-import {lessonKey,lessons,validLessonText,type Lesson,type Reading,type Explanation} from './lesson'
+import {lessonKey,lessons,checkImageLesson,validLessonText,type Lesson,type Reading,type Explanation} from './lesson'
 import type {LocalModel} from '../components/labVision'
 
 // Immutable sidecars never merge with, replace or restore the user's grade bundle.
@@ -16,6 +16,7 @@ export async function syncLesson(l:Lesson,model:LocalModel,reading:Reading,signa
   if(account!==who.accountKey||getExpectedMaterialAccountKey()!==account||googleAuthManager.getValidToken('appdata')!==token)
    throw Error('無法確認同一個同步帳號')
  }
+ if(upload&&checkImageLesson(l,upload).evidenceOnly)throw Error('影像判讀未通過，不能同步這份解析')
  if(upload&&(upload.key!==key||!reading.shareable))throw Error('僅限已確認可同步的教材解析')
  const api='https://www.googleapis.com/drive/v3/files'
  const name='medatlas-lesson-'+key+'.json'
@@ -35,7 +36,11 @@ export async function syncLesson(l:Lesson,model:LocalModel,reading:Reading,signa
   const remote=await drive(api+'/'+encodeURIComponent(files[0].id)+'?alt=media')
   if(remote.key!==key||remote.pin?.u!==pin?.u||remote.pin?.v!==pin?.v||typeof remote.observation!=='string'||remote.observation.length>1200)
    throw Error('版本、位置或解析內容不符')
-  const row={key,text:validLessonText(remote.text),observation:remote.observation}
+  const row=checkImageLesson(l,{key,text:validLessonText(remote.text),observation:remote.observation})
+  if(row.evidenceOnly){
+   if(upload)throw Error('遠端解析尚待核對，未覆寫')
+   return row
+  }
   if(upload&&(row.text!==upload.text||row.observation!==upload.observation))throw Error('已有不同解析，保留雙方資料')
   await lessons.put(row)
   return row

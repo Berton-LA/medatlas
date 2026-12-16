@@ -42,11 +42,11 @@ function Panel({lesson:l,jump,initialModel}:Props){
   try{
    const sources=await materialFor(l)
    const synced=await syncLesson(l,model,sources,c.signal,upload)
-   if(job.current===c){read(sources);set(synced);tell('已同步，本機可離線讀取。')}
+   if(job.current===c){read(sources);set(synced);append([]);tell(synced.evidenceOnly?'遠端判讀未通過，已隱藏草稿。':'已同步，本機可離線讀取。')}
   }catch(e){if(job.current===c)tell(c.signal.aborted?'已取消':e instanceof Error?e.message:'同步失敗')}
   finally{if(job.current===c){wait(false);job.current=null}}
  }
- async function run(question=''){
+ async function run(question='',retry=false){
   if(job.current||account!==getExpectedMaterialAccountKey())return
   const c=new AbortController()
   job.current=c;wait(true);tell('正在查詢教材與本機快取…');show(true)
@@ -56,13 +56,13 @@ function Panel({lesson:l,jump,initialModel}:Props){
    if(!active())return
    read(sources);tell(l.practiceObservation?'正在根據目前選定的內容產生中文說明…':'正在等待本機模型…')
    const result=await explain(l,model,sources,c.signal,n=>{if(active())tell('本機生成中 · '+n+' 字，完整後顯示')},
-    question?{ask:question,history:[row?.text,...chat].join('\n'),observation:row?.observation||''}:undefined)
+    question?{ask:question,history:[row?.text,...chat].join('\n'),observation:row?.observation||''}:undefined,retry)
    if(!active())return
    if(question){
     const comparison=question==='為什麼我選的不同？'&&l.comparison?l.comparison+'\n':''
     append(prev=>[...prev,question,comparison+result.text]);type('')
    }
-   else set(result)
+   else {set(result);append([])}
    tell('')
   }catch(e){
    if(active())tell(c.signal.aborted?'已取消。':'待處理 · '+(e instanceof Error?e.message:'本機暫時無法使用')+'。可在 Windows 開啟本機服務後重試。')
@@ -84,9 +84,9 @@ function Panel({lesson:l,jump,initialModel}:Props){
    <strong>{l.spec?'判讀線索':'解題原理'}</strong><div>{l.principle}</div>
    {l.spec&&!l.pin&&<small>缺少已核對座標，僅做文字解析。</small>}
    {(row?.observation||l.practiceObservation)&&<div>{row?.observation||l.practiceObservation}</div>}
-   {row&&<div className="lesson-ai"><b>本機 AI 草稿 · 待核對</b><div>{row.text}</div></div>}
+   {row&&<div className="lesson-ai"><b>{row.evidenceOnly?'已停止生成 · 請核對原圖':'本機 AI 草稿 · 待核對'}</b><div>{row.text}</div></div>}
    <div role="status">{message}</div>
-   {!busy&&!row&&<button className="btn btn-sm" onClick={()=>void run()}>重試解析</button>}
+   {!busy&&(!row||row.evidenceOnly)&&<button className="btn btn-sm" onClick={()=>void run('',true)}>重試解析</button>}
    <strong>{l.spec?'易混構造':'逐項對照'}</strong>
    {l.contrast.length?l.contrast.map((item,i)=><div key={i}>{item}</div>):<small>尚無已核對的鑑別說明。</small>}
    <strong>回到教材</strong>
@@ -95,8 +95,9 @@ function Panel({lesson:l,jump,initialModel}:Props){
     <div>{p.excerpt}</div></div>):<small>未找到可驗證的教材頁碼。</small>}
    {account&&<div className="lesson-controls">
     <button className="btn btn-sm" disabled={busy} onClick={()=>void sync()}>讀取私人同步解析</button>
-    {row&&reading.shareable&&<button className="btn btn-sm" disabled={busy} onClick={()=>void sync(row)}>同步這份解析至 Drive</button>}
+    {row&&!row.evidenceOnly&&reading.shareable&&<button className="btn btn-sm" disabled={busy} onClick={()=>void sync(row)}>同步這份解析至 Drive</button>}
    </div>}
+   {row?.evidenceOnly||l.spec&&l.pin&&!row&&!l.practiceObservation?<small>影像通過核對後才開放延伸追問。</small>:<>
    <strong>延伸追問</strong>
    <small>只用本機 Ollama · API NT$0 · 追問留在本次畫面，AI 不會變更成績。</small>
    {chat.map((line,i)=><div className={i%2?'lesson-ai':''} key={i}>{i%2?'AI 草稿 · ':'你 · '}{line}</div>)}
@@ -104,7 +105,7 @@ function Panel({lesson:l,jump,initialModel}:Props){
    <form className="lesson-controls" onSubmit={e=>{e.preventDefault();if(ask.trim())void run(ask.trim())}}>
     <input className="input" placeholder="接著問這一題…" aria-label="延伸追問" maxLength={500} value={ask} onChange={e=>type(e.target.value)}/>
     <button className="btn btn-primary" disabled={busy||!ask.trim()}>送出追問</button>
-   </form>
+   </form></>}
   </div>}
  </section>
 }

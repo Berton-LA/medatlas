@@ -8,6 +8,7 @@ import {approve,mergePoints} from '../components/AtlasReview'
 import {db,exportDatabaseToJson} from '../db/medatlasDb'
 import {hasRealUserData,mergeLabRecords} from '../engines/googleDriveSync'
 import {usableDraft} from '../engines/slidePractice'
+import {checkImageLesson,explain,lessonKey,lessons} from '../engines/lesson'
 import {keyFor} from '../engines/labReview'
 beforeAll(()=>{if(!globalThis.crypto)Object.defineProperty(globalThis,'crypto',{value:webcrypto})})
 const s={id:'1',courseId:'histology',sha256:'h',verificationStatus:'mask_confirmed_exam_ready',imageBlob:new Blob(['example']),annotations:[],originImageGroupId:'g',answerMaskConfirmed:true,spotterSafety:{safe:true,masks:'[]',sha:'h'},unitName:'u',examScopeId:'mid',updatedAt:'1'} as unknown as Spec
@@ -74,6 +75,28 @@ describe('independent evidence, grouping and scope',()=>{
   const pending={...p,verificationStatus:'pending' as const,atlas:{levels:['layer'],tier:3 as const}}
   expect(validCandidate(s,pending)).toBeFalsy()
   expect(usableDraft(s,{sha:s.sha256,screened:true,key:keyFor(s),pins:[{name:'north stripe',status:'來源衝突',clue:t.clue,pin:[.2,.25]}],labels:[]})).toHaveLength(0)
+ })
+})
+describe('image evidence at all explanation entry points',()=>{
+ const l={id:'test',spec:s,pin:{u:.2,v:.3},answer:'shape',selection:'',principle:'verified clue',contrast:[],source:'test',prompt:'identify'}
+ it.each(['來源衝突 · 不採用本次圖像推測。','資料不足',''])('hides unsupported text and prevents follow-up %s',async observation=>{
+  const row={key:'k',text:'unsupported text',observation}
+  const checked=checkImageLesson(l,row)
+  expect(checked.evidenceOnly).toBe(true)
+  expect(checked.text).not.toContain(row.text)
+  await expect(explain(l,'qwen3-vl:2b',{pages:[]},new AbortController().signal,()=>{},{ask:'why',history:'',observation})).rejects.toThrow(/核對/)
+ })
+ it('hides an old conflicting cached draft without deleting user data',async()=>{
+  const key=await lessonKey(l,'qwen3-vl:2b',{pages:[]})
+  await lessons.put({key,text:'unsupported text',observation:'來源衝突'})
+  const safe=await explain(l,'qwen3-vl:2b',{pages:[]},new AbortController().signal,()=>{})
+  expect(safe.evidenceOnly).toBe(true)
+  expect((await lessons.get(key))?.text).toBe('unsupported text')
+ })
+ it('preserves matched observations and bank lessons',()=>{
+  const row={key:'k',text:'study',observation:'全圖與局部複核（待核對） · shape'}
+  expect(checkImageLesson(l,row)).toEqual(row)
+  expect(checkImageLesson({...l,spec:undefined},{...row,observation:''}).text).toBe('study')
  })
 })
 describe('geometry, offline work and persistence',()=>{

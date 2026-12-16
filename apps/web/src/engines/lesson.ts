@@ -61,7 +61,19 @@ export async function digest(value:unknown){
 }
 export const lessonKey=(l:Lesson,model:LocalModel,reading:Reading,account=getExpectedMaterialAccountKey())=>
  digest(['lesson-v5',account,model,l.id,l.prompt,l.answer,l.source,l.principle,l.contrast,l.material,reading,l.pin,l.guide,...(l.practiceObservation?[l.practiceObservation]:[])])
-export type Explanation={key:string;text:string;observation:string}
+export type Explanation={key:string;text:string;observation:string;evidenceOnly?:boolean}
+
+// A rejected visual observation must never be turned into a plausible explanation,
+// including a previously cached draft, a synced draft or a follow-up.
+export function checkImageLesson(l:Lesson,row:Explanation):Explanation{
+ if(!l.spec)return row
+ const conflict=/來源衝突/.test(row.observation)
+ const missing=/資料不足|不採用本次圖像推測/.test(row.observation)||
+  !!l.pin&&!l.practiceObservation&&!row.observation.startsWith('全圖與局部複核（待核對）')
+ if(!conflict&&!missing&&!row.evidenceOnly)return row
+ return {key:row.key,evidenceOnly:true,observation:conflict?'來源衝突 · 不採用本次圖像推測。':'影像證據不足 · 不採用本次圖像推測。',
+  text:conflict?'全圖、局部或原答案未能相互印證。請對照原圖的標記位置、題目層級與教材，再決定是否修訂考點。':'目前無法可靠判讀。請檢查倍率、清晰度及遮罩，必要時更換原圖後再試。'}
+}
 const cache=new Dexie('MedAtlasLocalLessons')
 cache.version(1).stores({lessons:'key'})
 export const lessons=cache.table<Explanation,string>('lessons')
@@ -100,15 +112,17 @@ export function validLessonText(raw:string){
  return text
 }
 export async function explain(l:Lesson,model:LocalModel,reading:Reading,signal:AbortSignal,progress:(n:number)=>void,
- follow?:{ask:string;history:string;observation:string}){
+ follow?:{ask:string;history:string;observation:string},retry=false){
  const account=getExpectedMaterialAccountKey()
  const key=await lessonKey(l,model,reading,account)
  const current=()=>{signal.throwIfAborted();if(account!==getExpectedMaterialAccountKey())throw Error('帳號已切換')}
  current()
- if(!follow){
+ if(follow&&checkImageLesson(l,{key,text:'',observation:follow.observation}).evidenceOnly)
+  throw Error('請先完成影像核對，再進行追問')
+ if(!follow&&!retry){
   const prior=await lessons.get(key)
   current()
-  if(prior)return prior
+  if(prior)return checkImageLesson(l,prior)
  }
  const id=follow?await digest([key,follow,l.selection]):key
  const result=await shareRequest(id,signal,progress,async (job,notify)=>{
@@ -128,6 +142,8 @@ export async function explain(l:Lesson,model:LocalModel,reading:Reading,signal:A
     observation='資料不足 · 不採用本次圖像推測。'
    }finally{URL.revokeObjectURL(url)}
   }
+  const gate=checkImageLesson(l,{key,observation,text:''})
+  if(gate.evidenceOnly)return gate
   const data=[l.prompt,'答案或練習狀態 '+l.answer,l.principle,...l.contrast,observation,...reading.pages.map(p=>p.excerpt)]
    .join('\n').replace(/[<>]/g,' ').slice(0,3700)
   const task=follow?('前文 '+follow.history.slice(-450)+'\n學生作答 '+l.selection+' '+(l.comparison||'')+'\n學生追問 '+follow.ask+'\n只說明學生問的概念，請勿重述、引用或改寫選項。'):
