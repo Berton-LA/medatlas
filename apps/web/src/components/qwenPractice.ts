@@ -1,4 +1,4 @@
-import {ServiceError,visionPost} from './VisionConnection'
+import {VisionTimeout,ServiceError,visionPost} from './VisionConnection'
 import type {LabSlideSpecimen as Spec,LabOspeQuestion,LabExtendedSpotterPoint} from '../types/labModels'
 import {inspectFrame} from '../engines/practiceAudit'
 import {isHeld,type PracticeMask} from '../engines/practiceMasks'
@@ -74,12 +74,14 @@ export function copiedReading(rows:ReturnType<typeof cleanAnswers>){
   .replace(/[左右上下方角側]/g,'').replace(/[\s.,:，。-]/g,'')
  return rows.every(a=>a.name.toLowerCase()===rows[0].name.toLowerCase()&&comparable(a.clue)===comparable(rows[0].clue))
 }
-export async function localAnswer(model:LocalModel,input:Inputs,img:HTMLImageElement,signal:AbortSignal,refresh=false,progress?:(n:number)=>void){
+export type BlindRun={edge:672|1024;timing?:(loadMs:number,readMs:number,generateMs:number)=>void}
+export async function localAnswer(model:LocalModel,input:Inputs,img:HTMLImageElement,signal:AbortSignal,refresh=false,progress?:(n:number)=>void,blind?:BlindRun){
  const {s,targets,masks,useText=false}=input
  if(!canPractice(s)||targets.length>26)throw Error('此圖無法判讀。')
  const count=targets.length||1
  const account=getExpectedMaterialAccountKey()
- const key=s.sha256?await answerKey(JSON.stringify(['qwen-v3',account,s.courseId,s.updatedAt,s.sha256,targets]),model+(useText?'/reference2':'/masked'),targets,masks):''
+ const edge=blind?.edge??(model==='qwen3-vl:2b'&&!useText?672:1024)
+ const key=!blind&&s.sha256?await answerKey(JSON.stringify(['qwen-v4',edge,account,s.courseId,s.updatedAt,s.sha256,targets]),model+(useText?'/reference2':'/masked'),targets,masks):''
  signal.throwIfAborted()
  if(key&&!refresh){
   const answers=await readAnswers(key,count)
@@ -95,11 +97,12 @@ export async function localAnswer(model:LocalModel,input:Inputs,img:HTMLImageEle
  try{
   await checkLocal(model,combined)
   combined.throwIfAborted()
-  const payload=slidePayload(img,masks,targets,true,useText)
+  const payload=slidePayload(img,masks,targets,true,useText,edge)
   progress?.(0)
   const reply=await visionPost(model,'generate',request(payload,useText,s),combined,progress)
   combined.throwIfAborted()
   if(account!==getExpectedMaterialAccountKey())throw Error('帳號已變更')
+  blind?.timing?.((reply.load_duration||0)/1e6,(reply.prompt_eval_duration||0)/1e6,(reply.eval_duration||0)/1e6)
   if(reply.done_reason==='length')throw Error('輸出達到上限，未取得完整答案。請減少同圖考點或選用 2B 重試。')
   if(reply.done_reason!=='stop'||reply.model!==model||!reply.response)throw Error('本機模型未完成，請重新判讀。')
   let obj
@@ -148,19 +151,23 @@ async function one(card:Card,scope:Scope,model:LocalModel,signal:AbortSignal){
 }
 export async function batch(cards:Card[],scope:Scope,model:LocalModel,signal:AbortSignal,update:(s:Stats)=>void,process=one){
  const stats={...initialStats}
+ let stalls=0
  for(const card of cards){
   signal.throwIfAborted()
   try{
    const outcome=await process(card,scope,model,signal)
+   stalls=0
    stats[outcome]++
   }catch(e){
    signal.throwIfAborted()
    if(e instanceof ServiceError)throw e
+   stalls=e instanceof VisionTimeout?stalls+1:0
    stats.failed++
    stats.lastError=e instanceof Error?e.message:'單張處理失敗'
   }
   stats.done++
   update({...stats})
+  if(stalls>=2)throw new ServiceError('連續兩張逾時，已暫停批次。已儲存的答案會保留，請檢查本機負載再接續。')
   if(stats.unsaved)throw Error('無法保存結果，請確認圖片有雜湊值及瀏覽器儲存空間足夠。')
   await new Promise(resolve=>setTimeout(resolve,0))
  }

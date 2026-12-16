@@ -121,7 +121,7 @@ function LocalOutput({model,s,image,inventory,masks,targets,useText,choose,repor
   {notice?<span role="alert">{notice}</span>:!result?
    <div>{chars<0?'檢查本機模型與快取':chars===0?'模型正在讀圖':'已生成 '+chars+' 字元'} · {Math.max(1,targets.length)} 個考點 · {seconds} 秒
     <button className="btn btn-sm" onClick={()=>job.current?.abort()}>取消判讀</button>
-    {seconds>=20&&<div>最多等候 4 分鐘。可先展開原圖核對標字，切換下一張會取消本次判讀。</div>}
+    {seconds>=20&&<div>{chars>0?'連續 25 秒沒有新輸出會自動停止。':'首次載入模型可能較久，等待輸出上限 '+(model==='qwen3-vl:2b'?90:150)+' 秒。'}切換下一張會取消判讀。</div>}
    </div>:
    <>
     {result.answers.length>1&&result.answers[0]?.name&&result.answers.every(a=>a.name===result.answers[0].name)&&<small>多支箭頭得到相同答案，請逐一核對原圖。</small>}

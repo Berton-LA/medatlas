@@ -1,3 +1,4 @@
+import {VisionBenchmark} from './VisionBenchmark'
 import {practiceImage,supportsOspe} from '../engines/ospeCourses'
 import {ExplanationCard,stationLesson} from './ExplanationCard'
 import { alternatives,eligiblePoints,legacyPracticePoints,namesOf,safeForNewTarget,independentGroups, maskBlocks, recordIfLearning } from '../engines/labReview'
@@ -652,6 +653,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
             {DRILL_MODE_LABELS[drillMode]} · 可計分 {eligiblePool.length} 站
           </span>
         </div>
+        {courseConfig.id==='histology'&&<VisionBenchmark specimens={specimens} points={extendedPoints}/>}
         {!!legacyPool.length&&<div className="card-subtle stack-sm">
           <div className="row" style={{gap:8,flexWrap:'wrap'}}>
             <button className="btn btn-primary" id="btn-legacy-round" onClick={()=>handleStartExam(undefined,true)}>

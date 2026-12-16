@@ -10,7 +10,45 @@ async function loopbackPermission(){
  }
 }
 
-export async function visionPost(model:string, route:'show'|'generate'|'chat', data:object, signal?:AbortSignal, progress?:(n:number)=>void) {
+// One request at a time on the single-runner Windows service, including other tabs.
+export class VisionTimeout extends Error {}
+export async function visionPost(model:string,route:'show'|'generate'|'chat',data:object,signal?:AbortSignal,progress?:(n:number)=>void){
+ if(route==='show')return sendVision(model,route,data,signal)
+ signal?.throwIfAborted()
+ const run=async()=>{
+  signal?.throwIfAborted()
+  const timer=new AbortController()
+  const stop=signal?AbortSignal.any([timer.signal,signal]):timer.signal
+  const slow=model!=='qwen3-vl:2b'
+  const first=slow?150:90
+  const expire=(msg:string)=>timer.abort(new VisionTimeout(msg+'，已停止。請重試或改用 2B。'))
+  const hard=setTimeout(()=>expire('單張判讀時間過長'),slow?225000:180000)
+  let idle=setTimeout(()=>expire('等待模型輸出超過 '+first+' 秒'),first*1000)
+  const tick=(n:number)=>{
+   clearTimeout(idle)
+   idle=setTimeout(()=>expire('模型連續 25 秒沒有新輸出'),25000)
+   progress?.(n)
+  }
+  let cancel!:()=>void
+  const canceled=new Promise<never>((_,reject)=>{
+   cancel=()=>reject(stop.reason)
+   stop.addEventListener('abort',cancel,{once:true})
+  })
+  try{
+   return await Promise.race([canceled,sendVision(model,route,{keep_alive:'10m',...data},stop,route==='generate'?tick:undefined)])
+  }finally{
+   stop.removeEventListener('abort',cancel)
+   clearTimeout(idle);clearTimeout(hard)
+  }
+ }
+ const locks=globalThis.navigator?.locks
+ if(!locks)return run()
+ return locks.request('medatlas-vision-11435',{ifAvailable:true},lock=>{
+  if(!lock)throw new ServiceError('本機模型正在處理另一張圖。請先停止其他分頁的判讀或稍後重試。')
+  return run()
+ })
+}
+async function sendVision(model:string, route:'show'|'generate'|'chat', data:object, signal?:AbortSignal, progress?:(n:number)=>void) {
  // Allow time to read the browser prompt. Call fetch directly from the user gesture.
  const probe=route==='show'?AbortSignal.timeout(60000):undefined
  const stop=probe&&signal?AbortSignal.any([probe,signal]):probe||signal
@@ -58,7 +96,7 @@ export async function visionPost(model:string, route:'show'|'generate'|'chat', d
     }
     if(done)throw new ServiceError('本機判讀中斷，未儲存不完整的結果。')
    }
-  }finally{await reader.cancel().catch(()=>{})}
+  }finally{void reader.cancel().catch(()=>{})}
  }
  return res.json()
 }

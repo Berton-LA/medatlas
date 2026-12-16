@@ -44,7 +44,7 @@ export async function pairRound(pool:Spec[],inventory:Inventory|null|undefined,l
  if(info?.model!==model||info.version!==2||!Number.isInteger(info.limit)||info.limit<1||info.limit>1000)throw Error('請重新開啟新版 Windows 啟動程式。')
  return {allowed,pin,license,limit:info.limit,answers:new Map()}
 }
-export function slidePayload(img:HTMLImageElement,masks:PracticeMask[],targets:Target[],local=false,useText=false){
+export function slidePayload(img:HTMLImageElement,masks:PracticeMask[],targets:Target[],local=false,useText=false,edge=1024){
  const w=img.naturalWidth,h=img.naturalHeight
  if(!w||!h)throw Error('圖片尚未載入。')
  if(targets.length>26)throw Error('偵測到超過 26 個位置，請核對本圖。')
@@ -52,7 +52,7 @@ export function slidePayload(img:HTMLImageElement,masks:PracticeMask[],targets:T
   if(![u,v].every(n=>n>=0&&n<=1)||masks.some(m=>u>=m.u&&u<=m.u+m.w&&v>=m.v&&v<=m.v+m.h))throw Error('針點無效或被遮住，未送出。')
   return {x:Math.round(u*1000),y:Math.round(v*1000),kind:kind==='tissue'?'tissue':'structure'}
  })
- const canvas=document.createElement('canvas'),scale=Math.min(1,(local?1024:1600)/Math.max(w,h))
+ const canvas=document.createElement('canvas'),scale=Math.min(1,(local?Math.min(edge,1024):1600)/Math.max(w,h))
  canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale))
  const ctx=canvas.getContext('2d')
  if(!ctx)throw Error('無法準備遮罩圖片。')
