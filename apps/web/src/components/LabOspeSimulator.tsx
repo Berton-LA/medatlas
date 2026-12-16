@@ -116,7 +116,7 @@ function StationReview({s,r}:{s:LabSlideSpecimen;r:OspeReviewSnapshot}){
  const [open,expand]=useState(false)
  const [src,setSrc]=useState('')
  useEffect(()=>{
-  if(!open||!s.imageBlob)return
+  if(!open||!s.imageBlob){setSrc('');return}
   const url=URL.createObjectURL(s.imageBlob)
   setSrc(url)
   return ()=>URL.revokeObjectURL(url)
@@ -463,14 +463,16 @@ export const LabOspeSimulator: React.FC<Props> = ({
   const [sealed,setSealed]=useState<Blob[]>([])
   const [auditNote,auditMessage]=useState('')
   const starting=useRef(false)
-  const stationImgUrl=preview?.blob===sealed[currentIdx]?preview?.url:null
+  // One URL per active raster. Consecutive stations may point to the same
+  // blob. Invalidate the old preview on exit before another run can reuse it.
+  const activeRaster=phase==='running'?sealed[currentIdx]:undefined
+  const stationImgUrl=activeRaster&&preview?.blob===activeRaster?preview.url:null
   useEffect(() => {
-    const blob=sealed[currentIdx]
-    if(phase!=='running'||!blob)return
-    const url=URL.createObjectURL(blob)
-    setStationImgUrl({blob,url})
+    if(!activeRaster){setStationImgUrl(null);return}
+    const url=URL.createObjectURL(activeRaster)
+    setStationImgUrl({blob:activeRaster,url})
     return ()=>URL.revokeObjectURL(url)
-  }, [phase, sealed, currentIdx]);
+  }, [activeRaster]);
 
   useEffect(()=>{
     advanceLock.current=false
