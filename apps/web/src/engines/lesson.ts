@@ -13,6 +13,7 @@ import {evaluateAnswer} from './scoringEngine'
 
 export type Lesson={
  id:unknown;prompt:string;answer:string;source:string;selection:string;principle:string;contrast:string[]
+ practiceObservation?:string
  material?:string;terms?:string;spec?:LabSlideSpecimen;pin?:{u:number;v:number};accepted?:string[];guide?:string;comparison?:string
 }
 export function questionLesson(q:Question,chosen:string[],source:string):Lesson{
@@ -59,7 +60,7 @@ export async function digest(value:unknown){
  return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('')
 }
 export const lessonKey=(l:Lesson,model:LocalModel,reading:Reading,account=getExpectedMaterialAccountKey())=>
- digest(['lesson-v5',account,model,l.id,l.prompt,l.answer,l.source,l.principle,l.contrast,l.material,reading,l.pin,l.guide])
+ digest(['lesson-v5',account,model,l.id,l.prompt,l.answer,l.source,l.principle,l.contrast,l.material,reading,l.pin,l.guide,...(l.practiceObservation?[l.practiceObservation]:[])])
 export type Explanation={key:string;text:string;observation:string}
 const cache=new Dexie('MedAtlasLocalLessons')
 cache.version(1).stores({lessons:'key'})
@@ -113,9 +114,9 @@ export async function explain(l:Lesson,model:LocalModel,reading:Reading,signal:A
  const result=await shareRequest(id,signal,progress,async (job,notify)=>{
   const limit=AbortSignal.any([job,AbortSignal.timeout(300000)])
   await checkLocal(model,limit)
-  let observation=follow?.observation||''
+  let observation=follow?.observation||l.practiceObservation||''
   const s=l.spec
-  if(!follow&&s?.imageBlob&&l.pin){
+  if(!follow&&!l.practiceObservation&&s?.imageBlob&&l.pin){
    const img=new Image(),url=URL.createObjectURL(s.imageBlob)
    try{
     img.src=url;await img.decode()

@@ -61,7 +61,7 @@ export function LocalSetup({model,choose,useText,setText,cards,questions,points,
   </div>
   {model&&<>
    <label><input type="checkbox" disabled={busy} checked={useText} onChange={e=>{setText(e.target.checked);tell('');update({...initialStats})}}/> 允許本機模型參考原圖標字（作答時仍遮字）</label>
-   <small>按「查看對照」後顯示答案。批次只在本機逐張處理，略過純文字頁、遮罩異常和已保存的答案。請保留分頁並接上電源。</small>
+   <small>按「查看對照」開始判讀。原圖標字需另行展開。批次只在本機逐張處理，略過純文字頁、遮罩異常和已保存的答案。請保留分頁並接上電源。</small>
    <div className="row" style={{flexWrap:'wrap',gap:8}}>
     <button className="btn btn-sm" disabled={busy} onClick={()=>void run(true)}>檢查本機模型</button>
     <button className="btn btn-sm" disabled={disabled||busy} onClick={()=>void run(false)}>批次判讀／接續 · {cards.length} 張</button>
@@ -83,38 +83,49 @@ export function LocalSetup({model,choose,useText,setText,cards,questions,points,
  </section>
 }
 
-type Props=Inputs&{model:LocalModel;image:RefObject<HTMLImageElement|null>;inventory?:Inventory|null}
+export type PracticeReading={model:LocalModel;result?:Awaited<ReturnType<typeof localAnswer>>;error?:string}
+type Props=Inputs&{model:LocalModel;image:RefObject<HTMLImageElement|null>;inventory?:Inventory|null;report?:(r:PracticeReading)=>void}
 export function LocalResults(props:Props){
  const [model,choose]=useState(props.model)
  return <LocalOutput key={model} {...props} model={model} choose={choose}/>
 }
-function LocalOutput({model,s,image,inventory,masks,targets,useText,choose}:Props&{choose:(model:LocalModel)=>void}){
+function LocalOutput({model,s,image,inventory,masks,targets,useText,choose,report}:Props&{choose:(model:LocalModel)=>void}){
  const [result,set]=useState<Awaited<ReturnType<typeof localAnswer>>>()
+ const [seconds,elapsed]=useState(0),[chars,progress]=useState(-1)
  const [notice,tell]=useState(''),[attempt,retry]=useState(0)
  const [review,pair]=useState<Round>()
  const job=useRef<AbortController|null>(null)
  const submit=useEffectEvent((signal:AbortSignal)=>{
   if(!image.current)throw Error('圖片尚未載入。')
-  return localAnswer(model,{s,masks,targets,useText},image.current,signal,attempt>0)
+  return localAnswer(model,{s,masks,targets,useText},image.current,signal,attempt>0,n=>{if(!signal.aborted)progress(n)})
  })
  useEffect(()=>{
   const c=new AbortController()
   job.current=c
   let active=true
+  const start=Date.now()
+  report?.({model});elapsed(0);progress(-1)
+  const tick=window.setInterval(()=>elapsed(Math.floor((Date.now()-start)/1000)),1000)
   void Promise.resolve().then(()=>{c.signal.throwIfAborted();return submit(c.signal)})
-   .then(r=>{if(active)set(r)})
-   .catch(e=>{if(active)tell(c.signal.aborted?'已取消本機判讀。':reason(e))})
-   .finally(()=>{if(active)job.current=null})
-  return ()=>{active=false;c.abort()}
- },[attempt,model])
+   .then(r=>{if(active){set(r);report?.({model,result:r})}})
+   .catch(e=>{if(active){
+    const error=c.signal.aborted?'已取消本機判讀。':reason(e)
+    tell(error);report?.({model,error})
+   }})
+   .finally(()=>{window.clearInterval(tick);if(active)job.current=null})
+  return ()=>{active=false;window.clearInterval(tick);c.abort()}
+ },[attempt,model,report])
  const block=roundPolicy(s,inventory)
  return <section aria-label="本機參考答案" style={{display:'grid',gap:10}}>
   <strong>Qwen · {model.split(':')[1].toUpperCase()} · {useText?'可參考原圖標字':'遮字判讀'} · 待核對</strong>
   {notice?<span role="alert">{notice}</span>:!result?
-   <div>本機判讀中… <button className="btn btn-sm" onClick={()=>job.current?.abort()}>取消判讀</button></div>:
+   <div>{chars<0?'檢查本機模型與快取':chars===0?'模型正在讀圖':'已生成 '+chars+' 字元'} · {Math.max(1,targets.length)} 個考點 · {seconds} 秒
+    <button className="btn btn-sm" onClick={()=>job.current?.abort()}>取消判讀</button>
+    {seconds>=20&&<div>最多等候 4 分鐘。可先展開原圖核對標字，切換下一張會取消本次判讀。</div>}
+   </div>:
    <>
     {result.answers.length>1&&result.answers[0]?.name&&result.answers.every(a=>a.name===result.answers[0].name)&&<small>多支箭頭得到相同答案，請逐一核對原圖。</small>}
-    {result.answers.map(a=><div key={a.label} style={{display:'grid',gap:4}}>
+    {'repeated' in result&&result.repeated?<div>模型對所有針點重複同一段推測，已捨棄這次結果。請按「顯示原圖標字」核對，或切換模型重試。</div>:result.answers.map(a=><div key={a.label} style={{display:'grid',gap:4}}>
      <strong>{result.answers.length>1?a.label+' · ':''}{a.name?[a.zh,a.name].filter(Boolean).join(' / '):'形態證據不足，請對照教材。'}</strong>
      {a.clue&&<span>{a.clue}</span>}
     </div>)}

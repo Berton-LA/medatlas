@@ -30,6 +30,19 @@ const makeFrame=()=>{
 function covered(boxes:ReturnType<typeof printedMasks>,x:number,y:number){
  return boxes.some(m=>m.u<=x/600&&(m.u+m.w)>=x/600&&m.v<=y/360&&(m.v+m.h)>=y/360)
 }
+it('masks single initials inside outlined boxes without covering an isolated unboxed mark',()=>{
+ const f=makeFrame(),ink=[15,38,85]
+ for(const x of [40,200]){
+  f.letters(x+13,100,1,[42,42,42])
+  f.paint(x,88,44,2,ink);f.paint(x,136,44,2,ink)
+  f.paint(x,88,2,50,ink);f.paint(x+42,88,2,50,ink)
+ }
+ f.letters(400,180,1,[42,42,42])
+ const r=analyzePractice(sample,f,[])
+ expect(covered(r.masks,54,101)).toBe(true)
+ expect(covered(r.masks,227,123)).toBe(true)
+ expect(covered(r.masks,401,181)).toBe(false)
+})
 it('covers light, dark and saturated text rows, including short abbreviations',()=>{
  const f=makeFrame()
  f.letters(45,20,9,[30,30,30]);f.letters(110,85,4,[250,249,251])
@@ -98,7 +111,11 @@ it('keeps image hidden until masked, zoom aligned and timed-out answers conceale
   expect(p.host.textContent).not.toContain('hidden source')
   await p.click('查看對照')
   expect(p.host.textContent).toContain('hidden source')
+  expect(p.masks()).toHaveLength(1)
+  await p.click('顯示原圖標字')
   expect(p.masks()).toHaveLength(0)
+  await p.click('重新遮字')
+  expect(p.masks()).toHaveLength(1)
   await p.click('下一張')
   expect(p.hidden()).toBe(true)
   await p.load()
@@ -132,6 +149,8 @@ it('reveals A B C together after three separate responses and preserves manual m
   expect(p.host.textContent).toContain('A · 第 41 題')
   expect(p.host.textContent).toContain('C · 第 43 題')
   expect(p.host.querySelectorAll('input[aria-label$=" 作答"]:disabled')).toHaveLength(3)
+  expect(p.masks()).toHaveLength(1)
+  await p.click('顯示原圖標字')
   expect(p.masks()).toHaveLength(0)
  }finally{await p.close()}
 })
@@ -146,6 +165,8 @@ it.each([true,false])('never falls back to a raw labeled image if detection fail
   expect(p.hidden()).toBe(true)
   expect(p.host.textContent).toContain('已隱藏本圖')
   await p.click('查看對照')
+  expect(p.hidden()).toBe(true)
+  await p.click('顯示原圖標字')
   expect(p.hidden()).toBe(false)
  }finally{await p.close()}
 })

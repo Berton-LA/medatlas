@@ -66,6 +66,28 @@ function parts({data,width:w,height:h}:PixelFrame,arrows:SlideArrow[],second:boo
  return out
 }
 
+// A single initial in a thin dark frame is an answer too. Require straight
+// rules on four sides so isolated nuclei and arrowheads do not become masks.
+function boxedInitial({width:w,height:h,data}:PixelFrame,p:Part){
+ const d=height(p),dx=width(p)
+ if(d<Math.max(10,.009*Math.max(w,h))||dx<d*.22||dx>d*1.4||![1,6].includes(p.ink))return false
+ function rule(vertical:boolean,edge:number,sign:number){
+  const start=vertical?p.y:p.x,length=vertical?d:dx
+  for(let i=Math.max(2,Math.floor(d*.14));i<d*1.2;i++){
+   const pos=edge+sign*i
+   if(pos<0||pos>=(vertical?w:h))break
+   let count=0
+   for(let j=start;j<start+length;j++){
+    const off=4*(vertical?j*w+pos:pos*w+j)
+    if(data[off]<100&&data[off+1]<110&&data[off+2]<165)count++
+   }
+   if(count>=.8*length)return true
+  }
+  return false
+ }
+ return rule(true,p.x,-1)&&rule(true,p.r,1)&&rule(false,p.y,-1)&&rule(false,p.b,1)
+}
+
 // Join baseline-aligned glyphs. Include ascenders, detached marks, punctuation
 // and shadows in each cover. Separate rows avoid hiding tissue between labels.
 function regions(frame:PixelFrame,arrows:SlideArrow[],second=false){
@@ -94,7 +116,7 @@ function regions(frame:PixelFrame,arrows:SlideArrow[],second=false){
   if(second&&(height(q)>.14*Math.min(w,h)||glyphs.filter(g=>width(g)<=size*1.45&&
     Math.abs(g.b-q.b)<=.19*size&&height(g)>=size*.63).length<Math.max(3,count*.65)))continue
   if(second&&(count<3||width(q)<size*1.6||height(q)>size*1.35))continue
-  if(count<2||width(q)<size*.62||(count===2&&size<Math.max(w,h)*.008))continue
+  if(count===1?!boxedInitial(frame,q):width(q)<size*.62||(count===2&&size<Math.max(w,h)*.008))continue
   const pad=Math.max(3,Math.ceil(size*.27))
   const x=Math.max(0,q.x-pad*1.6),y=Math.max(0,q.y-pad)
   const r=Math.min(w,q.r+pad*1.6),b=Math.min(h,q.b+pad)
@@ -208,6 +230,13 @@ export function analyzePractice(s:ImageSource,frame:PixelFrame,detected:SlideArr
  const protectedPoints=detected.map(a=>[a.u,a.v])
  if(focus)protectedPoints.push(focus)
  const candidates=regions(frame,detected,true)
+ // A diagonal pointer's bounding box may enclose unrelated printed words.
+ if(detected.some(a=>a.w*frame.width>=14&&a.h*frame.height>=14))for(const row of regions(frame,[])){
+  if(primary.some(p=>p.tight.u===row.tight.u&&p.tight.v===row.tight.v&&p.tight.w===row.tight.w&&p.tight.h===row.tight.h))continue
+  if(row.glyphs.length>=3&&row.glyphs.every(g=>g.ink===1)&&
+   detected.some(a=>a.x<row.tight.u+row.tight.w&&a.x+a.w>row.tight.u&&a.y<row.tight.v+row.tight.h&&a.y+a.h>row.tight.v))
+   candidates.push(row)
+ }
  // A second pass may itself be what crowds a previously clear slide.
  const crowded=before.coverage>=32||existing.length>45||candidates.length>0&&(
   existing.length+candidates.length>45||surface(frame,[...existing,...candidates.map(r=>r.normal)]).coverage>=32)

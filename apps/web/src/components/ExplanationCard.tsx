@@ -18,7 +18,7 @@ export function stationLesson(s:Spec,q:Question,sub:OspeSubQuestion,p:Point|unde
 type Props={lesson:Lesson;jump?:(id:string,page:number)=>void;initialModel?:LocalModel}
 export function ExplanationCard(props:Props){
  const l=props.lesson
- return <Panel key={JSON.stringify([getExpectedMaterialAccountKey(),l.id,l.selection,l.prompt,l.answer,props.initialModel])} {...props}/>
+ return <Panel key={JSON.stringify([getExpectedMaterialAccountKey(),l.id,l.selection,l.prompt,l.answer,l.practiceObservation,props.initialModel])} {...props}/>
 }
 function Panel({lesson:l,jump,initialModel}:Props){
  const [model,choose]=useState<LocalModel>(initialModel||'qwen3-vl:2b')
@@ -54,7 +54,7 @@ function Panel({lesson:l,jump,initialModel}:Props){
   try{
    const sources=await materialFor(l)
    if(!active())return
-   read(sources);tell('正在等待本機模型…')
+   read(sources);tell(l.practiceObservation?'正在根據上方判讀產生中文說明…':'正在等待本機模型…')
    const result=await explain(l,model,sources,c.signal,n=>{if(active())tell('本機生成中 · '+n+' 字，完整後顯示')},
     question?{ask:question,history:[row?.text,...chat].join('\n'),observation:row?.observation||''}:undefined)
    if(!active())return
@@ -83,7 +83,7 @@ function Panel({lesson:l,jump,initialModel}:Props){
    <strong>題目在問什麼</strong><div>{l.prompt}</div>
    <strong>{l.spec?'判讀線索':'解題原理'}</strong><div>{l.principle}</div>
    {l.spec&&!l.pin&&<small>缺少已核對座標，僅做文字解析。</small>}
-   {row?.observation&&<div>{row.observation}</div>}
+   {(row?.observation||l.practiceObservation)&&<div>{row?.observation||l.practiceObservation}</div>}
    {row&&<div className="lesson-ai"><b>本機 AI 草稿 · 待核對</b><div>{row.text}</div></div>}
    <div role="status">{message}</div>
    {!busy&&!row&&<button className="btn btn-sm" onClick={()=>void run()}>重試解析</button>}

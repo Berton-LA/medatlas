@@ -10,14 +10,14 @@ async function loopbackPermission(){
  }
 }
 
-export async function visionPost(model:string, route:'show'|'generate'|'chat', data:object, signal?:AbortSignal) {
+export async function visionPost(model:string, route:'show'|'generate'|'chat', data:object, signal?:AbortSignal, progress?:(n:number)=>void) {
  // Allow time to read the browser prompt. Call fetch directly from the user gesture.
  const probe=route==='show'?AbortSignal.timeout(60000):undefined
  const stop=probe&&signal?AbortSignal.any([probe,signal]):probe||signal
  let res:Response
  try{
   res=await fetch(visionBase+route,{method:'POST',signal:stop,credentials:'omit',redirect:'error',
-   referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,model})})
+   referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,model,...(progress&&route==='generate'?{stream:true}:{})})})
  } catch {
   signal?.throwIfAborted()
   const permission=await loopbackPermission()
@@ -36,6 +36,29 @@ export async function visionPost(model:string, route:'show'|'generate'|'chat', d
   if(/out of memory|requires more|insufficient memory|allocate memory/i.test(msg))
    throw new ServiceError('可用記憶體不足。請關閉閒置程式並改選 qwen3-vl:2b。')
   throw new ServiceError('本機模型服務錯誤 HTTP '+res.status+'，請重新檢查服務。')
+ }
+ if(progress&&route==='generate'&&res.body&&res.headers.get('content-type')?.includes('ndjson')){
+  const reader=res.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer='',answer=''
+  try{
+   while(true){
+    const {done,value}=await reader.read()
+    signal?.throwIfAborted()
+    buffer+=value||''
+    const lines=buffer.split('\n')
+    buffer=done?'':lines.pop()!
+    for(const line of lines){
+     if(!line.trim())continue
+     const part=JSON.parse(line)
+     if(part.error||part.model!==model)throw new ServiceError('本機回應中斷或模型改變，請重試。')
+     answer+=part.response||''
+     if(answer.length>48000)throw new ServiceError('本機模型輸出過長，請減少考點。')
+     if(part.response)progress(answer.length)
+     if(part.done)return {...part,response:answer}
+    }
+    if(done)throw new ServiceError('本機判讀中斷，未儲存不完整的結果。')
+   }
+  }finally{await reader.cancel().catch(()=>{})}
  }
  return res.json()
 }

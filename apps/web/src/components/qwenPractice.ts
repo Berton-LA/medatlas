@@ -18,7 +18,7 @@ export function inspectCard({s,hint}:Card,img:HTMLImageElement,{questions,points
  const blocked=isHeld(result.issue)
  const targets:Target[]=blocked?[]:hint?.pin?[{u:hint.pin[0],v:hint.pin[1],kind:'draft'}]:
   targetsFor(s,questions,points,frame,result.masks,result.arrows)
- return {s,targets,masks:result.masks,blocked,issue:result.issue}
+ return {s,targets,masks:result.masks,arrows:result.arrows,blocked,issue:result.issue}
 }
 
 
@@ -45,7 +45,14 @@ function request(payload:ReturnType<typeof slidePayload>,useText:boolean,s:Spec)
  return {raw:true,stream:false,format,images:[payload.jpeg],prompt,options:{temperature:0,num_ctx:4096,num_predict:160+125*tips.length,stop:['<|im_end|>']}}
 }
 
-export async function localAnswer(model:LocalModel,input:Inputs,img:HTMLImageElement,signal:AbortSignal,refresh=false){
+// Some small models copy one guess and its evidence into every slot.
+// The same name can be valid at several tips, so also compare the explanations.
+export function copiedReading(rows:ReturnType<typeof cleanAnswers>){
+ if(rows.length<3||!rows[0].name)return false
+ const comparable=(text:string)=>text.toLowerCase().replace(/\b[a-z]\b/g,'').replace(/[\s.,:，。]/g,'')
+ return rows.every(a=>a.name.toLowerCase()===rows[0].name.toLowerCase()&&comparable(a.clue)===comparable(rows[0].clue))
+}
+export async function localAnswer(model:LocalModel,input:Inputs,img:HTMLImageElement,signal:AbortSignal,refresh=false,progress?:(n:number)=>void){
  const {s,targets,masks,useText=false}=input
  if(!canPractice(s)||targets.length>26)throw Error('此圖無法判讀。')
  const count=targets.length||1
@@ -56,7 +63,7 @@ export async function localAnswer(model:LocalModel,input:Inputs,img:HTMLImageEle
   const answers=await readAnswers(key,count)
   signal.throwIfAborted()
   if(account!==getExpectedMaterialAccountKey())throw Error('帳號已變更')
-  if(answers)return {answers,source:'cached' as const}
+  if(answers&&!copiedReading(answers))return {answers,source:'cached' as const}
  }
  const timeout=AbortSignal.timeout(240000)
  const combined=AbortSignal.any([signal,timeout])
@@ -64,7 +71,8 @@ export async function localAnswer(model:LocalModel,input:Inputs,img:HTMLImageEle
   await checkLocal(model,combined)
   combined.throwIfAborted()
   const payload=slidePayload(img,masks,targets,true,useText)
-  const reply=await localRequest(model,'generate',request(payload,useText,s),combined)
+  progress?.(0)
+  const reply=await visionPost(model,'generate',request(payload,useText,s),combined,progress)
   combined.throwIfAborted()
   if(account!==getExpectedMaterialAccountKey())throw Error('帳號已變更')
   if(reply.done_reason==='length')throw Error('輸出達到上限，未取得完整答案。請減少同圖考點或選用 2B 重試。')
@@ -78,6 +86,9 @@ export async function localAnswer(model:LocalModel,input:Inputs,img:HTMLImageEle
    const copied=clue===item?.name||clue===item?.zh||/matching caption|visible shape or|do not repeat|specific anatomical term|concise sentence|no coordinates|shape, arrangement, and stain|one short sentence|describing a visible feature/i.test(clue)
    return {...item,label,clue:copied?'':clue,differential:''}
   }),count)
+  if(copiedReading(answers)){
+   return {answers:answers.map(({label})=>({label,name:'',zh:'',clue:'',differential:''})),source:'uncertain' as const,repeated:true}
+  }
   const usable=answers.some(a=>a.name)
   if(!usable)return {answers,source:'uncertain' as const}
   if(!key)return {answers,source:'unsaved' as const}

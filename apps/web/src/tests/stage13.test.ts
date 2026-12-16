@@ -11,6 +11,22 @@ const root=join(process.cwd(),'public','anatomy')
 const catalog=JSON.parse(readFileSync(join(root,'atlas-catalog.json'),'utf8'))
 const regions:Region[]=catalog.regions.map((r:{region_id:string})=>JSON.parse(readFileSync(join(root,'regions',r.region_id+'.json'),'utf8')))
 afterEach(()=>vi.unstubAllGlobals())
+it('reads split vision frames, reports progress and rejects interrupted streams',async()=>{
+ const model='qwen3-vl:2b'
+ const a=JSON.stringify({model,response:'前',done:false})+'\n'
+ const b=JSON.stringify({model,response:'後',done:true,done_reason:'stop'})
+ const progress=vi.fn()
+ for(const last of [b,'']){
+  const raw=new TextEncoder().encode(a+last)
+  vi.stubGlobal('fetch',async()=>new Response(new ReadableStream({start(c){
+   c.enqueue(raw.slice(0,8));c.enqueue(raw.slice(8));c.close()
+  }}),{headers:{'content-type':'application/x-ndjson'}}))
+  const job=visionPost(model,'generate',{},undefined,progress)
+  if(last)await expect(job).resolves.toMatchObject({response:'前後',done_reason:'stop'})
+  else await expect(job).rejects.toThrow('中斷')
+ }
+ expect(progress).toHaveBeenCalledWith(2)
+})
 it('normalizes epidermal translations for new and cached answers only on exact term matches',()=>{
  expect(checkedTranslation('Stratum granulosum','角質層')).toBe('顆粒層')
  expect(checkedTranslation('STRATUM  CORNEUM.','顆粒層')).toBe('角質層')

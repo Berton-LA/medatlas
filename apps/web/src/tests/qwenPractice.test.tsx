@@ -5,7 +5,7 @@ import {afterEach,beforeEach,it,expect,vi} from 'vitest'
 import {createRoot} from 'react-dom/client'
 import {act,StrictMode} from 'react'
 import type {LabSlideSpecimen as Spec} from '../types/labModels'
-import {batch,localAnswer,checkLocal,initialStats} from '../components/qwenPractice'
+import {batch,localAnswer,checkLocal,initialStats,copiedReading} from '../components/qwenPractice'
 import {clearResults,checkedTranslation} from '../components/practiceCache'
 import {analyzeSlide,pairRound} from '../components/geminiRound'
 import {model as googleModel} from '../components/slideGemini'
@@ -25,6 +25,12 @@ const sample={name:'Sample structure',zh:'範例',clue:'distinct visible pattern
 const response={C:{...sample,name:'Third sample'},B:{...sample,name:'Second sample'},A:sample}
 const info={details:{family:'qwen3vl'},capabilities:['vision']}
 const local='http://127.0.0.1:11435/api/'
+it('rejects cloned five-tip evidence but permits repeated structures with distinct clues',()=>{
+ const rows=Array.from('ABCDE',label=>({...sample,label,clue:label+' cyan circle shows identical evidence',differential:''}))
+ expect(copiedReading(rows)).toBe(true)
+ rows[1].clue='Several clearly separated pale areas'
+ expect(copiedReading(rows)).toBe(false)
+})
 const fill=vi.fn()
 function mockServer(){
  const requests:string[]=[]
@@ -135,6 +141,8 @@ it('a practice round only sends a masked local image on reveal, and opening revi
   await click('查看對照')
   await act(async()=>{await vi.waitFor(()=>expect(requests.length).toBe(1));await new Promise(r=>setTimeout(r,50))})
   expect(host.textContent).toContain('C · 範例 / Third sample')
+  expect(host.textContent).not.toContain('請以教材核對本圖')
+  expect(host.textContent).toContain('AI 解題解析')
   await act(async()=>host.querySelector('summary')!.click())
   await click('B')
   expect(send.mock.calls.map(([url])=>url)).toEqual([local+'show',local+'generate'])

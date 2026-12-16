@@ -3,9 +3,10 @@ import type {LabSlideSpecimen as Spec,LabOspeQuestion,LabExtendedSpotterPoint} f
 import {ExplanationCard} from './ExplanationCard'
 import {ospeCourses} from '../engines/ospeCourses'
 import {keyFor} from '../engines/labReview'
-import {LocalSetup,LocalResults,type Choice} from './LocalPractice'
+import {LocalSetup,LocalResults,type Choice,type PracticeReading} from './LocalPractice'
 import {inspectCard,type Card} from './qwenPractice'
 import {type PracticeMask,type AuditIssue} from '../engines/practiceMasks'
+import type {SlideArrow} from '../engines/slideMarks'
 import {StartPractice,GeminiAnswers} from './GeminiAnswers'
 import type {Round} from './geminiRound'
 import {SlideAnalysis} from './SlideAnalysis'
@@ -38,7 +39,9 @@ export function SlidePractice({points=[],inventory,mode,specimens,questions,answ
    .catch(()=>{if(live)setPrepared({pool,cards:[],error:'本機草稿讀取失敗，仍可使用自由練習。'})})
   return ()=>{live=false}
  },[pool,ai])
- const filtered=unit?cards.filter(c=>c.s.unitName===unit):cards
+ const [search,filterTitle]=useState('')
+ const query=search.trim().toLowerCase()
+ const filtered=cards.filter(c=>(!unit||c.s.unitName===unit)&&(!query||c.s.sourceMaterialTitle?.toLowerCase().includes(query)))
  const [useText,setText]=useState(false)
  const [model,choose]=useState<Choice>('qwen3-vl:2b')
  const [busy,lock]=useState(false)
@@ -59,13 +62,14 @@ export function SlidePractice({points=[],inventory,mode,specimens,questions,answ
    <h2 className="section-title">{title}</h2>
    <button className="btn" onClick={exit}>返回跑台設定</button>
   </div>
-  <small>{ai?'只練習已篩選的本機草稿。模型可能判錯，請以教材為準。':'同圖多支箭頭一起作答。沒有原始箭頭時，優先標出已核對的構造，其次標出組織觀察區。'} 作答時自動遮字，可能有漏遮或誤遮。按「查看對照」後才顯示解答與原圖文字。不計分，不寫入錯題或複習排程。</small>
+  <small>{ai?'只練習已篩選的本機草稿。模型可能判錯，請以教材為準。':'同圖多支箭頭一起作答。沒有原始箭頭時，優先標出已核對的構造，其次標出組織觀察區。'} 按「查看對照」後仍保留遮罩，另按「顯示原圖標字」才揭露原圖。自由練習不計分。</small>
   {!!deck.length&&skipped>0&&<small role="status">已自動略過 {skipped} 張疑似大綱或空白頁。可在全圖庫遮罩檢查中對照原圖。</small>}
   {!deck.length?<div className="stack-sm">
    <div className="row" style={{flexWrap:'wrap',gap:12}}>
     <label>單元 <select disabled={busy} value={unit} onChange={e=>setUnit(e.target.value)}><option value="">全部單元</option>
      {[...new Set(pool.map(s=>s.unitName))].filter(Boolean).map(t=><option key={t}>{t}</option>)}
     </select></label>
+    <label>搜尋檔名 <input type="search" aria-label="搜尋檔名" value={search} disabled={busy} onChange={e=>filterTitle(e.target.value)} placeholder="輸入部分檔名或頁碼"/></label>
     <label>每站 <select value={limit} onChange={e=>setLimit(+e.target.value)}>
      {[0,15,30,45,60,90].map(t=><option key={t} value={t}>{t?t+' 秒':'不限時'}</option>)}
     </select></label>
@@ -104,6 +108,7 @@ function PracticeImage({useText,model,round,points,inventory,card,questions,shee
  const [numbers,change]=useState<string[]>(['']),[left,tick]=useState(limit)
  const expired=limit>0&&left<=0
  const [autoMasks,cover]=useState<PracticeMask[]>([])
+ const [arrows,remember]=useState<SlideArrow[]>([])
  const [blocked,block]=useState(false)
  const [issue,flag]=useState<AuditIssue>('ok')
  const skippedPage=useRef(false)
@@ -125,7 +130,14 @@ function PracticeImage({useText,model,round,points,inventory,card,questions,shee
  const target=targets[index]
  const multiple=targets.length>1
  const fields=multiple?targets.map((_,j)=>letter(j)):['']
- const expose=reveal
+ const [original,toggleOriginal]=useState(false)
+ const [reading,report]=useState<PracticeReading>()
+ const local=!!model&&!round&&!blocked&&!bad
+ const visual=local?reading?.result?.answers[index]:undefined
+ const observation=visual?.name?'本機推測（待核對） · '+[visual.zh,visual.name].filter(Boolean).join(' / ')+' · '+visual.clue:
+  local&&reading?.result?'資料不足 · 本次沒有可用的圖像線索。':undefined
+ const expose=reveal&&original
+ const toggleLabels=<button type="button" className="btn btn-sm" aria-pressed={original} onClick={()=>toggleOriginal(v=>!v)}>{original?'重新遮字':'顯示原圖標字'}</button>
  const hidden=!ready||(blocked&&!expose)
  const tags:Record<number,string>={}
  const nums=[...new Set(numbers.flatMap((v,j)=>{
@@ -138,29 +150,30 @@ function PracticeImage({useText,model,round,points,inventory,card,questions,shee
    <strong>{multiple?fields.join('、')+' 分別指的是什麼構造或組織？':s.courseId==='histology'?'針指構造或組織為何？':'請辨認圖中標示的目標'}</strong>
    <div className="row">
     {!!limit&&!expired&&!blocked&&<button className="btn btn-sm" disabled={!ready||reveal} onClick={()=>pause(!paused)}>{left} 秒 · {paused?'繼續':'暫停'}</button>}
+    {reveal&&!bad&&toggleLabels}
     <button className="btn btn-sm" onClick={()=>enlarge(!zoom)}>{zoom?'縮回':'放大兩倍'}</button>
    </div>
   </div>
   {expired&&!reveal&&<strong role="status">時間到，按「查看對照」核對本題。</strong>}
   {!ready&&!bad&&<small role="status">正在檢查圖上文字…</small>}
-  {blocked&&!expose&&<p role="alert">{issue==='error'?'圖片或遮罩檢查失敗':issue==='overlap'?'遮罩可能蓋到箭尖或針點':issue==='excess'?'遮罩可能蓋住過多組織':'無法可靠遮住圖上文字'}，已隱藏本圖。可跳過或按「查看對照」看原圖。</p>}
+  {blocked&&!expose&&<p role="alert">{issue==='error'?'圖片或遮罩檢查失敗':issue==='overlap'?'遮罩可能蓋到箭尖或針點':issue==='excess'?'遮罩可能蓋住過多組織':'無法可靠遮住圖上文字'}，已隱藏本圖。可跳過或在查看對照後按「顯示原圖標字」。</p>}
   {bad?<p role="alert">圖片無法讀取，請跳過本張。</p>:<div style={{overflow:'auto',maxHeight:'58vh',display:hidden?'none':'block'}}>
    <div style={{width:zoom?'200%':'100%',position:'relative'}}>
-    <img ref={image} alt="實驗課練習圖片" style={{display:'block',width:'100%'}} onError={()=>failed(true)} onLoad={e=>{
+    <img ref={image} draggable={false} onContextMenu={e=>{if(!expose)e.preventDefault()}} alt="實驗課練習圖片" style={{display:'block',width:'100%'}} onError={()=>failed(true)} onLoad={e=>{
      try{
       const result=inspectCard(card,e.currentTarget,{questions,points})
       if(result.issue==='textPage'){
        if(!skippedPage.current){skippedPage.current=true;skipPage()}
        return
       }
-      flag(result.issue);block(result.blocked);cover(result.masks)
+      flag(result.issue);block(result.blocked);cover(result.masks);remember(result.blocked?[]:result.arrows)
       const list=result.targets
       setTargets(list);change(list.length?list.map(t=>!s.isReferenceOnly&&t.number?String(t.number):''):[''])
      }catch{flag('error');block(true)}
      setReady(true)
     }}/>
     {!expose&&autoMasks.map((a,i)=><span key={'mask-'+i} data-practice-mask="" aria-hidden="true"
-      style={{position:'absolute',background:'#152130',pointerEvents:'none',left:a.u*100+'%',top:a.v*100+'%',width:(a.w||0)*100+'%',height:(a.h||0)*100+'%'}}/>)}
+      style={{display:'block',position:'absolute',zIndex:1,background:'#152130',pointerEvents:'none',left:a.u*100+'%',top:a.v*100+'%',width:(a.w||0)*100+'%',height:(a.h||0)*100+'%'}}/>)}
     {targets.map((t,j)=><Pointer key={j} target={t} index={j} multiple={multiple} active={j===index} select={()=>focusPoint(j)}/>)}
    </div>
   </div>}
@@ -174,12 +187,15 @@ function PracticeImage({useText,model,round,points,inventory,card,questions,shee
     onChange={e=>change(numbers.map((v,k)=>j===k?e.target.value:v))} placeholder="例如 55,56"/></label>}
   </div>)}
   {reveal&&<div className="card-subtle stack-xs" role="status">
-   {!round&&model&&ready&&!bad&&!blocked&&<LocalResults key={model} useText={useText} model={model} s={s} image={image} targets={targets} masks={autoMasks} inventory={inventory}/>}
+   {!bad&&<div>{toggleLabels} 可直接對照教材，不必等模型。</div>}
+   {expose&&!bad&&!blocked&&image.current&&<SourceLabels image={image.current} targets={targets} arrows={arrows} masks={autoMasks}/>}
+   {!round&&model&&ready&&!bad&&!blocked&&<LocalResults report={report} key={model} useText={useText} model={model} s={s} image={image} targets={targets} masks={autoMasks} inventory={inventory}/>}
    {round&&(blocked||bad?<small>此圖的遮罩或影像檢查未通過，未傳給 Gemini。</small>:
     <GeminiAnswers s={s} inventory={inventory} round={round} image={image} targets={targets} masks={autoMasks}/>)}
    {hint?<><strong>AI 候選（{hint.status||'待核對'}） · {hint.name}</strong><div>{hint.clue}</div></>:<>
     {fields.map((tag,j)=>{
      const t=targets[j],num=numbers[j]
+     if(local&&!t?.answer&&!num&&!(t?.kind==='tissue'&&s.tissueType))return null
      return <div key={j}><strong>{multiple?tag+' · ':''}</strong>
       {t?.answer&&<span>已核對構造 · {t.answer}</span>}
       {num&&!groupNumbers(num).length&&<span>題號格式不符，請更正。</span>}
@@ -195,12 +211,14 @@ function PracticeImage({useText,model,round,points,inventory,card,questions,shee
    </div>}
    {!blocked&&!bad&&<div className="stack-xs">
     <label>自行訂正{multiple?' · '+letter(index):''} <input placeholder="本輪訂正，不計分" value={correction[index]||''} onChange={e=>correct({...correction,[index]:e.target.value})}/></label>
-    <ExplanationCard initialModel={model||undefined} lesson={{
+    {local&&!reading?.result?<small>{reading?.error?'未取得圖像結果，可重試上方判讀或直接核對原圖。':'完成看圖後即可展開中文解析，會沿用本次判讀。'}</small>:
+    <ExplanationCard initialModel={reading?.model||model||undefined} lesson={{
+     practiceObservation:observation,
      id:[keyFor(s),target,hint,correction[index]],prompt:ospeCourses[s.courseId].task,
      answer:correction[index]?'自行訂正 · '+correction[index]:target?.answer?'已核對 · '+target.answer:hint?'待核對 · '+hint.name:'無標準答案 · 待核對',
      selection:answers[index]||'',source:s.sourceMaterialTitle,principle:correction[index]?'請對照原圖核對訂正。':hint?.clue||'自由練習不計分。',
      contrast:[],material:s.sourceMaterialId,spec:s,pin:target,accepted:target?.answer?.split(' / '),guide:ospeCourses[s.courseId].guide
-    }}/>
+    }}/>}
    </div>}
    <small>來源 · {s.sourceMaterialTitle} {s.sourcePageOrSlideNum}</small>
   </div>}
@@ -209,6 +227,32 @@ function PracticeImage({useText,model,round,points,inventory,card,questions,shee
    <button className="btn" onClick={next}>下一張／完成</button>
   </div>
  </>
+}
+
+// Only after explicit reveal, show the source pixels near each arrow's tail.
+// A spatial match is a reading aid, never an answer key or a scoring input.
+function SourceLabels({image,targets,arrows,masks}:{image:HTMLImageElement;targets:Target[];arrows:SlideArrow[];masks:PracticeMask[]}){
+ const w=image.naturalWidth,h=image.naturalHeight
+ const labels=targets.flatMap((t,i)=>{
+  const a=arrows.find(p=>t.kind==='original'&&p.u===t.u&&p.v===t.v)
+  if(!a)return []
+  const x=a.x*2+a.w-t.u,y=a.y*2+a.h-t.v
+  const near=masks.filter(m=>m.w<.52&&m.h<.18&&Math.hypot(
+   Math.max(m.u-x,x-m.u-m.w,0)*w,Math.max(m.v-y,y-m.v-m.h,0)*h
+  )<Math.min(m.h*h*.55,Math.max(w,h)*.025))
+  if(near.length!==1)return []
+  return [{i,m:near[0]}]
+ })
+ if(!labels.length)return null
+ return <div><small>原圖箭尾附近的標字 · 請沿原圖箭頭核對，配對可能有誤。</small>
+  <div style={{display:'flex',gap:12,flexWrap:'wrap'}}>{labels.map(({i,m})=>
+   <div key={i} style={{display:'flex',alignItems:'center',gap:6}}>
+    <b>{letter(i)}</b>
+    <canvas aria-label={letter(i)+' 的原圖標字'} width={Math.ceil(w*m.w)} height={Math.ceil(h*m.h)}
+     style={{maxWidth:220,maxHeight:52,objectFit:'contain'}} ref={el=>{
+      if(el)el.getContext('2d')?.drawImage(image,m.u*w,m.v*h,m.w*w,m.h*h,0,0,el.width,el.height)
+     }}/>
+   </div>)}</div></div>
 }
 
 function Pointer({target,index,multiple,active,select}:{target:Target;index:number;multiple:boolean;active:boolean;select:()=>void}){
