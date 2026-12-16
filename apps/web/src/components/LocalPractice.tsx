@@ -38,10 +38,10 @@ export function LocalSetup({model,choose,useText,setText,cards,questions,points,
   if(!model||job.current)return
   const c=new AbortController()
   job.current=c
-  lock(true);setTested(test);tell(test?'正在檢查本機模型…':'正在檢查圖片並逐張判讀…')
+  lock(true);setTested(test);tell(test?'正在檢查本機模型… 若瀏覽器詢問，請允許本站連到這台電腦。':'正在檢查圖片並逐張判讀…')
   update({...initialStats})
   try{
-   if(test)await checkLocal(model,AbortSignal.any([c.signal,AbortSignal.timeout(10000)]))
+   if(test)await checkLocal(model,c.signal)
    else await batch(cards,{questions,points,useText},model,c.signal,update)
    if(job.current===c)tell(test?'已確認 '+model+' 可在本機看圖。':'本次批次已完成。')
   }catch(e){

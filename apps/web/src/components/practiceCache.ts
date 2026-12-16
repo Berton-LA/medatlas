@@ -24,8 +24,15 @@ const renalTerms=new Map([
  ['cortex','皮質'],['medulla','髓質'],['tubule','小管'],['tubules','小管'],
  ['corpuscle','小體'],['corpuscles','小體'],['pelvis','盂'],['pyramid','錐體'],['pyramids','錐體']
 ])
+// Epidermis glossary, https://oaa.nchu.edu.tw/upfile/editor/files/de/Evaluation/1122/17.pdf#page=34
+const layerTerms=new Map([
+ ['stratum corneum','角質層'],['stratum granulosum','顆粒層'],
+ ['stratum spinosum','棘狀層'],['stratum basale','基底層']
+])
 export function checkedTranslation(name:string,zh:string){
  const term=name.normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ').replace(/[.。]$/,'')
+ const layer=layerTerms.get(term)
+ if(layer)return layer
  if(/^(renal )?glomerul(us|i)$/.test(term))return '腎絲球'
  if(term.startsWith('renal ')){
   const suffix=renalTerms.get(term.slice(6))

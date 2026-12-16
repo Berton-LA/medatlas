@@ -2,8 +2,17 @@
 export const visionBase = 'http://127.0.0.1:11435/api/'
 export class ServiceError extends Error {}
 
+// Current Chrome separates loopback from LAN. Ask only about loopback when possible.
+async function loopbackPermission(){
+ for(const name of ['loopback-network','local-network-access']){
+  try{return (await navigator.permissions.query({name:name as PermissionName})).state}
+  catch{/* Older browsers may not expose either permission. */}
+ }
+}
+
 export async function visionPost(model:string, route:'show'|'generate'|'chat', data:object, signal?:AbortSignal) {
- const probe=route==='show'?AbortSignal.timeout(12000):undefined
+ // Allow time to read the browser prompt. Call fetch directly from the user gesture.
+ const probe=route==='show'?AbortSignal.timeout(60000):undefined
  const stop=probe&&signal?AbortSignal.any([probe,signal]):probe||signal
  let res:Response
  try{
@@ -11,11 +20,12 @@ export async function visionPost(model:string, route:'show'|'generate'|'chat', d
    referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,model})})
  } catch {
   signal?.throwIfAborted()
-  if(probe?.aborted)throw new ServiceError('11435 回應逾時。模型可能正在載入，請稍後再試。')
-  let denied=false
-  try{denied=(await navigator.permissions.query({name:'local-network-access' as PermissionName})).state==='denied'}catch{/* Not exposed in every browser. */}
+  const permission=await loopbackPermission()
   signal?.throwIfAborted()
-  throw new ServiceError(denied?'瀏覽器已封鎖本機網路。請在此網站設定允許本機網路存取，再重新連線。':
+  if(permission==='denied')throw new ServiceError('瀏覽器已封鎖本機網路。請在此網站設定允許連到這台電腦，再重新連線。')
+  if(route==='show'&&permission==='prompt')throw new ServiceError('本機網路權限尚未確認。請再按一次檢查，留意網址列旁的提示，允許本站連到這台電腦後重試。')
+  if(probe?.aborted)throw new ServiceError('等待 11435 回應逾時。請確認瀏覽器允許本機連線，並檢查 Windows 判讀服務是否已啟動。')
+  throw new ServiceError(
     route==='show'?'無法連到本機 Ollama（11435）。請檢查服務和瀏覽器本機網路權限。':
     '已通過模型檢查，但推論時連線中斷。請檢查 11435 是否仍在執行，或改用 2B。')
  }

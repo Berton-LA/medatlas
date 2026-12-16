@@ -5,11 +5,34 @@ import {plan,cases,verified,matchVideo,type Region} from '../engines/stage13'
 import {checkLocal,localRequest} from '../components/qwenPractice'
 import {buildBaselineGrantsCatalog} from '../engines/grantsVideoEngine'
 import {visionPost} from '../components/VisionConnection'
+import {checkedTranslation} from '../components/practiceCache'
 
 const root=join(process.cwd(),'public','anatomy')
 const catalog=JSON.parse(readFileSync(join(root,'atlas-catalog.json'),'utf8'))
 const regions:Region[]=catalog.regions.map((r:{region_id:string})=>JSON.parse(readFileSync(join(root,'regions',r.region_id+'.json'),'utf8')))
 afterEach(()=>vi.unstubAllGlobals())
+it('normalizes epidermal translations for new and cached answers only on exact term matches',()=>{
+ expect(checkedTranslation('Stratum granulosum','角質層')).toBe('顆粒層')
+ expect(checkedTranslation('STRATUM  CORNEUM.','顆粒層')).toBe('角質層')
+ expect(checkedTranslation('Near stratum granulosum','待核對')).toBe('待核對')
+})
+it('recognizes a pending or denied loopback permission before diagnosing a stopped service',async()=>{
+ vi.stubGlobal('fetch',async()=>{throw new TypeError('network')})
+ for(const [state,message] of [['prompt','尚未確認'],['denied','已封鎖'],['granted','無法連到本機']] as const){
+  const query=vi.fn(async()=>({state}))
+  vi.stubGlobal('navigator',{permissions:{query}})
+  await expect(visionPost('qwen3-vl:2b','show',{})).rejects.toThrow(message)
+  expect(query).toHaveBeenCalledWith({name:'loopback-network'})
+  expect(query).toHaveBeenCalledTimes(1)
+ }
+})
+it('uses the older permission name if the granular query is unsupported',async()=>{
+ vi.stubGlobal('fetch',async()=>{throw new TypeError('network')})
+ const query=vi.fn().mockRejectedValueOnce(new TypeError()).mockResolvedValueOnce({state:'denied'})
+ vi.stubGlobal('navigator',{permissions:{query}})
+ await expect(visionPost('qwen3-vl:2b','show',{})).rejects.toThrow('已封鎖')
+ expect(query).toHaveBeenLastCalledWith({name:'local-network-access'})
+})
 it('rotates through all selected regions before repeating, excludes duplicate structures and offers one correct label',()=>{
  const ids=new Set(regions.flatMap(r=>r.structures.map(s=>s.structure_id)))
  for(let i=0;i<12;i++){
