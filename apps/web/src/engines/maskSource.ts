@@ -5,7 +5,7 @@ import {decoded,toBlob} from './examPixels'
 import {computeBytesSha256} from './materialBlobSync'
 import {type Rect,type Spec,type Target,names} from './atlasTargets'
 import {type Mark,type Sheet,uid,bounds,clip,valid,reason,owner,pipeline} from './occlusion'
-import {initials,printedMasks} from './practiceMasks'
+import {initials,printedMasks,darkLabels} from './practiceMasks'
 import {findArrows,slideFrame} from './slideMarks'
 import {eligiblePoints} from './labReview'
 import {computeImageDHash64} from './labAtlasEngine'
@@ -215,10 +215,21 @@ export function fragments(row:Word,course:string,hints:string[],exam:string[],me
  }
  return words.length?words:[row]
 }
+import {marginLabels} from './marginLabels'
+import {textureRisk} from './reviewQueue'
+import {analyzePractice} from './practiceMasks'
 export async function probe(blob:Blob){
  return decoded(blob,async im=>{
   const f=slideFrame(im),arrows=findArrows(f,true)
-  return {arrows,boxes:[...printedMasks(f,arrows),...initials(f)]}
+  const boxes=[...printedMasks(f,arrows),...initials(f)]
+  const protectedInk=[...marginLabels(f),...(boxes.length>100?darkLabels(f):[])]
+  boxes.unshift(...protectedInk)
+  // The exam also has a muted-ink pass. Include its previously unseen regions.
+  const reading=analyzePractice({annotations:[],hasEmbeddedAnswerText:false,answerMaskConfirmed:false,isReferenceOnly:false},f,arrows)
+  for(const b of reading.masks){
+   if(!boxes.some(a=>a.u<=b.u&&a.v<=b.v&&a.u+a.w>=b.u+b.w&&a.v+a.h>=b.v+b.h))boxes.push(b)
+  }
+  return {arrows,boxes:boxes.map(b=>({...b,texture:!protectedInk.includes(b)&&(boxes.length>100||boxes.length>=20&&textureRisk(f,b))}))}
  })
 }
 export async function build(src:Source,p:Page,page:number,sha:string,course:string,opt:{reader?:Reader;signal:AbortSignal;rotate:boolean;hints:string[];exam:string[];exclude:string[]}){
@@ -263,7 +274,8 @@ export async function build(src:Source,p:Page,page:number,sha:string,course:stri
   const tip={u:a.u,v:a.v}
   if(!marks.some(m=>m.tip&&Math.hypot(m.tip.u-a.u,m.tip.v-a.v)<.02))marks.push({...box(a.u,a.v,.001,.001),tip,labelOnly:true,name:'',skip:true,id:uid(),reason:'原圖箭尖，配對待核'})
  }
- const out:Sheet={id,owner:owner(),course,checks,refs:[course],title:src.title,sha,page,image,dh,blob:p.blob,marks,revision:0,version:src.version||pipeline,
+ if(!p.words.length||s)checks.push(...boxes)
+ const out:Sheet={detected:native.length+ocr.length,id,owner:owner(),course,checks,refs:[course],title:src.title,sha,page,image,dh,blob:p.blob,marks,revision:0,version:src.version||pipeline,
   warnings:p.warnings+(!opt.reader?' 未執行 OCR，需檢查內嵌圖。':''),material:src.material,spec:s?.id,kind:'圖片遮字',native:!!p.words.length}
  return out
 }

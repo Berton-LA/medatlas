@@ -2,6 +2,7 @@ import type {LabSlideSpecimen as Spec} from '../types/labModels'
 import {ospeCourses} from './ospeCourses'
 import {withPointers} from './practicePointers'
 import {initials,analyzePractice,type AuditIssue,type AuditResult} from './practiceMasks'
+import {marginLabels} from './marginLabels'
 import {slideFrame,findArrows} from './slideMarks'
 
 export const labels:Record<AuditIssue,string>={
@@ -26,7 +27,7 @@ export function inspectFrame(s:Spec,img:HTMLImageElement,focus?:number[],display
   try{
    const detected=ospeCourses[s.courseId].arrows?findArrows(frame,!focus&&!s.isReferenceOnly):[]
    const audit=analyzePractice(s,frame,detected,focus)
-   for(const m of displayAudit?initials(frame):[]){
+   for(const m of displayAudit?[...initials(frame),...marginLabels(frame)]:[]){
     if(audit.masks.some(a=>a.u<=m.u&&a.v<=m.v&&a.u+a.w>=m.u+m.w&&a.v+a.h>=m.v+m.h))continue
     audit.masks.push(m);audit.extra++;audit.coverage+=100*m.w*m.h
     if(audit.issue==='ok'||audit.issue==='check'){

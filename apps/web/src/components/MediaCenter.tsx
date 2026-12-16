@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react'
 import type {VideoAsset,VideoBookmark,Material,Question,SrsState,KnowledgePoint} from '../types/models'
 import {getInMemoryMaterialReadToken,requestDriveMaterialReadToken} from '../engines/driveMaterialLibrary'
 import {formatTimestamp as time,createQuickBookmark} from '../engines/videoBookmarkEngine'
-import {type Lecture,type Job,type Index,clean,normalize,digest,emptyLecture,saveLecture,parseText,exportText,worker,pair,disconnect,watchStream,sourceLink} from '../engines/media15'
+import {type Lecture,type Job,readyIndex,clean,normalize,digest,emptyLecture,saveLecture,parseText,exportText,worker,pair,disconnect,watchStream,sourceLink} from '../engines/media15'
 import {matches,valid,origin,pageAt,cueAt} from '../engines/lectureStudy'
 import {Study,activity,useActivities} from './LectureStudy'
 import {catalogue} from '../engines/m125'
@@ -62,7 +62,7 @@ function Library(props:Props&{account:string}){
   await props.refresh();select(stored.id);tell('已保存 · '+stored.title)
  }
  async function job(j:Job,attach?:Lecture){
-  const info=await worker<Index>('/index/'+j.id)
+  const info=await readyIndex(j)
   const old=attach||list.find(x=>x.id==='lecture-'+j.id)||list.find(x=>!x.lecture.hash&&x.title===j.title)
   const next=old||emptyLecture(j.title,j.id)
   if(old?.lecture.version===j.revision){select(old.id);tell('已是相同版本，保留人工訂正。');return}
@@ -130,7 +130,7 @@ function Library(props:Props&{account:string}){
  <small>先用同名字幕配對。連結預設只在目前分頁使用。符合格式的課程識別碼可選擇留在本機。網址參數與登入憑證不保存。</small>
  <div className="install-links"><a download href="./MedAtlas-eeClass-15.zip">Chrome 擴充功能</a><a href="./MedAtlas-eeClass-15.zip.sha256">SHA-256</a></div></div>
  {mobile?<p>行動裝置無法透過 127.0.0.1 配對 Windows。請在電腦處理後同步字幕或選擇已獲授權的 Drive 影片。</p>:<div className="stack-sm"><label>Windows 助手 8765 · 本機配對碼<input autoComplete="off" type="password" ref={pin}/></label>
- <div className="chooser"><button onClick={()=>guard(async()=>{const code=pin.current!.value;pin.current!.value='';await pair(code);await refresh();tell('已配對 · 只在此分頁暫存授權')})}>配對影音助手</button>
+ <div className="chooser"><button onClick={()=>guard(async()=>{const code=pin.current!.value;tell('正在檢查影音助手…');await pair(code);pin.current!.value='';await refresh();tell('已配對 · 只在此分頁暫存授權')})}>配對影音助手</button>
  {jobs&&<><button onClick={()=>guard(async()=>{await worker('/scan','');await refresh()})}>重掃核准目錄</button><button onClick={()=>{disconnect();queue(undefined)}}>中斷連線</button></>}</div>
  <small>影片、錄音、配套 PDF 或 PPTX 與同名字幕放在授權資料夾。若原生專案無法解析，請從 EverCam 匯出 MP4 和簡報 PDF。</small>
  <div className="install-links"><a download href="./MedAtlas-Media-15.zip">Windows 影音助手</a><a href="./MedAtlas-Media-15.zip.sha256">SHA-256</a></div></div>}</div>

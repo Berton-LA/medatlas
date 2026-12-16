@@ -1,6 +1,6 @@
 import {useState,useEffect,useRef} from 'react'
 import {decoded,toBlob,fillShape} from '../engines/examPixels'
-import {type Card,type Mark,type Sheet,visibleMasks,grade,terms,submit,center,ready,owner,modes} from '../engines/occlusion'
+import {pages as savedPages,audit,type Card,type Mark,type Sheet,visibleMasks,grade,terms,submit,center,ready,owner,modes} from '../engines/occlusion'
 import {useURL} from './MaskEditor'
 import type {XY} from '../engines/atlasTargets'
 import type {Material,MaterialVersion,VideoAsset,Question,ExamPaper} from '../types/models'
@@ -10,7 +10,7 @@ import type {Lecture} from '../engines/media15'
 import {sources} from '../engines/coach'
 import {usable} from '../engines/unitEvidence'
 import {formatTimestamp} from '../engines/videoBookmarkEngine'
-import {hash} from '../engines/maskSource'
+import {hash,probe} from '../engines/maskSource'
 import {db} from '../db/medatlasDb'
 
 export type Context={materials:Material[];versions:MaterialVersion[];videos:VideoAsset[];questions:Question[];papers:ExamPaper[]
@@ -31,6 +31,11 @@ export function Evidence({ctx,m}:{ctx:Context;m:Mark}){
 }
 export async function paint(s:Sheet,items:Mark[],mode:number){
  if(s.owner!==owner()||await hash(s.blob)!==s.image)throw Error('影像版本不符')
+ if(items.length){
+  const snapshot=await savedPages.get(s.id)
+  if(!snapshot?.sealed||snapshot.revision!==s.revision)throw Error('圖版核定已變更')
+  if(!s.native&&!s.sourceReview&&audit(s.marks,(await probe(s.blob)).boxes).length)throw Error('偵測到新版遮字缺件，請到稽核補框')
+ }
  if(s.material){
   const a=await db.materials.get(s.material),v=await db.materialVersions.get(s.version)
   if(a?.currentVersionId!==s.version||v?.sha256!==s.sha||a.accessPolicy!=='downloadable'||['view_only','campus_restricted'].includes(a.classification||''))throw Error('教材改版，需重新核對')

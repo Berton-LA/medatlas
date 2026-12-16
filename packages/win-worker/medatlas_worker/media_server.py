@@ -253,7 +253,7 @@ def create(lib, code, site=SITE):
         return res
     @app.get('/api/health')
     def health(req:Request):
-        return dict(worker_bind='127.0.0.1',version=SCHEMA,paired=bool(token and expiry>time.monotonic() and
+        return dict(worker_bind='127.0.0.1',helper='15.7',ready=True,version=SCHEMA,paired=bool(token and expiry>time.monotonic() and
           secrets.compare_digest(req.headers.get('authorization','').encode(),b'Bearer '+token.encode())))
     @app.post('/pair')
     async def pair(req:Request):
@@ -294,15 +294,24 @@ def create(lib, code, site=SITE):
         return {'ok':True} if lib.act(key,action) else error(409)
     @app.get('/index/{key}')
     def index(key:str):
-        if key not in lib.files or lib.jobs[key]['status']!='ready':
-            return error(404)
-        path=lib.work/lib.jobs[key]['revision']/'index.json'
-        return json.loads(safe(lib.work,path).read_text(encoding='utf8'))
+        # /scan replaces the entire map under this same lock. Do not
+        # expose the empty intermediate state as a permanent missing lecture.
+        with lib.lock:
+            if key not in lib.files:
+                return error(404)
+            if lib.jobs[key]['status']!='ready':
+                return error(409)
+            rev=lib.jobs[key]['revision']
+            path=lib.work/rev/'index.json'
+            if not path.is_file():
+                return error(409)
+            return dict(json.loads(safe(lib.work,path).read_text(encoding='utf8')),revision=rev)
     @app.get('/video/{key}')
     def stream(key:str,req:Request):
-        if key not in lib.files or lib.jobs[key]['status']!='ready':
-            return error(404)
-        rev=lib.jobs[key]['revision']
+        with lib.lock:
+            if key not in lib.files or lib.jobs[key]['status']!='ready':
+                return error(404)
+            rev=lib.jobs[key]['revision']
         if req.headers.getlist('x-revision')!=[rev]:
             return error(409)
         p=lib.work/rev/'play.mp4'
@@ -345,6 +354,6 @@ if __name__=='__main__':
     args=parser.parse_args()
     pin=secrets.token_hex(8)
     lib=Library(args.root,args.work,args.model,args.frames,args.cuda)
-    print('MedAtlas 15  |  Pairing code:',pin,' | Keep this window open.',flush=True)
+    print('MedAtlas 15.7  |  Pairing code:',pin,' | Keep this window open.',flush=True)
     threading.Thread(target=lib.loop,daemon=True).start()
     uvicorn.run(create(lib,pin),host='127.0.0.1',port=8765,access_log=False,log_level='warning')

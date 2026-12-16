@@ -6,6 +6,8 @@ import {digest,topics,qText,locate} from '../engines/pageEvidence'
 import {events,replay,type Change} from '../engines/coach'
 import {readable} from '../engines/unitEvidence'
 import {db} from '../db/medatlasDb'
+import {DeviceReview} from './DeviceReview'
+import {ReviewBoard} from './ReviewBoard'
 import {MaskEditor} from './MaskEditor'
 import {Study,checked,flowCard,type Context,type Session} from './MaskStudy'
 import {MaskSample} from './MaskSample'
@@ -45,6 +47,7 @@ export function StudioGate(props:Context&{tab:string;active:string;page:number})
 }
 function Studio({ctx,specs,active,at,exit}:{ctx:Context;specs:Spec[];active:string;at:number;exit:()=>void}){
  const [tab,go]=useState('匯入'),[status,tell]=useState(''),[scope]=useState(owner())
+ const books=useRef(new Map<string,File>()),[focus,point]=useState<string>()
  const [knowledge,kp]=useState<import('../types/models').KnowledgePoint[]>([])
  const [list,show]=useState<Sheet[]>([]),[index,select]=useState(''),[records,log]=useState<RecordRow[]>([])
  const [course,setCourse]=useState(specs[0]?.courseId as string||'BINF'),[range,setRange]=useState(active?String(at):'')
@@ -58,7 +61,7 @@ function Studio({ctx,specs,active,at,exit}:{ctx:Context;specs:Spec[];active:stri
  const chain=useRef(Promise.resolve()),latest=useRef(new Map<string,number>()),error=useRef(false)
  const activeSheet=list.find(x=>x.id===index)||list[0]
  const target=ctx.materials.find(x=>x.id===material),v=ctx.versions.find(x=>x.versionId===target?.currentVersionId)
- const data=list.filter(x=>[x.title,...x.refs].join(' ').toLowerCase().includes(filter.trim().toLowerCase()))
+ const data=useMemo(()=>list.filter(x=>[x.title,...x.refs].join(' ').toLowerCase().includes(filter.trim().toLowerCase())),[list,filter])
  const usable=useMemo(()=>ctx.materials.filter(m=>readable(m,ctx.versions.find(a=>a.versionId===m.currentVersionId))),[ctx])
  async function refresh(){
   await chain.current
@@ -161,7 +164,7 @@ function Studio({ctx,specs,active,at,exit}:{ctx:Context;specs:Spec[];active:stri
   localStorage.setItem(prevKey,JSON.stringify({page:c.s.id,mark:c.items[0].id}))
   ask({id,mode,card})
  }
- async function auditAll(){
+ async function auditAll(repair=false){
   lock(true)
   const a=[]
   try{
@@ -172,21 +175,34 @@ function Studio({ctx,specs,active,at,exit}:{ctx:Context;specs:Spec[];active:stri
      reasons=audit(s.marks,s.native?s.checks||[]:r.boxes)
      if(await hash(s.blob)!==s.image)reasons.push('圖版改版')
     }catch{reasons=['讀圖失敗']}
-    if(reasons.length&&s.sealed)change({...s,sealed:false})
+    if(repair&&!s.native&&!s.sealed&&!reasons.includes('圖版改版')&&!reasons.includes('讀圖失敗')){
+     const {boxes}=await probe(s.blob)
+     const marks=s.marks.map(m=>{
+      if(m.reason!=='像素複查'||m.verified||m.ignore||m.name)return m
+      const hit=boxes.find(b=>b.u===m.u&&b.v===m.v&&b.w===m.w&&b.h===m.h)
+      return hit?{...m,texture:hit.texture}:m
+     })
+     for(const b of boxes){
+      if(audit(marks,[b]).some(t=>t.startsWith('疑似殘字'))||(!b.texture&&boxes.length>100&&!marks.some(m=>m.u===b.u&&m.v===b.v&&m.w===b.w&&m.h===b.h)))
+       marks.push({...b,name:'',reason:'像素複查',skip:true,id:uid()})
+     }
+     change({...s,checks:boxes,marks,sourceReview:false})
+     reasons=audit(marks,boxes)
+    }else if(reasons.length&&s.sealed)change({...s,sealed:false})
     a.push({id:s.id,reasons:s.sealed?reasons:[...reasons,'待核']})
     stats([...a])
    }
    await refresh()
   }finally{lock(false)}
  }
- const jump=(id:string)=>{select(id);prior([]);go('編輯')}
+ const jump=(id:string,m?:string)=>{select(id);point(m);prior([]);go('編輯')}
  const chosen:Source[]=specs.length?specs.filter(s=>s.imageBlob).map(s=>({blob:s.imageBlob!,title:s.sourceMaterialTitle||'實驗切片',spec:s})):inputs.length?inputs:target&&v?.localBlob&&readable(target,v)?[{blob:v.localBlob,title:target.title,material:target.id,version:v.versionId}]:[]
  const n=(key:string)=>records.filter(x=>x.status===key).length
  return <div className="oc">
  <div className="oc-wrap">
  {study?<Study key={study.id} ctx={ctx} session={study} free={free} done={()=>{sessionStorage.removeItem(stateKey());ask(undefined);go('練習');void refresh()}}/>:<>
  <header className="oc-row"><h2>智慧遮字</h2><small>本機私人草稿 · NT$0</small>
- {['匯入','編輯','稽核','練習','獨立盲測','匯出'].map(t=><button key={t} disabled={busy} aria-pressed={tab===t} onClick={async()=>{await refresh();go(t)}}>{t}</button>)}
+ {['匯入','待核工作台','編輯','稽核','練習','獨立盲測','私人同步與真機驗收','匯出'].map(t=><button key={t} disabled={busy} aria-pressed={tab===t} onClick={async()=>{await refresh();go(t)}}>{t}</button>)}
  <button disabled={busy} onClick={async()=>{await chain.current;if(!error.current)exit()}}>關閉</button></header>
  <div role="status">{status}</div>
  {error.current&&<button onClick={async()=>{error.current=false;await refresh();tell('已重新載入')}}>重新載入已存版本</button>}
@@ -211,11 +227,12 @@ function Studio({ctx,specs,active,at,exit}:{ctx:Context;specs:Spec[];active:stri
  {records.map((r,i)=><div key={i}><button disabled={busy||r.status==='失敗'} onClick={()=>jump(r.id)}>{r.title} p.{r.page}</button> {r.status} · {r.reason}</div>)}
  </>}
  {tab==='編輯'&&(activeSheet?<><select aria-label="圖版" value={activeSheet.id} onChange={e=>jump(e.target.value)}>{list.map(s=><option key={s.id} value={s.id}>{s.sealed?'✓':'○'} {s.title} p.{s.page}</option>)}</select>
- <MaskEditor points={knowledge} key={activeSheet.id} s={activeSheet} change={change} next={()=>jump(list[(list.indexOf(activeSheet)+1)%list.length].id)}/>
+ <MaskEditor focus={focus} points={knowledge} key={activeSheet.id} s={activeSheet} change={change} next={()=>jump(list[(list.indexOf(activeSheet)+1)%list.length].id)}/>
  <button onClick={async()=>prior((await historyTable.where('owner').equals(scope).toArray()).filter(x=>x.id.startsWith(activeSheet.id+'/')))}>歷史核定版</button>
  {history.map(h=><button key={h.id} onClick={()=>change({...activeSheet,marks:h.marks,sealed:false})}>還原為待核 v{h.revision}</button>)}</>:<p>先匯入圖片或教材</p>)}
- {['稽核','練習','匯出'].includes(tab)&&<input placeholder="篩選課程或教材" value={filter} onChange={e=>search(e.target.value)}/>}
- {tab==='稽核'&&<><MaskSample data={data} hold={change}/><button disabled={busy} onClick={auditAll}>全庫重測 · {data.length}</button>
+ {['待核工作台','稽核','練習','匯出'].includes(tab)&&<input placeholder="篩選課程或教材" value={filter} onChange={e=>search(e.target.value)}/>}
+ {tab==='待核工作台'&&<ReviewBoard data={data} edit={jump} ctx={ctx} change={change} books={books.current} practice={card=>{learn(true);ask({id:uid(),mode:0,card})}}/>}
+ {tab==='稽核'&&<><MaskSample data={data} hold={change}/><button disabled={busy} onClick={()=>auditAll()}>全庫重測 · {data.length}</button><button disabled={busy} onClick={()=>auditAll(true)}>更新待核圖的紋理提示與補框</button><small>保留人工修改。重測發現漏遮時暫停該版出題，補框後仍須逐張確認。</small>
  <p>已檢查 {rows.length} · 需修正 {rows.filter(r=>r.reasons.length).length}</p>
  {rows.map(r=><div key={r.id}><button disabled={busy} onClick={()=>jump(r.id)}>修正 · {list.find(x=>x.id===r.id)?.title}</button> {r.reasons.join(' · ')||'通過'}</div>)}</>}
  {tab==='練習'&&<>
@@ -224,9 +241,10 @@ function Studio({ctx,specs,active,at,exit}:{ctx:Context;specs:Spec[];active:stri
  <p>{data.length} 頁 · 未核或異常 {decks.pending} 頁 · 缺區域或獨立對照 {decks.missing} 項 · 可出 {selected.length} 題</p>
  <label><input type="checkbox" checked={free} onChange={e=>learn(e.target.checked)}/>自由練習，不計分</label>
  <button className="primary" disabled={!selected.length} onClick={begin}>開始一題</button>
- {!selected.length&&<p>請在編輯頁補核答案、目標區或鑑別依據。原圖庫仍可使用不計分自由練習。</p>}
+ {!selected.length&&<p>請在編輯頁補核答案、目標區或鑑別依據。原圖庫仍可使用不計分自由練習。<button onClick={()=>go('待核工作台')}>開啟待核工作台</button></p>}
  <details><summary>各位置錯誤歷史 · {wrong.length} 筆</summary>{wrong.map((x,i)=><p key={i}>{x.at} · {modes[x.mode]} · {x.place.slice(0,8)}</p>)}</details>
  </>}
+ {tab==='私人同步與真機驗收'&&<DeviceReview data={list} refresh={refresh}/>}
  {tab==='獨立盲測'&&<BlindDesk/>}
  {tab==='匯出'&&<CardExport data={data} refresh={refresh}/>}
  </>}

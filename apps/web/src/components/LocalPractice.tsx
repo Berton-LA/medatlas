@@ -1,5 +1,5 @@
 import {evidenceHelp} from '../engines/histologyEvidence'
-import {visionBase} from './VisionConnection'
+import {visionBase,paused4B,resume4B} from './VisionConnection'
 import {VisionHelp} from './VisionHelp'
 import {allowCloudInference} from '../engines/aiPolicy'
 import {useEffect,useEffectEvent,useRef,useState,type RefObject} from 'react'
@@ -36,16 +36,17 @@ export function LocalSetup({model,choose,useText,setText,cards,questions,points,
   return ()=>{active=false;document.removeEventListener('visibilitychange',acquire);void lock?.release();showWake(false)}
  },[busy,tested])
  useEffect(()=>()=>{job.current?.abort();job.current=null;lock(false)},[lock])
- async function run(test:boolean){
-  if(!model||job.current)return
+ async function run(test:boolean,override?:LocalModel,one?:Card){
+  const actual=override||model
+  if(!actual||job.current)return
   const c=new AbortController()
   job.current=c
   lock(true);setTested(test);tell(test?'正在檢查本機模型… 若瀏覽器詢問，請允許本站連到這台電腦。':'正在檢查圖片並逐張判讀…')
   update({...initialStats})
   try{
-   if(test)await checkLocal(model,c.signal)
-   else await batch(cards,{questions,points,useText},model,c.signal,update)
-   if(job.current===c)tell(test?'已確認 '+model+' 可在本機看圖。':'本次批次已完成。')
+   if(test)await checkLocal(actual,c.signal)
+   else await batch(one?[one]:cards,{questions,points,useText},actual,c.signal,update)
+   if(job.current===c)tell(test?'已確認 '+model+' 可在本機看圖。':actual+' · 本輪已結束，請確認失敗與證據不足數。')
   }catch(e){
    if(job.current===c)tell(c.signal.aborted?'已停止。下次可接續，已保存的答案會直接讀取。':reason(e))
   }finally{if(job.current===c){job.current=null;lock(false)}}
@@ -67,6 +68,9 @@ export function LocalSetup({model,choose,useText,setText,cards,questions,points,
    <div className="row" style={{flexWrap:'wrap',gap:8}}>
     <button className="btn btn-sm" disabled={busy} onClick={()=>void run(true)}>檢查本機模型</button>
     <button className="btn btn-sm" disabled={disabled||busy} onClick={()=>void run(false)}>批次判讀／接續 · {cards.length} 張</button>
+    {!busy&&model==='qwen3-vl:4b'&&(paused4B()||stats.failed>0)&&<>
+     <button disabled={disabled||!cards.length} onClick={()=>{choose('qwen3-vl:2b');void run(false,'qwen3-vl:2b',cards[Math.max(0,stats.done-1)])}}>改用 2B 重試本張</button>
+     <button disabled={disabled} onClick={()=>{resume4B();void run(false)}}>稍後恢復 4B · 接續</button></>}
     {busy&&<button className="btn btn-sm" onClick={()=>job.current?.abort()}>停止</button>}
    </div>
    {!tested&&(busy||stats.done>0)&&<div style={{display:'grid',gap:4}}>
@@ -156,6 +160,7 @@ function LocalOutput({model,s,image,inventory,masks,targets,useText,choose,repor
    </>}
   {notice&&/11435|本機網路|Ollama|連線中斷/.test(notice)&&<VisionHelp key={model} model={model} onReady={()=>{set(undefined);tell('');retry(n=>n+1)}}/>}
   {(notice||result?.source==='uncertain')&&model!=='qwen3-vl:2b'&&<button type="button" className="btn btn-sm" onClick={()=>choose('qwen3-vl:2b')}>本圖改用較省記憶體的 2B 重試</button>}
+  {notice&&model==='qwen3-vl:4b'&&paused4B()&&<button onClick={()=>{resume4B();set(undefined);tell('');retry(n=>n+1)}}>稍後恢復 4B</button>}
   {(notice||result)&&<div><button className="btn btn-sm" onClick={()=>{set(undefined);tell('');retry(n=>n+1)}}>重新本機判讀</button></div>}
   {!allowCloudInference?<details><summary>僅限本機</summary>雲端 AI 已停用。</details>:block?<small>{block}</small>:review?
    <GeminiAnswers s={s} inventory={inventory} round={review} image={image} targets={targets} masks={masks}/>:

@@ -9,7 +9,7 @@ export type LectureInfo={untimed?:string;availability?:string;version:string;has
  chapters:Chapter[];material?:string;boundVersion?:string;drive?:string;worker?:string;workerRevision?:string;changed?:boolean;frames?:boolean;pages?:number;pageKind?:'pdf'|'pptx';clock?:'recording'|'video'}
 export type Lecture=VideoAsset&{lecture:LectureInfo}
 export type Job={id:string;title:string;revision:string;hash:string;changed:boolean;status:string;progress:number;eta?:number;error:string}
-export type Index={pageKind?:'pdf'|'pptx';clock?:'recording'|'video';durationSec:number;chapters:Chapter[];segments:TranscriptSegment[];source:TranscriptSegment['source'];playable:boolean;frames:boolean;pages:number}
+export type Index={revision?:string;pageKind?:'pdf'|'pptx';clock?:'recording'|'video';durationSec:number;chapters:Chapter[];segments:TranscriptSegment[];source:TranscriptSegment['source'];playable:boolean;frames:boolean;pages:number}
 export const endpoint='http://127.0.0.1:8765'
 export function clean(s:unknown,max=200){
  if(typeof s!=='string'||s.length>max||/(?:data:|blob:|(?:https?|file):|[A-Z]:[\\/]|\\\\|(?:token|signature|code|key|auth)=|Bearer\s|<html|<script|[a-z0-9+/]{250,})/i.test(s))throw Error('請移除路徑、網址、登入資訊或超長內容')
@@ -111,16 +111,53 @@ export function exportText(v:Lecture,format:string,edited:boolean){
  const srt=format==='srt',at=(s:number)=>srt?stamp(s).replace('.',','):stamp(s)
  return (srt?'':'WEBVTT\n\n')+v.segments.map((s,i)=>(srt?(i+1)+'\n':'')+at(s.startSec)+' --> '+at(s.endSec)+'\n'+(edited&&s.textEdited||s.textOriginal)).join('\n\n')+'\n'
 }
-let auth=''
+let auth='',generation=0
 export const workerHeaders=():Record<string,string>=>auth?{Authorization:'Bearer '+auth}:{}
 export async function worker<T>(path:string,body?:string):Promise<T>{
  if(onPhone())throw Error(remoteOnly)
+ const epoch=generation
  const r=await fetch(endpoint+path,{method:body===undefined?'GET':'POST',body,headers:workerHeaders(),credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)})
- if(!r.ok)throw Error(r.status===401?'配對過期，請重新配對':r.status===409?'工作忙碌或版本變更，請重新整理':'助手未授權或版本過舊')
- return await r.json() as T
+ if(epoch!==generation)throw Error('連線已更換')
+ if(!r.ok)throw Error(r.status===401?'配對過期，請重新配對':r.status===404?'助手找不到講次，請重掃核准目錄':r.status===409?'工作忙碌或版本變更，請重新整理':'助手未授權或版本過舊')
+ const result=await r.json() as T
+ if(epoch!==generation)throw Error('連線已更換')
+ return result
 }
-export async function pair(code:string){auth=(await worker<{token:string}>('/pair',code)).token}
-export function disconnect(){auth=''}
+export async function pair(code:string){
+ const attempt=++generation
+ auth=''
+ // Never replay a pairing code. Only the read-only readiness probe may retry.
+ for(let i=0;i<3;i++){
+  try{
+   const h=await worker<{worker_bind:string;ready?:boolean}>('/api/health')
+   if(h.worker_bind!=='127.0.0.1'||h.ready===false)throw Error('影音助手尚未就緒')
+   break
+  }catch(e){
+   if(i===2||generation!==attempt||onPhone()||!(e instanceof TypeError))throw e
+   await new Promise(r=>setTimeout(r,350*(i+1)))
+  }
+ }
+ if(attempt!==generation)throw Error('配對已取消')
+ const {token}=await worker<{token:string}>('/pair',code)
+ if(attempt!==generation||!token)throw Error('配對無效')
+ auth=token
+}
+export function disconnect(){generation++;auth=''}
+export async function readyIndex(job:Job){
+ const epoch=generation
+ for(let i=0;i<3;i++){
+  if(epoch!==generation)throw Error('連線已更換')
+  try{
+   const result=await worker<Index>('/index/'+job.id)
+   if(result.revision&&result.revision!==job.revision)throw Error('講次已改版，請重載清單再核對')
+   return result
+  }catch(e){
+   if(i===2||!(e instanceof TypeError||e instanceof Error&&/講次，請重掃|工作忙碌/.test(e.message)))throw e
+   await new Promise(r=>setTimeout(r,400*(i+1)))
+  }
+ }
+ throw Error('等待講次就緒逾時')
+}
 export function watchStream(v:Lecture,drive:boolean,fail:(msg:string)=>void){
  if(!drive&&onPhone())throw Error(remoteOnly)
  const sw=navigator.serviceWorker

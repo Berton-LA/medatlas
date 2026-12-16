@@ -1,3 +1,16 @@
+.rq-counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:8px}
+.rq-counts div{padding:10px;border:1px solid #b4cad5;border-radius:10px}
+.rq-counts strong{display:block;font-size:1.42rem}
+.rq-grid{display:grid;grid-template-columns:minmax(220px,30%) minmax(0,1fr);gap:16px}
+.rq-grid aside{max-height:75vh;overflow:auto}
+.rq-grid aside button{display:grid;gap:4px;width:100%;margin:3px 0;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.rq-grid aside small{display:block;color:inherit}
+.rq-grid :is(button,select){max-width:100%;min-height:42px}
+.rq-preview{overflow:hidden;background:#101d32;border-radius:10px}
+.rq-preview img,.rq-source img{display:block;width:100%;height:auto}
+.rq-preview svg{position:absolute;inset:0;width:100%;height:100%}
+.rq-source{border-left:3px solid #078475;padding:10px;background:#0784750c}
+@media(max-width:740px){.rq-grid{display:block}.rq-grid aside{max-height:23vh;margin-bottom:14px}}
 .oc-dialog{border:none;padding:0;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0}
 .oc-dialog::backdrop{background:#17334d}
 .oc{position:fixed;inset:0;z-index:3000;overflow:auto;overscroll-behavior:contain;background:#f3f7fa;color:#17334d;padding:clamp(6px,2vw,24px);line-height:1.55}

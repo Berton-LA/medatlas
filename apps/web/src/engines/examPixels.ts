@@ -13,8 +13,8 @@ export async function reviewedMasks(s:Spec){
  if(!/^[a-f0-9]{64}$/i.test(s.sha256))return {masks:[] as Shape[],revision:0}
  const id=await digest([owner(),s.sha256,1,pipeline]),entry=await pages.get(id)
  if(!entry||entry.image!==s.sha256||entry.owner!==owner())return {masks:[] as Shape[],revision:0}
- if(!entry.sealed||audit(entry.marks).length)throw Error('遮字草稿尚待核對，請在智慧遮字修正後重測')
- return {revision:entry.revision,masks:entry.marks.filter(m=>!m.ignore&&!m.labelOnly)}
+ if(!entry.sealed||audit(entry.marks,entry.checks).length)throw Error('遮字草稿尚待核對，請在智慧遮字修正後重測')
+ return {revision:entry.revision,masks:entry.marks.filter(m=>!m.ignore&&!m.labelOnly),corrected:entry.sourceReview?entry.marks:undefined}
 }
 export function fillShape(g:CanvasRenderingContext2D,m:Shape){
  const w=g.canvas.width,h=g.canvas.height
@@ -46,13 +46,17 @@ export async function seal(s:Spec,tips:XY[]=[]){
  const b=s.imageBlob
  if(!b)throw Error('缺少原圖')
  const reviewed=await reviewedMasks(s)
- const key=keyFor(s)+':'+reviewed.revision
+ const key=owner()+':'+keyFor(s)+':'+reviewed.revision
  if(cache.get(b)?.key!==key){
   const value=decoded(b,async im=>{
    if(/^[a-f0-9]{64}$/i.test(s.sha256)&&await computeBytesSha256(new Uint8Array(await b.arrayBuffer()))!==s.sha256.toLowerCase())throw Error('原圖已改版')
    const {result:r}=inspectFrame(s,im)
-   if(isHeld(r.issue))throw Error(labels[r.issue])
-   const masks=[...r.masks,...reviewed.masks]
+   // Only a newly inspected, explicitly signed version may supersede the
+   // automatic rectangles. Every detector hit must still be accounted for.
+   const adjusted=reviewed.corrected&&!audit(reviewed.corrected,r.masks).length
+   if(isHeld(r.issue)&&!(adjusted&&!r.retry&&['excess','overlap','missing'].includes(r.issue)))throw Error(labels[r.issue])
+   const manual=s.annotations.filter(m=>m.kind==='answer_mask').map(m=>({u:m.u,v:m.v,w:m.w!,h:m.h!}))
+   const masks=adjusted?[...manual,...reviewed.masks]:[...r.masks,...reviewed.masks]
    if(r.arrows.some(a=>reviewed.masks.some(m=>contains(m,a))))throw Error(labels.overlap)
    return {blob:await raster(im,masks),masks}
   })

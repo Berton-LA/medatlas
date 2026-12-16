@@ -1,5 +1,5 @@
 import {afterEach,it,vi,expect} from 'vitest'
-import {visionPost,VisionTimeout} from '../components/VisionConnection'
+import {visionPost,VisionTimeout,resume4B} from '../components/VisionConnection'
 import {matchBlind,blindPages} from '../components/VisionBenchmark'
 import {batch} from '../components/qwenPractice'
 import type {LabSlideSpecimen as Spec,LabExtendedSpotterPoint as Point} from '../types/labModels'
@@ -69,6 +69,10 @@ it('checks actual generation without a picture before retrying an overloaded run
  expect(calls).toHaveLength(2)
  expect(calls[1]).not.toHaveProperty('images')
  expect(calls[1].options).toMatchObject({num_predict:1})
+ // Both the picture and its readiness probe stalled. Resume must be explicit.
+ await expect(visionPost(other,'generate',input)).rejects.toThrow('佇列已暫停')
+ expect(calls).toHaveLength(2)
+ resume4B()
  vi.stubGlobal('fetch',async(_:string,init:RequestInit)=>{
   calls.push(JSON.parse(String(init.body)))
   return Response.json({model:other,done:true,eval_count:1,response:'ok'})

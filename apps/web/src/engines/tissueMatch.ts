@@ -12,7 +12,7 @@ export type Spot={name:string;rect:Rect;kind:'label'|'arrow'}
 export type Page={page:number;label:string;title:string;images:{hash:string;spots:Spot[]}[]}
 export type Citation=Pick<Ref,'file'|'book'|'page'|'hash'|'label'>
 export type Library={citations?:Citation[];id:string;scope:string;book:string;file:string;version:string;pack?:string;pages:Page[];refs:Ref[];revision:string}
-export type Match={review?:'ensemble'|'local';consensus?:{score:number;gap:number;votes:number};label:string;page:number;score:number;other:number;votes:number;index:number;rect:Rect;reason:string;ref:string}
+export type Match={evidence?:string;review?:'ensemble'|'local';consensus?:{score:number;gap:number;votes:number};label:string;page:number;score:number;other:number;votes:number;index:number;rect:Rect;reason:string;ref:string}
 export type Finding={citation?:Citation;algorithm?:number;recheck?:Match;id:string;scope:string;fingerprint:string;specimen:string;library:string;match?:Match;reason:string;targets:Target[];seconds:number}
 
 export const fields:Rect[]=[{u:0,v:0,w:1,h:1},{u:.15,v:.15,w:.7,h:.7},
@@ -123,7 +123,10 @@ export function rank(views:View[],refs:Ref[],threeSites=false):Match|undefined{
  // only when it independently prefers the same class.
  const best=views.map((v,i)=>({rect:v.rect,score:a.local[i],gap:a.local[i]-Math.max(...[b,...rest].map(t=>t.local[i]))}))
   .filter(v=>v.rect.w<1&&v.gap>.02&&v.score>=.72).sort((x,y)=>y.score-x.score)[0]
- return {label:a.ref.label,page:a.ref.page,ref:a.ref.id,score:a.score,other:b.score,votes,index:a.index,
+ const support=(g:typeof a)=>new Set(refs.filter(r=>labelKey(r.label)===labelKey(g.ref.label)).map(r=>r.book)).size
+ const evidence=[a,b].map(g=>g.ref.label+' '+g.score.toFixed(3)+'（參考 '+support(g)+' 來源 · p.'+g.ref.page+'）').join(' / ')+
+  ' · 差 '+(a.score-b.score).toFixed(3)+' · 全圖與局部特徵各支持 '+winners.map(x=>x.label).join(' / ')+' · 首類 '+votes+'/'+views.length+' 視野'
+ return {evidence,label:a.ref.label,page:a.ref.page,ref:a.ref.id,score:a.score,other:b.score,votes,index:a.index,
   rect:best?.rect||fields[0],reason}
 }
 // The supplemental bank is a second opinion. It can add a new class only

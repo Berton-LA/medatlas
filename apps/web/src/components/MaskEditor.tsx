@@ -18,17 +18,23 @@ const shapes=['矩形','橢圓','多邊形','自由圈選'] as const
 type Tool=typeof shapes[number]|'移動'|'大小'|'平移'|'引線'|'箭尖'
 const len=(a:XY,b:XY)=>Math.hypot(a.u-b.u,a.v-b.v)
 const empty={u:0,v:0}
-export function MaskEditor({s,change,next,points}:{s:Sheet;points:import('../types/models').KnowledgePoint[];change:(r:Sheet)=>void;next:()=>void}){
- const [tool,pick]=useState<Tool>('矩形'),[target,aim]=useState(false),[sel,choose]=useState(''),[multi,add]=useState<string[]>([])
+export function MaskEditor({s,change,next,points,focus}:{focus?:string;s:Sheet;points:import('../types/models').KnowledgePoint[];change:(r:Sheet)=>void;next:()=>void}){
+ const [tool,pick]=useState<Tool>('矩形'),[target,aim]=useState(false),[sel,choose]=useState(focus||''),[multi,add]=useState<string[]>([])
  const [scale,zoom]=useState(1),[pan,shift]=useState(empty),[view,toggle]=useState(0),[trace,draw]=useState<XY[]>([])
  const [note,tell]=useState(''),[ok,confirm]=useState(false),[testing,test]=useState(false)
  const undo=useRef<Mark[][]>([]),redo=useRef<Mark[][]>([]),start=useRef(Date.now())
+ function elapsed(){
+  const now=Date.now(),seconds=Math.max(0,(now-start.current)/1000)
+  start.current=now
+  return (s.elapsed||0)+seconds
+ }
+ const pen=useRef<number|undefined>(undefined)
  const fingers=useRef(new Map<number,XY>()),drag=useRef<XY[]>([]),pinch=useRef(false),host=useRef<SVGSVGElement>(null)
  const src=useURL(s.blob),list=s.marks,m=list.find(x=>x.id===sel),selected=list.filter(x=>x===m||x.group&&m?.group===x.group||addIds(x))
  function addIds(x:Mark){return multi.includes(x.id)}
  function apply(marks:Mark[],remember=true){
   if(remember){undo.current=[...undo.current.slice(-49),list];redo.current=[]}
-  confirm(false);tell('');change({...s,marks,sealed:false,review:undefined})
+  confirm(false);tell('');change({...s,marks,elapsed:elapsed(),sealed:false,sourceReview:false,review:undefined,reviewActions:(s.reviewActions||0)+1})
  }
  function back(reverse=false){
   const [a,b]=reverse?[redo,undo]:[undo,redo],v=a.current.pop()
@@ -99,6 +105,9 @@ export function MaskEditor({s,change,next,points}:{s:Sheet;points:import('../typ
  const select=(id:string)=>{choose(id);aim(false);add([])}
  function press(e:React.KeyboardEvent){
   if(/input|textarea|select/i.test((e.target as Element).tagName))return
+  if(m&&e.key.toLowerCase()==='s')patch({skip:true,ignore:false})
+  if(m&&e.key.toLowerCase()==='r')patch({skip:true,ignore:true})
+  if(m&&e.key.toLowerCase()==='j')choose(list[(list.indexOf(m)+1)%list.length].id)
   if(e.key==='Delete')remove()
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();back(e.shiftKey)}
   if(e.key==='Escape'){draw([]);drag.current=[]}
@@ -117,22 +126,22 @@ export function MaskEditor({s,change,next,points}:{s:Sheet;points:import('../typ
    const reasons=audit(list,s.native?s.checks||[]:boxes)
    if(s.warnings.includes('未重建'))reasons.push('改由 PDF 匯入')
    if(list.some(x=>ready(x)&&x.target&&!x.tip))reasons.push('需在目標範圍內核定箭尖')
-   if(!list.some(ready))reasons.push('沒有已核准答案')
-   if(list.some(x=>!x.skip&&!x.ignore&&!ready(x)))reasons.push('尚有未核准項目')
+   if(!list.some(x=>ready(x)||!x.ignore&&!x.labelOnly))reasons.push('尚無可用遮罩或已核准位置')
+   if(list.some(x=>ready(x)&&x.labelOnly&&!x.tip))reasons.push('位置缺少箭尖')
    if(s.kind==='流程排序'){
     const ns=list.filter(ready).map(x=>x.order)
     if(ns.length>5||ns.length<2||ns.some(x=>!x||x<1)||new Set(ns).size!==ns.length)reasons.push('請設定 2–5 個相異步驟')
    }
    if(reasons.length){tell(reasons.join(' · '));return}
    if(!ok){tell('自動檢查通過，請本人檢查原圖和遮罩，勾選後再儲存。');return}
-   change({...s,sealed:true,elapsed:(Date.now()-start.current)/1000,review:new Date().toISOString()})
-   tell('已核對，可練習')
+   change({...s,sealed:true,sourceReview:true,checks:s.native?s.checks:boxes,elapsed:elapsed(),review:new Date().toISOString()})
+   tell(list.some(ready)?'已核對，可練習。未核准的答案不計分。':'圖面已核對，只能不計分自測')
   }catch{tell('無法完成檢查，請重新選取原檔')}
   finally{test(false)}
  }
  return <fieldset disabled={testing} onKeyDown={press} tabIndex={0}>
  <legend>{s.title} · p.{s.page} · {s.sealed?'已核對':'待核'} · v{s.revision}</legend>
- <div className="oc-row"><select aria-label="卡片類型" value={s.kind} onChange={e=>{confirm(false);change({...s,kind:e.target.value,sealed:false})}}>
+ <div className="oc-row"><select aria-label="卡片類型" value={s.kind} onChange={e=>{confirm(false);change({...s,kind:e.target.value,sealed:false,review:undefined,sourceReview:false,marks:s.marks.map(x=>({...x,verified:false}))})}}>
  {['圖片遮字','段落填空','流程排序','圖表回想'].map(k=><option key={k}>{k}</option>)}</select>
  {[...shapes,'移動','大小','平移','箭尖','引線'].map(k=><button key={k} aria-pressed={tool===k} onClick={()=>{pick(k as Tool);draw([])}}>{k}</button>)}
  {tool==='多邊形'&&<button onClick={()=>finish(trace)} disabled={trace.length<3}>閉合</button>}
@@ -141,15 +150,22 @@ export function MaskEditor({s,change,next,points}:{s:Sheet;points:import('../typ
  <button onClick={()=>toggle((view+1)%3)}>{['看原圖','看遮罩','回編輯'][view]}</button>
  <button onClick={()=>zoom(Math.min(scale*1.5,8))}>放大</button><button onClick={()=>{zoom(1);shift(empty)}}>重置視角</button>
  </div>
- <small>{s.warnings} 選取後拖移或調整大小。按方向鍵微調，雙指平移縮放。引線從標籤拖至箭尖。</small>
+ <small>J 下一項 · S 只遮 · R 駁回 · Ctrl+Z 復原。{s.warnings} 選取後拖移或調整大小。按方向鍵微調，雙指平移縮放。引線從標籤拖至箭尖。</small>
  <div className="oc-stage"><div style={{position:'relative',transform:'translate('+pan.u+'px,'+pan.v+'px) scale('+scale+')'}}>
  <img src={src} alt="編輯圖版" draggable={false}/>
  <svg ref={host} viewBox="0 0 1000 1000" preserveAspectRatio="none" style={{touchAction:'none'}}
- onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);track(e,true)}}
- onPointerMove={e=>track(e)} onPointerCancel={()=>{fingers.current.clear();drag.current=[];draw([]);pinch.current=false}}
+ onPointerDown={e=>{
+  if(e.pointerType==='touch'&&(pen.current!==undefined||Math.max(e.width,e.height)>42))return
+  if(e.pointerType==='pen'){
+   pen.current=e.pointerId;fingers.current.clear();pinch.current=false;drag.current=[]
+  }
+  e.currentTarget.setPointerCapture(e.pointerId);track(e,true)
+ }}
+ onPointerMove={e=>track(e)} onPointerCancel={e=>{if(!fingers.current.has(e.pointerId))return;pen.current=undefined;fingers.current.clear();drag.current=[];draw([]);pinch.current=false}}
  onPointerUp={e=>{
   const f=fingers.current
   if(!f.delete(e.pointerId))return
+  if(e.pointerId===pen.current)pen.current=undefined
   if(pinch.current){if(!f.size)pinch.current=false;return}
   if(tool==='多邊形'){draw([...trace,point(e)]);return}
   if(drag.current.length)finish([...drag.current,point(e)])
@@ -163,8 +179,11 @@ export function MaskEditor({s,change,next,points}:{s:Sheet;points:import('../typ
  </g>)}
  {trace.length>0&&<Glyph b={{...bounds(trace),path:tool==='多邊形'||tool==='自由圈選'?trace:undefined,shape:tool==='橢圓'?tool:undefined}} fill="#fdba7438" stroke="#f59e0b" strokeWidth={4}/>}
  </svg></div></div>
- <div className="oc-row oc-list">{list.map((x,i)=><button key={x.id} aria-pressed={selected.includes(x)} onClick={()=>select(x.id)}>{i+1} {x.ignore?'排除':ready(x)?'✓':x.skip?'僅遮':'待核'} {x.name.slice(0,20)}</button>)}</div>
+ <div className="oc-row oc-list">{list.map((x,i)=><button key={x.id} aria-pressed={selected.includes(x)} onClick={()=>select(x.id)}>{i+1} {x.texture?'紋理？ ':''}{x.ignore?'排除':ready(x)?'✓':x.skip?'僅遮':'待核'} {x.name.slice(0,20)}</button>)}</div>
  {m&&<><div className="oc-row"><small>{m.reason}</small>
+ <small>{m.reason} · {m.tip?'已定位箭尖':'無核准針點'} · {m.target?'有目標區':'無反向區域'}</small>
+ <button onClick={()=>{const {u,v}=m.tip||center(m);const r=host.current?.getBoundingClientRect();zoom(3);shift({u:(.5-u)*3*(r?.width||0)/scale,v:(.5-v)*3*(r?.height||0)/scale})}}>局部放大</button>
+ <button onClick={()=>patch({skip:false,ignore:false})}>撤銷核准</button>
  <input aria-label="核准答案" placeholder="名稱 | 可接受別名" value={m.name} onChange={e=>patch({name:e.target.value,skip:false,ignore:false})}/>
  {points.length>0&&<select aria-label="關聯既有知識點" value={m.concept||''} onChange={e=>patch({concept:e.target.value||undefined})}>
  <option value="">獨立複習或選擇關聯知識點</option>{points.map(p=><option key={p.id} value={p.id}>{p.titleZh||p.titleEn}</option>)}</select>}
@@ -178,7 +197,7 @@ export function MaskEditor({s,change,next,points}:{s:Sheet;points:import('../typ
  <select value="" aria-label="加選" onChange={e=>add([...multi,e.target.value])}><option value="">加選</option>{list.map((x,i)=><option value={x.id} key={x.id}>{i+1}</option>)}</select>
  {[true,false].map(g=><button key={String(g)} onClick={()=>{const group=g?uid():undefined;apply(list.map(x=>selected.includes(x)?{...x,group}:x));add([])}}>{g?'群組':'拆分'}</button>)}
  </div></>}
- <div className="oc-row"><label><input type="checkbox" checked={ok} onChange={e=>confirm(e.target.checked)}/>本人已核對圖版、全部答案與別名、殘字、箭尖及目標</label>
+ <div className="oc-row"><label><input type="checkbox" checked={ok} onChange={e=>confirm(e.target.checked)}/>本人已核對圖版、全部答案與別名、殘字、箭尖及目標（只核准已選考點，其他標籤仍遮住）</label>
  <button className="primary" onClick={check}>修正後重測並儲存</button><button onClick={next}>下一張</button>{note}</div>
  </fieldset>
 }

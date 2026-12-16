@@ -8,9 +8,9 @@ import {event} from './coach'
 import {scheduleKnowledgePointReview} from './srsEngine'
 
 export type Shape=Rect&{shape?:'矩形'|'橢圓'|'多邊形'|'自由圈選';path?:XY[]}
-export type Mark=Shape&{id:string;group?:string;name:string;reason:string;verified?:boolean;skip?:boolean
+export type Mark=Shape&{texture?:boolean;id:string;group?:string;name:string;reason:string;verified?:boolean;skip?:boolean
  target?:Shape;tip?:XY;tail?:XY;labelOnly?:boolean;clue?:string;order?:number;ignore?:boolean;concept?:string}
-export type Sheet={id:string;owner:string;course:string;refs:string[];title:string;page:number;sha:string;version:string;image:string;dh:string
+export type Sheet={detected?:number;reviewActions?:number;sourceReview?:boolean;id:string;owner:string;course:string;refs:string[];title:string;page:number;sha:string;version:string;image:string;dh:string
  blob:Blob;marks:Mark[];checks?:Rect[];revision:number;sealed?:boolean;review?:string;warnings:string;material?:string;spec?:string;kind:string;elapsed?:number;native?:boolean}
 export type RecordRow={id:string;owner:string;title:string;page:number;course:string;sha:string;status:string;reason:string}
 export const owner=()=>getExpectedMaterialAccountKey()||'local'
@@ -75,7 +75,7 @@ export function plan(data:Sheet[],mode:number){
  const cards:Card[]=[]
  let pending=0,missing=0
  for(const s of data){
-  if(!s.sealed||audit(s.marks).length){pending++;continue}
+  if(!s.sealed||audit(s.marks,s.checks).length){pending++;continue}
   const rows=s.marks.filter(ready),seen:Mark[]=[]
   if(mode===2){
    for(let i=0;i<rows.length;i+=5)cards.push({s,items:rows.slice(i,i+5)})
@@ -86,7 +86,7 @@ export function plan(data:Sheet[],mode:number){
    seen.push(m)
    if(mode===3&&!m.target||mode===4&&!rows.some(x=>!same(x,m))){missing++;continue}
    if(mode===5){
-    const peer=data.find(a=>a.sealed&&a.course===s.course&&a.sha!==s.sha&&a.image!==s.image&&a.dh&&s.dh&&!similarHash(a.dh,s.dh)&&!audit(a.marks).length&&a.marks.some(x=>ready(x)&&x.clue&&!same(x,m)))
+    const peer=data.find(a=>a.sealed&&a.course===s.course&&a.sha!==s.sha&&a.image!==s.image&&a.dh&&s.dh&&!similarHash(a.dh,s.dh)&&!audit(a.marks,a.checks).length&&a.marks.some(x=>ready(x)&&x.clue&&!same(x,m)))
     if(!peer||!m.clue){missing++;continue}
     cards.push({s,items:[m],peer,other:peer.marks.find(x=>ready(x)&&x.clue&&!same(x,m))})
    }else cards.push({s,items:[m]})

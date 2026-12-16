@@ -66,6 +66,29 @@ class Media(TestCase):
         with self.assertRaises(ValueError):
             create(self.lib,self.code,'https://example.invalid')
 
+    def test_rescan_does_not_expose_partial_catalog(self):
+        import threading
+        auth=self.login()
+        started=threading.Event()
+        done=[]
+        def load():
+            started.set()
+            done.append(self.client.get('/index/'+self.key,headers=auth))
+        with self.lib.lock:
+            old=self.lib.files
+            self.lib.files={}
+            thread=threading.Thread(target=load)
+            thread.start()
+            started.wait(1)
+            try:
+                thread.join(.25)
+            finally:
+                self.lib.files=old
+        thread.join(4)
+        self.assertEqual(done[0].status_code,200)
+        self.assertEqual(done[0].json().get('revision'),self.rev)
+        self.assertEqual(self.client.get('/api/health',headers=auth).json().get('helper'),'15.7')
+
     def test_ranges(self):
         (self.folder/'play.mp4').write_bytes(bytes(range(90)))
         url='/video/'+self.key

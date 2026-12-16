@@ -15,6 +15,27 @@ async function loopbackPermission(){
 export class VisionTimeout extends Error {}
 let active=false
 const slowUntil=new Map<string,number>()
+const four='qwen3-vl:4b'
+const pausedKey='ma-vision-4b-stalls-v1'
+let localStalls=0
+function stalls(){
+ try{return Number(localStorage.getItem(pausedKey)||0)}catch{return localStalls}
+}
+function record(n:number){
+ localStalls=n
+ try{if(n)localStorage.setItem(pausedKey,String(n));else localStorage.removeItem(pausedKey)}catch{/* local fallback */}
+}
+export const paused4B=()=>stalls()>=2
+export function resume4B(){
+ if(stalls())slowUntil.set(four,Date.now()+180000)
+ record(0)
+}
+export function requireRunner(model:string){
+ if(model===four&&paused4B())throw new ServiceError('4B 連續兩次逾時，圖片佇列已暫停。可改用 2B 重試本張，或稍後恢復 4B。')
+}
+export function noteTimeout(model:string){
+ if(model===four)record(Math.min(2,stalls()+1))
+}
 export async function visionPost(model:string,route:'show'|'generate'|'chat',data:object,signal?:AbortSignal,progress?:(n:number)=>void,queueMs=0){
  if(route==='show'){
   const deadline=AbortSignal.timeout(20000)
@@ -30,11 +51,14 @@ export async function visionPost(model:string,route:'show'|'generate'|'chat',dat
  signal?.throwIfAborted()
  const run=async()=>{
   signal?.throwIfAborted()
+  requireRunner(model)
   const timer=new AbortController()
   const stop=signal?AbortSignal.any([timer.signal,signal]):timer.signal
   const slow=model!=='qwen3-vl:2b'
   const first=slow?150:90
   const expire=(msg:string)=>{
+   if(timer.signal.aborted||signal?.aborted)return
+   noteTimeout(model)
    slowUntil.set(model,Date.now()+180000)
    timer.abort(new VisionTimeout(msg+'，已停止。請先暫停其他模型工作或關閉閒置分頁。'))
   }
@@ -65,8 +89,12 @@ export async function visionPost(model:string,route:'show'|'generate'|'chat',dat
     clearTimeout(idle)
     idle=setTimeout(()=>expire('等待模型輸出超過 '+first+' 秒'),first*1000)
    }
-   return await Promise.race([canceled,sendVision(model,route,{keep_alive:'3m',...data},stop,route==='generate'?tick:undefined)])
+   const reply=await Promise.race([canceled,sendVision(model,route,{keep_alive:'3m',...data},stop,route==='generate'?tick:undefined)])
+   stop.throwIfAborted()
+   if(model===four&&reply?.done&&reply.model===model&&reply.response?.trim())record(0)
+   return reply
   }finally{
+   if(model===four&&signal?.aborted)slowUntil.set(model,Date.now()+180000)
    stop.removeEventListener('abort',cancel)
    clearTimeout(idle);clearTimeout(hard)
   }

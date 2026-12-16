@@ -30,8 +30,8 @@ function secondary(r:number,g:number,b:number){
  if(r<82&&b-r>42&&b-g>25&&b>100)return 12
  return 0
 }
-function parts({data,width:w,height:h}:PixelFrame,arrows:SlideArrow[],second:boolean){
- const palette=second?secondary:color
+function parts({data,width:w,height:h}:PixelFrame,arrows:SlideArrow[],second:boolean,black=false){
+ const palette=black?(r:number,g:number,b:number)=>Math.max(r,g,b)<96&&Math.max(r,g,b)-Math.min(r,g,b)<45?1:0:second?secondary:color
  const mask=new Uint8Array(w*h),queue=new Int32Array(w*h)
  for(let i=0;i<mask.length;i++)mask[i]=palette(data[4*i],data[4*i+1],data[4*i+2])
  for(const a of arrows){
@@ -90,10 +90,10 @@ function boxedInitial({width:w,height:h,data}:PixelFrame,p:Part){
 
 // Join baseline-aligned glyphs. Include ascenders, detached marks, punctuation
 // and shadows in each cover. Separate rows avoid hiding tissue between labels.
-function regions(frame:PixelFrame,arrows:SlideArrow[],second=false){
+function regions(frame:PixelFrame,arrows:SlideArrow[],second=false,black=false){
  const {width:w,height:h}=frame
  if(w<1||h<1||w*h>1800*1800||frame.data.length!==w*h*4)throw Error('invalid frame')
- const list=parts(frame,arrows,second).sort((a,b)=>a.x-b.x)
+ const list=parts(frame,arrows,second,black).sort((a,b)=>a.x-b.x)
  const rows:{box:Part;glyphs:Part[];size:number}[]=[]
  for(const p of list){
   const d=height(p)
@@ -142,6 +142,11 @@ function union(a:PracticeMask,b:PracticeMask){
  return {u,v,w:Math.max(a.u+a.w,b.u+b.w)-u,h:Math.max(a.v+a.h,b.v+b.h)-v}
 }
 
+// An independent dark-ink pass for the review surface. Isolate short keys
+// that the color pass may have joined to a large stained patch.
+export function darkLabels(f:PixelFrame){
+ return regions(f,[],false,true).filter(g=>g.glyphs.length>=2&&g.normal.h<.15).map(g=>g.normal)
+}
 export function printedMasks(frame:PixelFrame,arrows:SlideArrow[]=[]):PracticeMask[]{
  return regions(frame,arrows).map(r=>r.normal)
 }
