@@ -33,7 +33,12 @@ export async function install(signal:AbortSignal,file?:File){
  await verify(blob);signal.throwIfAborted()
  await models.put({id:weights,blob})
 }
-async function model(){
+let preparing:Promise<ort.InferenceSession>|undefined
+function model(){
+ if(!preparing)preparing=loadModel().finally(()=>{preparing=undefined})
+ return preparing
+}
+async function loadModel(){
  if(session)return session
  const local=await models.get(weights)
  if(!local)throw Error('請先準備模型')
@@ -58,9 +63,11 @@ async function describe(img:ImageBitmap,rects:Rect[],signal:AbortSignal,masks:Re
   const x=ctx.getImageData(0,0,n,n).data,data=new Float32Array(3*size)
   for(let c=0;c<3;c++)for(let i=0;i<size;i++)data[c*size+i]=(x[i*4+c]/255-[.485,.456,.406][c])/[.229,.224,.225][c]
   const t=new ort.Tensor('float32',data,[1,3,n,n])
-  const y=await net.run({pixel_values:t})
-  try{out.push({rect,vec:vector(y.last_hidden_state.data as Float32Array)})}
-  finally{t.dispose();Object.values(y).forEach(v=>v.dispose())}
+  try{
+   const y=await net.run({pixel_values:t})
+   try{signal.throwIfAborted();out.push({rect,vec:vector(y.last_hidden_state.data as Float32Array)})}
+   finally{Object.values(y).forEach(v=>v.dispose())}
+  }finally{t.dispose()}
   await new Promise(r=>setTimeout(r,0))
  }
  return out
@@ -95,13 +102,32 @@ export async function indexBook(file:File,images:Spec[],signal:AbortSignal,progr
  await citations.bulkPut(matched)
  return lib
 }
+// Reuse only completed, ungraded findings for identical pixels, annotations and
+// reference revision. No source image, GPU tensor or approved score in this cache.
+const recent=new WeakMap<Library,Map<string,Pick<Finding,'match'|'citation'|'targets'|'recheck'|'reason'>>>()
 export async function scan(s:Spec,lib:Library,signal:AbortSignal,f:Finding){
+ signal.throwIfAborted()
  const blob=s.imageBlob!,hash=await sha(blob)
  if(!allowedImage(s)||s.sha256?.toLowerCase()!==hash)throw Error('原圖版本或用途不符')
+ signal.throwIfAborted()
+ const key=JSON.stringify([weights,lib.revision,s.id,hash,fingerprint(s),s.hasEmbeddedAnswerText,s.answerMaskConfirmed,s.isReferenceOnly,s.spotterSafety,s.annotations,s.updatedAt])
+ const pool=recent.get(lib)??new Map()
+ recent.set(lib,pool)
+ const saved=pool.get(key)
+ if(saved){Object.assign(f,structuredClone(saved));return}
+ await infer(s,lib,signal,f,blob,hash)
+ signal.throwIfAborted()
+ if(pool.size>=48)pool.delete(pool.keys().next().value!)
+ const {match,citation,targets,recheck,reason}=f
+ pool.set(key,structuredClone({match,citation,targets,recheck,reason}))
+}
+async function infer(s:Spec,lib:Library,signal:AbortSignal,f:Finding,blob:Blob,hash:string){
  const img=await createImageBitmap(blob),original=new Image(),src=URL.createObjectURL(blob)
  try{
   original.src=src;await original.decode()
-  const {frame,result}=inspectFrame(s,original),q=texture(frame,fields[0])
+  // Keep the embedding preprocessing matched to the frozen reference vectors.
+  // Display-only letter heuristics are deliberately not diagnostic features.
+  const {frame,result}=inspectFrame(s,original,undefined,false),q=texture(frame,fields[0])
   if((isHeld(result.issue)&&!safeForNewTarget(s))||s.spotterSafety?.safe===false||q.contrast<7||Math.min(img.width,img.height)<190){
    f.reason='請檢查遮罩、影像品質及解析度';return
   }

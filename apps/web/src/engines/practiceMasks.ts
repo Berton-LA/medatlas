@@ -146,6 +146,38 @@ export function printedMasks(frame:PixelFrame,arrows:SlideArrow[]=[]):PracticeMa
  return regions(frame,arrows).map(r=>r.normal)
 }
 
+// Detect a free-standing printed P or T by the cap, stem and lower negative space.
+// Work on source pixels alone. The system's A–E markers are drawn after the audit.
+export function initials(f:PixelFrame){
+ const out:PracticeMask[]=[]
+ for(const p of parts(f,[],false)){
+  const w=width(p),h=height(p)
+  if(h<10||w/h<.35||w/h>1.12)continue
+  const rows=Array(h).fill(0),cols=Array(w).fill(0)
+  // Flat printed ink and clear space on both sides distinguish a glyph from
+  // a curved cell edge or a highlight embedded in a stained cell cluster.
+  let end=0,side=0,count=0,flat=0
+  const band=Math.max(2,Math.round(w*.24))
+  for(let y=p.y;y<p.b;y++)for(let x=p.x-band;x<p.r+band;x++){
+   if(x<0||x>=f.width||x>=p.x&&x<p.r)continue
+   const k=(y*f.width+x)*4
+   if(color(f.data[k],f.data[k+1],f.data[k+2])===p.ink)side++
+  }
+  if(side>h*band*.18)continue
+  for(let i=0;i<h;i++)for(let j=0;j<w;j++){
+   const k=((p.y+i)*f.width+p.x+j)*4
+   if(color(f.data[k],f.data[k+1],f.data[k+2])===p.ink){
+    rows[i]++;cols[j]++;count++
+    if([0,1,2].every(z=>Math.abs(f.data[k+z]-f.data[k+z+4])<5&&Math.abs(f.data[k+z]-f.data[k+z+4*f.width])<5))flat++
+    if(i>h*.72&&j>w*.74)end++
+   }
+  }
+  if(h>=17&&flat<count*.22||end>.019*w*h||Math.max(...rows.slice(0,Math.ceil(.22*h)))<.64*w||Math.max(...cols.slice(0,Math.ceil(.67*w)))<.9*h)continue
+  const x=Math.max(0,p.x-3),y=Math.max(0,p.y-3)
+  out.push({u:x/f.width,v:y/f.height,w:(Math.min(f.width,p.r+3)-x)/f.width,h:(Math.min(f.height,p.b+3)-y)/f.height})
+ }
+ return out
+}
 export type AuditIssue='textPage'|'missing'|'overlap'|'excess'|'check'|'ok'|'error'
 export type AuditResult={issue:AuditIssue;coverage:number;masks:PracticeMask[];arrows:SlideArrow[];extra:number;
  beforeCoverage?:number;split?:number;trimmed?:number;added?:number;retry?:boolean;failure?:'invalidMask'|'decode'|'timeout'|'frame'|'dense'|'analysis'}

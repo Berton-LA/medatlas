@@ -59,6 +59,7 @@ export function targetsFor(s:Spec,questions:Question[],points:Point[],frame:Pixe
   const match=verified.find(p=>Math.hypot(a.u-p.u,a.v-p.v)<.018&&(!a.number||!p.number||p.number===a.number))
   return {kind:'original',u:a.u,v:a.v,number:a.number||match?.number,revision:match?.revision,answer:match?.answer}
  })
+ if(verified.length&&found.some(t=>!t.answer))return verified
  if(found.length)return found
  if(verified.length)return verified
  if(!['histology','pathology'].includes(s.courseId))return []

@@ -1,4 +1,4 @@
-import {rank,unit,type View,type Ref,type Match} from './tissueMatch'
+import {rank,type View,type Ref,type Match} from './tissueMatch'
 import {smearCells} from './cellFocus'
 import type {Rect} from './atlasTargets'
 import type {PixelFrame} from './slideMarks'
@@ -24,8 +24,14 @@ export function centered(views:View[],refs:Ref[]){
   n++
  }
  function center(v:View){
-  const x=v.vec.map((a,i)=>a-avg[i]/n)
-  return {...v,vec:new Float32Array([...unit(x.slice(0,384)),...unit(x.slice(384))])}
+  const x=new Float32Array(768)
+  for(let i=0;i<x.length;i++)x[i]=v.vec[i]-avg[i]/n
+  for(const head of [x.subarray(0,384),x.subarray(384)]){
+   const len=Math.hypot(...head)
+   if(!Number.isFinite(len)||len<=1e-8)throw Error('特徵失效')
+   for(let j=0;j<head.length;j++)head[j]/=len
+  }
+  return {...v,vec:x}
  }
  return {z:views.map(center),bank:refs.map(r=>({...r,views:r.views.map(center)}))}
 }

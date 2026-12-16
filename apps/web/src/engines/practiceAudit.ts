@@ -1,7 +1,7 @@
 import type {LabSlideSpecimen as Spec} from '../types/labModels'
 import {ospeCourses} from './ospeCourses'
 import {withPointers} from './practicePointers'
-import {analyzePractice,type AuditIssue,type AuditResult} from './practiceMasks'
+import {initials,analyzePractice,type AuditIssue,type AuditResult} from './practiceMasks'
 import {slideFrame,findArrows} from './slideMarks'
 
 export const labels:Record<AuditIssue,string>={
@@ -19,13 +19,21 @@ class InspectionError extends Error{
 }
 export type Row={n:number;issue:AuditIssue;coverage:number;maskCount:number;arrows:number;extra:number;
  beforeCoverage?:number;split?:number;trimmed?:number;added?:number;retry?:boolean;failure?:Failure}
-export function inspectFrame(s:Spec,img:HTMLImageElement,focus?:number[]){
+export function inspectFrame(s:Spec,img:HTMLImageElement,focus?:number[],displayAudit=true){
  for(const size of [1800,1200,720,360]){
   let frame
   try{frame=slideFrame(img,size)}catch{throw new InspectionError('frame')}
   try{
    const detected=ospeCourses[s.courseId].arrows?findArrows(frame,!focus&&!s.isReferenceOnly):[]
    const audit=analyzePractice(s,frame,detected,focus)
+   for(const m of displayAudit?initials(frame):[]){
+    if(audit.masks.some(a=>a.u<=m.u&&a.v<=m.v&&a.u+a.w>=m.u+m.w&&a.v+a.h>=m.v+m.h))continue
+    audit.masks.push(m);audit.extra++;audit.coverage+=100*m.w*m.h
+    if(audit.issue==='ok'||audit.issue==='check'){
+     const hit=(x:number,y:number)=>x>=m.u&&x<=m.u+m.w&&y>=m.v&&y<=m.v+m.h
+     audit.issue=audit.arrows.some(a=>hit(a.u,a.v))||focus&&hit(focus[0],focus[1])?'overlap':audit.coverage>=48||audit.masks.length>100?'excess':'check'
+    }
+   }
    if(s.courseId==='physiology'&&audit.issue==='textPage'&&frame.data.some((v,i)=>i%4===0&&v<120))audit.issue='check'
    const result=focus||!ospeCourses[s.courseId].arrows?audit:withPointers(frame,audit)
    if(size===1800)return {frame,result}

@@ -15,8 +15,18 @@ async function loopbackPermission(){
 export class VisionTimeout extends Error {}
 let active=false
 const slowUntil=new Map<string,number>()
-export async function visionPost(model:string,route:'show'|'generate'|'chat',data:object,signal?:AbortSignal,progress?:(n:number)=>void){
- if(route==='show')return sendVision(model,route,data,signal)
+export async function visionPost(model:string,route:'show'|'generate'|'chat',data:object,signal?:AbortSignal,progress?:(n:number)=>void,queueMs=0){
+ if(route==='show'){
+  const deadline=AbortSignal.timeout(20000)
+  const stop=signal?AbortSignal.any([signal,deadline]):deadline
+  let reject!:(reason:unknown)=>void
+  const aborted=new Promise<never>((_,fail)=>{reject=fail})
+  const cancel=()=>reject(deadline.aborted?new VisionTimeout('模型檢查逾時，可重試連線'):stop.reason)
+  stop.addEventListener('abort',cancel,{once:true})
+  if(stop.aborted)cancel()
+  try{return await Promise.race([sendVision(model,route,data,stop),aborted])}
+  finally{stop.removeEventListener('abort',cancel)}
+ }
  signal?.throwIfAborted()
  const run=async()=>{
   signal?.throwIfAborted()
@@ -66,6 +76,21 @@ export async function visionPost(model:string,route:'show'|'generate'|'chat',dat
   if(active)throw new ServiceError('本機模型正在處理上一張圖，請稍後重試。')
   active=true
   try{return await run()}finally{active=false}
+ }
+ // Only an explicit interactive request may wait. A bulk job must not
+ // silently line up a queue of images behind a different tab.
+ if(queueMs>0){
+  const deadline=AbortSignal.timeout(Math.min(12000,queueMs))
+  const wait=signal?AbortSignal.any([signal,deadline]):deadline
+  let started=false
+  try{
+   return await locks.request('medatlas-vision-11435',{signal:wait},async()=>{
+    wait.throwIfAborted();started=true;return run()
+   })
+  }catch(e){
+   if(!started&&deadline.aborted)throw new VisionTimeout('其他分頁仍在判讀，排隊已超時，本張圖片尚未送出。')
+   throw e
+  }
  }
  return locks.request('medatlas-vision-11435',{ifAvailable:true},lock=>{
   if(!lock)throw new ServiceError('本機模型正在處理另一張圖。請先停止其他分頁的判讀或稍後重試。')

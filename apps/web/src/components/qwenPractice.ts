@@ -98,11 +98,18 @@ export async function localAnswer(model:LocalModel,input:Inputs,img:HTMLImageEle
  const timeout=AbortSignal.timeout(240000)
  const combined=AbortSignal.any([signal,timeout])
  try{
-  await checkLocal(model,combined)
+  try{await checkLocal(model,combined)}
+  catch(e){
+   combined.throwIfAborted()
+   if(!(e instanceof ServiceError)||!e.message.includes('無法連到本機'))throw e
+   await new Promise(resolve=>setTimeout(resolve,450))
+   combined.throwIfAborted()
+   await checkLocal(model,combined)
+  }
   combined.throwIfAborted()
   const payload=slidePayload(img,masks,targets,true,useText,edge)
   progress?.(0)
-  const reply=await visionPost(model,'generate',request(payload,useText,s,edge===512),combined,progress)
+  const reply=await visionPost(model,'generate',request(payload,useText,s,edge===512),combined,progress,progress?12000:0)
   combined.throwIfAborted()
   if(account!==getExpectedMaterialAccountKey())throw Error('帳號已變更')
   blind?.timing?.((reply.load_duration||0)/1e6,(reply.prompt_eval_duration||0)/1e6,(reply.eval_duration||0)/1e6)
@@ -148,6 +155,7 @@ async function one(card:Card,scope:Scope,model:LocalModel,signal:AbortSignal){
   clearTimeout(timer)
   signal.throwIfAborted()
   const input=inspectCard(card,img,scope)
+  if(input.targets.length&&input.targets.every(t=>t.answer?.trim()))return 'cached' as const
   if(input.blocked)return 'skipped' as const
   return (await localAnswer(model,{...input,useText:scope.useText},img,signal)).source
  }finally{

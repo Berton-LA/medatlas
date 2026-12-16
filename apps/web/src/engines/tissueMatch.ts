@@ -77,7 +77,9 @@ export function excludeRefs(lib:Library,hash:string,dhash:string){
 export function unit(x:Vec){
  const len=Math.hypot(...x)
  if(!Number.isFinite(len)||len<=1e-8)throw Error('特徵失效，請更換圖片')
- return x.map(n=>n/len)
+ const normalized=new Float32Array(x.length)
+ for(let i=0;i<x.length;i++)normalized[i]=x[i]/len
+ return normalized
 }
 export function vector(tokens:Vec){
  if(tokens.length!==257*384)throw Error('模型特徵維度不符')
