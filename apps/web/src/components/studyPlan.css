@@ -1,0 +1,16 @@
+.agenda {min-width:0;overflow-wrap:anywhere}
+.agenda .row,.agenda .row-between,.agenda-head,.agenda-date,.agenda-line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.agenda-head,.agenda-date,.agenda-line{justify-content:space-between}
+.agenda button,.agenda select,.agenda input:not([type=checkbox]),.agenda summary{min-height:36px;cursor:pointer;font:inherit;max-width:100%}
+.agenda select,.agenda input:not([type=checkbox]){border:1px solid #96acbd;border-radius:8px;background:transparent;color:inherit;padding:5px}
+.agenda-head{background:#eaf4f4;color:#123948;padding:12px 16px;border-radius:12px}
+.agenda-head button,.agenda-date button{border:none;background:transparent;text-align:left;color:#126569;font-weight:600}
+.agenda button[aria-pressed=true]{background:#184964;color:white}
+.agenda-list{position:relative;max-height:min(58vh,500px);overflow:auto;border-top:1px solid #cad9de}
+.agenda-line{padding:10px 8px;border-bottom:1px solid #96acbd55}
+.agenda-line>div,.agenda-line label{flex:1 1 230px}
+.agenda-line small{display:block;opacity:.82}
+.agenda-line[data-exam=true]{border-left:4px solid #ce8634;background:#eea83612}
+.agenda-date{background:#edf3f8;color:#123948;padding:3px 8px;position:sticky;top:0;z-index:1}
+.agenda .agenda-note{opacity:1;padding:4px 0;font-size:.9em}
+.agenda label:has(:checked[type=checkbox]){opacity:.62;text-decoration:line-through}

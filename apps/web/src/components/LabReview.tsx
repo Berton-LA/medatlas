@@ -1,3 +1,4 @@
+import {eligiblePoints,checkedMasks} from '../engines/labReview'
 import {VisionHelp} from './VisionHelp'
 import {discover,markedView,relocated} from './spotterCheck'
 import {getExpectedMaterialAccountKey} from '../engines/driveAction'
@@ -124,18 +125,21 @@ export function LabReview(props:Props){
  const retry=range.filter(a=>errors.includes(a.id))
   const verifiedPts = points.filter((p) => p.verificationStatus === 'verified' && p.imageVersionHash === s.sha256);
   const blockers: string[] = [];
+  const usable = eligiblePoints(s,points)
+  if (!checkedMasks(s)) blockers.push('請確認遮罩有效，無字圖片也需確認')
+  if (verifiedPts.length && !usable.length) blockers.push('請核對圖片版本、針尖位置、倍率與遮罩，確認後重新儲存')
   if (!allowedImage(s)) blockers.push('此圖為參考圖／答案表或缺少版本雜湊，不可進入正式出題');
   if (verifiedPts.length === 0) blockers.push('尚未有已核對的針點（請勾選既有待核或新增候選針點）');
   if(!safeForNewTarget(s)) {
     blockers.push('請核對原圖標字、舊箭頭與遮罩；無法安全遮蓋時請勿通過');
   }
-  const examReady = blockers.length === 0 && s.verificationStatus === 'mask_confirmed_exam_ready';
+  const examReady = usable.length > 0;
 
   return <details className="card-subtle stack-sm" open>
   <summary style={{cursor:'pointer',minHeight:44,display:'flex',alignItems:'center',flexWrap:'wrap',gap:8}}>
     <strong>一站式核對 · 自動遮罩與延伸針點</strong>
     <span className={`badge ${examReady ? 'badge-ok' : 'badge-warn'}`}>
-      {examReady ? `可正式出題（已核 ${verifiedPts.length} 點）` : '尚不能正式出題'}
+      {examReady ? `正式跑台可用 ${usable.length} 點` : '待核對 · 可先試用圖庫練習'}
     </span>
     <span className="small muted">原有待核對 {pending.length} · 新候選 {pins.length} · 已選 {queue.length} 張</span>
   </summary>
@@ -149,8 +153,8 @@ export function LabReview(props:Props){
     }}
   >
     <div>
-      <strong>{examReady ? '出題狀態：已通過本人核對' : '為何尚不能出題：'}</strong>
-      {examReady ? '此切片已具核對針點與遮罩確認，已納入正式 OSPE 範圍。' : blockers.join('；')}
+      <strong>{examReady ? '出題狀態：已通過本人核對' : '正式計分前需核對：'}</strong>
+      {examReady ? '請到正式跑台選「已核對針點」，單一構造即可出題。' : blockers.join('；')}
     </div>
     {!examReady && (
       <div className="muted" style={{ marginTop: 4 }}>

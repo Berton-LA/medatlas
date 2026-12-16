@@ -129,8 +129,13 @@ export async function recordIfLearning<T>(sandbox:boolean,write:(v:T)=>Promise<v
 }
 
 export const namesOf=(p:Point)=>[structureKey(p),p.nameEn,p.nameZh,...p.aliases].filter(Boolean).map(norm)
+export function checkedMasks(s:Spec){
+ const masks=s.annotations.filter(a=>a.kind==='answer_mask')
+ return !!s.answerMaskConfirmed&&(!s.hasEmbeddedAnswerText||masks.length>0)&&
+   masks.every(a=>validBox({u:a.u,v:a.v,w:a.w||0,h:a.h||0}))
+}
 export function eligiblePoints(s:Spec,all:Point[]){
- if(!safeForNewTarget(s)||s.verificationStatus!=='mask_confirmed_exam_ready'||!s.answerMaskConfirmed)return []
+ if(!safeForNewTarget(s)||s.verificationStatus!=='mask_confirmed_exam_ready'||!checkedMasks(s))return []
  return all.filter(p=>p.courseId===s.courseId&&p.specimenId===s.id&&p.imageVersionHash===s.sha256&&
   p.verificationStatus==='verified'&&!p.needsHigherMagOriginal&&!!(p.nameEn.trim()||p.nameZh.trim())&&
   p.points.length>0&&p.points.every(t=>validPin(t)&&!maskBlocks(s,t)))

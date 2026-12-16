@@ -66,6 +66,8 @@ export default function App() {
   const [tab, setTab] = useState<NavTab>('home');
   const [labInitialTab, setLabInitialTab] = useState<'mus' | 'int' | 'immuno'>('mus');
   const [labReturnTab, setLabReturnTab] = useState<'home' | 'courses' | 'lab_center' | 'reader' | 'qbank' | null>(null);
+  const [agendaCourse,setAgendaCourse]=useState<import('./types/labModels').LabCourseId>()
+  const [agendaSearch,setAgendaSearch]=useState('')
   const [labCenterSubTab, setLabCenterSubTab] = useState<LabCenterSubTab>('import_drive');
   const [qbankInitialMode, setQbankInitialMode] = useState<
     'study' | 'mock_exam' | 'wrong_review' | 'analytics'
@@ -477,7 +479,7 @@ export default function App() {
           <button
             id="nav-tab-courses"
             className={`nav-tab ${tab === 'courses' ? 'active' : ''}`}
-            onClick={() => setTab('courses')}
+            onClick={() => {setAgendaSearch('');setTab('courses')}}
           >
             <Library size={16} /> 課程知識庫
           </button>
@@ -539,6 +541,11 @@ export default function App() {
       <main className="main-content">
         {tab === 'home' && (
           <HomeDashboard
+            goStudy={(query,lab)=>{
+              setAgendaCourse(lab)
+              if(lab){setLabCenterSubTab('gallery');setTab('lab_center')}
+              else {setAgendaSearch(query);setTab('courses')}
+            }}
             settings={settings}
             knowledgePoints={knowledgePoints}
             materials={materials}
@@ -569,6 +576,7 @@ export default function App() {
               setTab('labs');
             }}
             onOpenLabCenter={(sub) => {
+              setAgendaCourse(undefined)
               setLabCenterSubTab(sub);
               setTab('lab_center');
             }}
@@ -578,6 +586,7 @@ export default function App() {
 
         {tab === 'courses' && (
           <CourseKnowledgeBase
+            initialSearch={agendaSearch}
             isOnline={isOnline}
             materials={materials}
             versions={versions}
@@ -608,6 +617,7 @@ export default function App() {
 
         {tab === 'lab_center' && (
           <MedicalLabCenter
+            initialCourse={agendaCourse}
             isOnline={isOnline}
             initialSubTab={labCenterSubTab}
             moexQuestions={questions}

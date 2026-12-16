@@ -3,7 +3,6 @@ import {
   Play,
   Clock,
   BookOpen,
-  Calendar,
   Award,
   Sparkles,
   CheckCircle2,
@@ -26,10 +25,12 @@ import type {
 } from '../types/labModels';
 import { computeLabWeaknessAnalytics } from '../engines/labAtlasEngine';
 import { db } from '../db/medatlasDb';
+import { StudyPlan, type GoStudy } from './StudyPlan';
 import { WindowsPairing } from './WindowsPairing';
 import { googleAuthManager } from '../engines/googleAuthManager';
 
 interface Props {
+  goStudy?:GoStudy;
   settings: AppSettings;
   knowledgePoints: KnowledgePoint[];
   materials: Material[];
@@ -52,7 +53,7 @@ const STANDARD_STEPS = [
 ];
 
 export const HomeDashboard: React.FC<Props> = ({
-  settings,
+  settings,goStudy,
   knowledgePoints,
   materials,
   srsStates,
@@ -166,6 +167,7 @@ export const HomeDashboard: React.FC<Props> = ({
         </div>
       </section>
 
+      <StudyPlan go={goStudy} minutes={targetSec/60}/>
       {/* Daily Study Rhythm & Non-blocking Timer */}
       <section className="card stack-md">
         <div className="row-between">
@@ -304,16 +306,7 @@ export const HomeDashboard: React.FC<Props> = ({
           <span className="small muted">先閉卷回想，再做同考點未見變化題</span>
         </div>
 
-        <div className="card stack-sm">
-          <div className="row-between">
-            <span className="small muted">最近考試範圍</span>
-            <Calendar size={16} color="var(--brand-mist)" />
-          </div>
-          <div className="metric-value" style={{ fontSize: '1.25rem' }}>
-            大二下期中考
-          </div>
-          <span className="small muted">INT · 微免 · MUS 同步累積醫學（一/二）</span>
-        </div>
+
 
         <div className="card stack-sm">
           <div className="row-between">

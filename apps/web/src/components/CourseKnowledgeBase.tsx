@@ -68,6 +68,7 @@ import {
 } from '../db/medatlasDb';
 
 interface Props {
+  initialSearch?:string;
   isOnline: boolean;
   materials: Material[];
   versions: MaterialVersion[];
@@ -89,6 +90,7 @@ interface Props {
 }
 
 export const CourseKnowledgeBase: React.FC<Props> = ({
+  initialSearch,
   isOnline,
   materials,
   versions,
@@ -104,7 +106,7 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
   onGoToSync,
 }) => {
   const [selectedCourse, setSelectedCourse] = useState<DriveCourseBucket>('IMMUNO_MICRO');
-  const [activeSubView, setActiveSubView] = useState<'unit_graph' | 'course_home' | 'fulltext_search'>('unit_graph');
+  const [activeSubView, setActiveSubView] = useState<'unit_graph' | 'course_home' | 'fulltext_search'>(initialSearch?'fulltext_search':'unit_graph');
 
   // Shared live Google Drive readonly OAuth snapshot (from global GoogleAuthManager)
   const [authSnap, setAuthSnap] = useState<AuthChannelSnapshot>(
@@ -144,8 +146,8 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
   const [recallRevealed, setRecallRevealed] = useState<Record<string, boolean>>({});
 
   // Full-text bilingual + medical synonym search across ALL indexed real materials
-  const [searchQuery, setSearchQuery] = useState('TAP1/2 Ii CD74 CLIP HLA-DM');
-  const [searchAllCourses, setSearchAllCourses] = useState(false);
+  const [searchQuery, setSearchQuery] = useState(initialSearch||'TAP1/2 Ii CD74 CLIP HLA-DM');
+  const [searchAllCourses, setSearchAllCourses] = useState(!!initialSearch);
 
   // Manual override modal state (`${unitId}::${stage}`)
   const [editingTarget, setEditingTarget] = useState<{ unitId: string; node: ResolvedDynamicUnitNode } | null>(null);

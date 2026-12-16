@@ -16,15 +16,17 @@ import {letter,type Target} from '../engines/practiceTargets'
 import {canPractice,groupNumbers,usableDraft,type SessionKey} from '../engines/slidePractice'
 import {drafts} from '../engines/slidePractice'
 
-type Props={points?:LabExtendedSpotterPoint[];inventory?:Inventory|null;mode:'free'|'ai';specimens:Spec[];questions:LabOspeQuestion[];answerSheet?:SessionKey;exit:()=>void}
+type Props={fromGallery?:boolean;points?:LabExtendedSpotterPoint[];inventory?:Inventory|null;mode:'free'|'ai';specimens:Spec[];questions:LabOspeQuestion[];answerSheet?:SessionKey;exit:()=>void}
 
-export function SlidePractice({points=[],inventory,mode,specimens,questions,answerSheet,exit}:Props){
+export function SlidePractice({fromGallery=false,points=[],inventory,mode,specimens,questions,answerSheet,exit}:Props){
+ const top=useRef<HTMLElement>(null)
+ useEffect(()=>{if(fromGallery)top.current?.scrollIntoView?.({block:'start'})},[fromGallery])
  const pool=useMemo(()=>specimens.filter(canPractice),[specimens])
  const [prepared,setPrepared]=useState<{pool:Spec[];cards:Card[];error:string}>()
  const loading=prepared?.pool!==pool
  const cards=loading?[]:prepared.cards
  const error=loading?'':prepared.error
- const [deck,start]=useState<Card[]>([]),[i,go]=useState(0)
+ const [deck,start]=useState<Card[]>(()=>fromGallery&&mode==='free'?pool.map(s=>({s})):[]),[i,go]=useState(0)
  const [limit,setLimit]=useState(30),[unit,setUnit]=useState(''),[random,shuffle]=useState(true)
  const [skipped,skip]=useState(0)
  const ai=mode==='ai'
@@ -56,11 +58,11 @@ export function SlidePractice({points=[],inventory,mode,specimens,questions,answ
   }
   go(0);skip(0);start(list)
  }
- const title=ai?'AI 模擬 · 待核對':'全圖庫自由練習'
- return <section className="card stack-md">
+ const title=fromGallery?'圖庫遮字練習':ai?'AI 模擬 · 待核對':'全圖庫自由練習'
+ return <section className="card stack-md" ref={top} style={{scrollMarginTop:90}}>
   <div className="row-between" style={{flexWrap:'wrap',gap:8}}>
    <h2 className="section-title">{title}</h2>
-   <button className="btn" onClick={exit}>返回跑台設定</button>
+   <button className="btn" onClick={exit}>{fromGallery?'返回切片圖庫':'返回跑台設定'}</button>
   </div>
   <small>{ai?'只練習已篩選的本機草稿。模型可能判錯，請以教材為準。':'同圖多支箭頭一起作答。沒有原始箭頭時，優先標出已核對的構造，其次標出組織觀察區。'} 按「查看對照」後仍保留遮罩，另按「顯示原圖標字」才揭露原圖。自由練習不計分。</small>
   {!!deck.length&&skipped>0&&<small role="status">已自動略過 {skipped} 張疑似大綱或空白頁。可在全圖庫遮罩檢查中對照原圖。</small>}
@@ -88,7 +90,7 @@ export function SlidePractice({points=[],inventory,mode,specimens,questions,answ
    <button className="btn" onClick={finish}>重新設定</button>
   </div>:<>
    <div className="row-between"><strong>{ai?'候選':'圖片'} {i+1} / {deck.length}</strong>
-    <button className="btn btn-sm" onClick={finish}>結束本輪</button>
+    <button className="btn btn-sm" onClick={fromGallery?exit:finish}>結束本輪</button>
    </div>
    {round&&<div className="row-between"><small>Gemini 自動判讀已啟用 · 本機每日上限 {round.limit} 次</small>
     <button className="btn btn-sm" onClick={()=>pair(undefined)}>關閉自動判讀</button></div>}

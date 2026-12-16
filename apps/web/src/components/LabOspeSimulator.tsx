@@ -1,4 +1,4 @@
-import {supportsOspe} from '../engines/ospeCourses'
+import {practiceImage,supportsOspe} from '../engines/ospeCourses'
 import {ExplanationCard,stationLesson} from './ExplanationCard'
 import { alternatives,eligiblePoints,namesOf,safeForNewTarget,independentGroups, maskBlocks, recordIfLearning } from '../engines/labReview'
 import { allowedSub, validBox, HISTO_TOPICS, matchesTopic, validPin, validRegion } from '../engines/ospeScope';
@@ -141,6 +141,7 @@ function StationReview({s,r}:{s:LabSlideSpecimen;r:OspeReviewSnapshot}){
 }
 
 const DRILL_MODE_LABELS: Record<OspePracticeDrillMode, string> = {
+  verified_pins: '已核對針點',
   original_exam: '原題模式',
   same_image_alt_structure: '同圖換構造',
   reverse_locate: '反向定位 · 看名稱點位置',
@@ -236,7 +237,8 @@ export const LabOspeSimulator: React.FC<Props> = ({
 }) => {
   // Configurable OSPE parameters
   const [mode, setMode] = useState<'ospe_practice' | 'ospe_exam'>('ospe_practice');
-  const [drillMode, setDrillMode] = useState<OspePracticeDrillMode>('original_exam');
+  const [manualDrill, setDrillMode] = useState<OspePracticeDrillMode | null>(null)
+  const drillMode=manualDrill ?? (questions.length ? 'original_exam' : 'verified_pins');
   const [secondsPerStation, setSecondsPerStation] = useState<number>(30); // 0 = unlimited
   const [customSeconds, setCustomSeconds] = useState<string>('30');
   const [stationCount, setStationCount] = useState<number>(10);
@@ -314,7 +316,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
     const includeOriginal =
       drillMode === 'original_exam' || drillMode === 'mixed_bidirectional';
     const includeAltStructure =
-      drillMode === 'same_image_alt_structure' || drillMode === 'mixed_bidirectional';
+      drillMode === 'verified_pins' || drillMode === 'same_image_alt_structure' || drillMode === 'mixed_bidirectional';
     const includeReverse =
       drillMode === 'reverse_locate' || drillMode === 'mixed_bidirectional';
 
@@ -392,7 +394,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
         const original=questions.filter(q=>q.specimenId===spec.id&&q.courseId===spec.courseId&&q.imageVersionHash===spec.sha256&&
           q.questionType.startsWith('identify_')).flatMap(q=>q.subQuestions.filter(x=>x.verifiedByUser&&x.locationSpots?.length).flatMap(x=>x.acceptedAnswers))
         const choices=alternatives(spec,local,original)
-        if(includeAltStructure&&!cross&&!choices.includes(pt)){
+        if(includeAltStructure&&drillMode!=='verified_pins'&&!cross&&!choices.includes(pt)){
           blocked.push('同圖沒有另一個合格構造，或與原題、已選構造重複')
         }else if(includeAltStructure&&(!pt.points.length||pt.points.some(p=>!validPin(p)||maskBlocks(spec,p)))){
           blocked.push((pt.nameZh||pt.nameEn)+' · 缺少有效座標或針尖被遮罩覆蓋')
@@ -626,11 +628,11 @@ export const LabOspeSimulator: React.FC<Props> = ({
               OSPE 模擬跑台系統 — {courseConfig.titleZh}
             </h2>
             <div className="small muted">
-              正式模擬考嚴格防答案洩漏（不顯示檔名、網址、教材標題與原圖預設說明），支援原題、同圖換構造、反向定位與混合練習四種模式。
+              正式模擬考嚴格防答案洩漏（不顯示檔名、網址、教材標題與原圖預設說明），可用已核對針點、原題、同圖換構造、反向定位與混合練習。
             </div>
           </div>
           <span className={`badge ${eligiblePool.length > 0 ? 'badge-ok' : 'badge-warn'}`}>
-            合格跑台題數：{eligiblePool.length} 題
+            {DRILL_MODE_LABELS[drillMode]} · 可計分 {eligiblePool.length} 站
           </span>
         </div>
         {supportsOspe(courseConfig.id)&&<div className="card-subtle stack-sm">
@@ -639,7 +641,12 @@ export const LabOspeSimulator: React.FC<Props> = ({
             <button className="btn" onClick={()=>setPractice('ai')}>AI 模擬（待核對）</button>
             <span className="badge badge-navy">目前 · 正式題庫</span>
           </div>
-          <small>未核對切片可直接自由練習。下方正式題庫仍只使用已核對題目。</small>
+          <small>圖庫有 {specimens.filter(practiceImage).length} 張可讀圖片。未核對切片可直接自由練習，不計分。</small>
+          {!eligiblePool.length&&<div role="status">
+            {drillMode==='original_exam'&&!questions.length?'此科尚未建立原題。':'目前模式與範圍沒有合格題目。'}
+            {drillMode!=='verified_pins'&&<button className="btn btn-sm" onClick={()=>{setCross(false);setDrillMode('verified_pins')}}>改用已核對針點</button>}
+            <button className="btn btn-sm" onClick={()=>{setCross(false);setSelectedScopeId('all');setSelectedTopics(null);setPracticeFocus('all');setSingle(false)}}>清除出題篩選</button>
+          </div>}
         </div>}
         <label className="card-subtle"><input type="checkbox" checked={sandbox} onChange={e=>setSandbox(e.target.checked)}/>
           測試模式 · 本輪不寫入成績、錯題、已見圖片或複習排程（含空白、超時）
@@ -651,6 +658,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
             {(
               [
+                'verified_pins',
                 'original_exam',
                 'same_image_alt_structure',
                 'reverse_locate',
@@ -671,6 +679,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
             </select></label>:<span>此範圍需要同名構造位於至少兩個已核對的不同原圖群組。相同底圖與同組裁切只算一次。</span>)}
           </div>
           <div className="muted">
+            {drillMode === 'verified_pins' && '每個符合遮罩與座標檢查的已核對針點都能單獨出題，不需另建原題或第二個構造。'}
             {drillMode === 'original_exam' && '使用已核對之正式 OSPE 原題與多小題考題。'}
             {!cross&&drillMode==='same_image_alt_structure'&&'在同一張真實切片上抽選已核對的構造，每站只顯示一個針點。'}
             {drillMode === 'mixed_bidirectional' && '混合原題、同圖換構造與反向定位，並自動分散同張切片避免連續出現。'}

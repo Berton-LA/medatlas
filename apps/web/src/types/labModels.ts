@@ -233,6 +233,7 @@ export type LabPracticeMode =
   | 'ospe_exam';
 
 export type OspePracticeDrillMode =
+  | 'verified_pins'
   | 'original_exam'
   | 'same_image_alt_structure'
   | 'reverse_locate'

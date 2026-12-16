@@ -52,7 +52,9 @@ import {
 import { materialAction } from '../engines/driveAction';
 import { db } from '../db/medatlasDb';
 import { LabMicroscopeViewer } from './LabMicroscopeViewer';
-import {ospeCourses,supportsOspe} from '../engines/ospeCourses'
+import {SlidePractice} from './SlidePractice'
+import {eligiblePoints,checkedMasks} from '../engines/labReview'
+import {ospeCourses,supportsOspe,practiceImage} from '../engines/ospeCourses'
 import { LabOspeSimulator, WrongReview } from './LabOspeSimulator';
 import { LabDriveFolderImporter } from './LabDriveFolderImporter';
 import { LabExtendedSpotterEditor } from './LabExtendedSpotterEditor';
@@ -63,6 +65,7 @@ import { buildPdfCompletenessReport } from '../engines/pdfCompletenessEngine';
 
 interface Props {
   isOnline: boolean;
+  initialCourse?: LabCourseId;
   initialSubTab?: 'import_drive' | 'gallery' | 'ospe' | 'compare' | 'offline_pack' | 'grants_videos';
   moexQuestions?: Question[];
   examPapers?: ExamPaper[];
@@ -107,6 +110,7 @@ const CompareSpecimenTile: React.FC<{ specimen: LabSlideSpecimen; onRemove: () =
 
 export const MedicalLabCenter: React.FC<Props> = ({
   isOnline,
+  initialCourse='histology',
   initialSubTab = 'gallery',
   moexQuestions = [],
   examPapers = [],
@@ -120,7 +124,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
   const [subTab, setSubTab] = useState<'import_drive' | 'gallery' | 'ospe' | 'compare' | 'offline_pack' | 'grants_videos'>(initialSubTab);
   const [pdfCompletenessReports, setPdfCompletenessReports] = useState<PdfCompletenessReport[]>([]);
   const [courseConfigs, setCourseConfigs] = useState<LabCourseConfig[]>([]);
-  const [selectedCourseId, setSelectedCourseId] = useState<LabCourseId>('histology');
+  const [selectedCourseId, setSelectedCourseId] = useState<LabCourseId>(initialCourse);
   const [specimens, setSpecimens] = useState<LabSlideSpecimen[]>([]);
   const [practiceKey,setPracticeKey]=useState<SessionKey>()
   const [questions, setQuestions] = useState<LabOspeQuestion[]>([]);
@@ -144,6 +148,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
 
   // Local / Drive import states (NEVER default to 上皮組織!)
   const [importUnitName, setImportUnitName] = useState('未分類／待核對');
+  const [galleryRound, setGalleryRound] = useState<LabSlideSpecimen[]>([]);
   const [galleryBatchIds, setGalleryBatchIds] = useState<string[]>([]);
   const [galleryBatchUnit, setGalleryBatchUnit] = useState<string>('');
   const [importBusyMsg, setImportBusyMsg] = useState<string | null>(null);
@@ -241,9 +246,8 @@ export const MedicalLabCenter: React.FC<Props> = ({
     const reasonById = new Map<string, string>();
     for (const s of courseSpecimens) {
       const pts = bySpec.get(s.id) ?? [];
-      const verifiedPts = pts.filter((p) => p.verificationStatus === 'verified' && p.imageVersionHash === s.sha256);
-      const hasMask = s.annotations.some((a) => a.kind === 'answer_mask');
-      const maskReady = s.verificationStatus === 'mask_confirmed_exam_ready' || hasMask;
+      const verifiedPts = eligiblePoints(s,pts);
+      const maskReady = checkedMasks(s);
       const isVerified = s.verificationStatus === 'mask_confirmed_exam_ready' && verifiedPts.length > 0;
       if (isVerified) counts.verified += 1;
       else counts.pending += 1;
@@ -259,7 +263,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
       } else if (!maskReady) {
         reasonById.set(s.id, '尚未確認答案遮罩／原圖無字 → 請展開一站式核對');
       } else {
-        reasonById.set(s.id, `有 ${pts.length} 個針點尚待本人勾選核對`);
+        reasonById.set(s.id, `請重新檢查針點、圖片版本、倍率和遮罩是否一致`);
       }
     }
     return { bySpec, counts, reasonById };
@@ -269,9 +273,8 @@ export const MedicalLabCenter: React.FC<Props> = ({
     const { bySpec } = galleryStatusMeta;
     return courseSpecimens.filter((s) => {
       const pts = bySpec.get(s.id) ?? [];
-      const verifiedPts = pts.filter((p) => p.verificationStatus === 'verified' && p.imageVersionHash === s.sha256);
-      const hasMask = s.annotations.some((a) => a.kind === 'answer_mask');
-      const maskReady = s.verificationStatus === 'mask_confirmed_exam_ready' || hasMask;
+      const verifiedPts = eligiblePoints(s,pts);
+      const maskReady = checkedMasks(s);
       const isVerified = s.verificationStatus === 'mask_confirmed_exam_ready' && verifiedPts.length > 0;
       if (pinsOnly && pts.length === 0) return false;
       if (selectedUnitFilter !== 'all' && s.unitName !== selectedUnitFilter) return false;
@@ -507,7 +510,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
     e.target.value = '';
     await reloadLabDb();
     setStatusMsg(
-      `本機多格式匯入完成：新增 ${created} 張真實切片（雜湊去重略過 ${skipped} 張${similarCount > 0 ? `，偵測到 ${similarCount} 筆相似圖候選` : ''}）。新匯入圖片預設為「僅供圖庫瀏覽」，請核對名稱與遮罩後再加入正式跑台。`
+      `本機多格式匯入完成：新增 ${created} 張真實切片（雜湊去重略過 ${skipped} 張${similarCount > 0 ? `，偵測到 ${similarCount} 筆相似圖候選` : ''}）。新匯入圖片可從圖庫直接進行不計分練習，請核對名稱與遮罩後再加入正式跑台。`
     );
   };
 
@@ -520,6 +523,10 @@ export const MedicalLabCenter: React.FC<Props> = ({
     if (answers.length === 0) {
       setErrorMsg('請填入至少一個可接受答案（中英文同義詞皆可，以逗號分隔）。');
       return;
+    }
+    if (newQType==='click_target_structure') {
+      setErrorMsg('反向定位需要指定可接受區域，請在延伸針點編輯器建立並核對範圍。')
+      return
     }
     const now = new Date().toISOString();
     const q: LabOspeQuestion = {
@@ -544,6 +551,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
       createdAt: now,
       updatedAt: now,
     };
+    await db.transaction('rw', db.labOspeQuestions, db.labSpecimens, async()=>{
     await db.labOspeQuestions.put(q);
     // Mark specimen answer_verified (or mask_confirmed_exam_ready if no unconfirmed embedded answer)
     if (activeSpecimen.verificationStatus === 'unverified_gallery_only') {
@@ -556,10 +564,11 @@ export const MedicalLabCenter: React.FC<Props> = ({
         updatedAt: now,
       });
     }
+    });
     setNewQAnswers('');
     setNewQExplain('');
     await reloadLabDb();
-    setStatusMsg('已為此真實切片建立 OSPE 跑台題目！');
+    setStatusMsg('已儲存原題。請在正式跑台選「原題模式」，內嵌答案須先完成遮罩核對。');
   };
 
   const handleAddExamScopeOrUnit = async () => {
@@ -639,6 +648,13 @@ export const MedicalLabCenter: React.FC<Props> = ({
     return [...set];
   }, [activeCourse, courseSpecimens]);
 
+  const galleryPool = useMemo(()=>{
+    const selected=new Set(galleryBatchIds)
+    return filteredCourseSpecimens.filter(s=>(!selected.size||selected.has(s.id))&&practiceImage(s))
+  },[galleryBatchIds,filteredCourseSpecimens])
+  if (galleryRound.length) return <SlidePractice fromGallery mode="free" specimens={galleryRound}
+    questions={courseQuestions} points={extendedPoints} inventory={inventory} answerSheet={practiceKey}
+    exit={()=>setGalleryRound([])}/>
   return (
     <div className="stack-lg">
       {/* Top Lab Center Header & 6 Lab Course Selector */}
@@ -700,7 +716,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <span className="badge badge-navy">已匯入真實切片：{courseSpecimens.length} 張</span>
           <span className="badge badge-ok">
-            已核對可考切片：{courseSpecimens.filter((s) => s.verificationStatus === 'mask_confirmed_exam_ready').length} 張
+            可用核對針點的切片：{galleryStatusMeta.counts.verified} 張
           </span>
           <span className="badge">今日待複習：{analytics.dueTodayCount}</span>
           <span className="badge badge-warn">高信心錯題：{analytics.highConfidenceWrongs.length}</span>
@@ -982,6 +998,17 @@ export const MedicalLabCenter: React.FC<Props> = ({
             </div>
           ) : (
             <div className="stack-md">
+              <div className="card-subtle stack-sm">
+                <div className="row" style={{gap:8,flexWrap:'wrap'}}>
+                  <button className="btn btn-primary" disabled={!activeSpecimen||!practiceImage(activeSpecimen)}
+                    onClick={()=>activeSpecimen&&setGalleryRound([activeSpecimen])}>本張直接出題</button>
+                  <button className="btn" disabled={!galleryPool.length} onClick={()=>setGalleryRound(galleryPool)}>
+                    {galleryBatchIds.length?'用勾選圖片出題':'用篩選結果出題'} · {galleryPool.length} 張
+                  </button>
+                  <button className="btn" onClick={()=>setSubTab('ospe')}>進入正式跑台</button>
+                </div>
+                <small>直接出題會先遮字，可離線作答，不計分。解答卷、統計表及缺圖檔的項目不出題。正式計分請選「已核對針點」。</small>
+              </div>
               {/* Batch Unit Assignment Bar */}
               <div className="card-subtle row-between small" style={{ flexWrap: 'wrap', gap: 8 }}>
                 <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
@@ -1025,6 +1052,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
                   const inCompare = compareIds.includes(s.id);
                   const inBatch = galleryBatchIds.includes(s.id);
                   const readinessReason = galleryStatusMeta.reasonById.get(s.id) ?? '';
+                  const hasUsablePins=eligiblePoints(s,galleryStatusMeta.bySpec.get(s.id)||[]).length>0;
                   return (
                     <div
                       key={s.id}
@@ -1041,23 +1069,28 @@ export const MedicalLabCenter: React.FC<Props> = ({
                         <strong>{s.nameZh || s.sourceMaterialTitle}</strong>
                         <span
                           className={`badge ${
-                            s.verificationStatus === 'mask_confirmed_exam_ready'
+                            hasUsablePins
                               ? 'badge-ok'
                               : s.verificationStatus === 'answer_verified'
                                 ? 'badge-navy'
                                 : 'badge-warn'
                           }`}
                         >
-                          {s.verificationStatus === 'mask_confirmed_exam_ready'
-                            ? '可考'
+                          {hasUsablePins
+                            ? '已核對針點'
                             : s.verificationStatus === 'answer_verified'
                               ? '待確認遮罩'
-                              : '僅圖庫'}
+                              : practiceImage(s)?'可練習':'缺圖或非題圖'}
                         </span>
                       </div>
                       <div className="muted">{s.unitName} · 🔬 {s.opticalMagnification}</div>
+                      <button className="btn btn-sm" disabled={!practiceImage(s)} onClick={ev=>{
+                        ev.stopPropagation()
+                        setActiveSpecimenId(s.id)
+                        setGalleryRound([s])
+                      }}>用這張出題</button>
                       {readinessReason && (
-                        <div style={{ fontSize: '0.72rem', color: s.verificationStatus === 'mask_confirmed_exam_ready' ? 'var(--med-ok)' : 'var(--med-warn)' }}>
+                        <div style={{ fontSize: '0.72rem', color: hasUsablePins ? 'var(--med-ok)' : 'var(--med-warn)' }}>
                           {readinessReason}
                         </div>
                       )}
@@ -1273,7 +1306,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
                         onChange={(e) => setNewQExplain(e.target.value)}
                         placeholder="詳解與辨識依據..."
                       />
-                      <button className="btn btn-sm btn-primary" onClick={() => void handleCreateOspeQuestionForActive()}>
+                      <button className="btn btn-sm btn-primary" onClick={() => void handleCreateOspeQuestionForActive().catch(()=>setErrorMsg('儲存失敗，請檢查瀏覽器空間。'))}>
                         <Timer size={13} /> 加入 OSPE 模擬跑台題庫
                       </button>
                     </div>
