@@ -18,4 +18,10 @@ export function corroborate(raw:unknown,regions:Rect[]):FieldResult{
  const aligned=x>0&&y>0&&regions.some(r=>x/1000>=r.u&&x/1000<=r.u+r.w&&y/1000>=r.v&&y/1000<=r.v+r.h)
  return {raw:kind,kind,regions,aligned}
 }
-export const fieldResult=(raw:unknown,frame:PixelFrame)=>corroborate(raw,smearCells(frame,[]))
+// Within one field at a single magnification reject small satellite fragments.
+// Do not infer missing cells, expand boxes or adjust the original stain gate.
+export function dominantRegions(regions:Rect[]){
+ const largest=Math.max(0,...regions.map(r=>r.w*r.h))
+ return regions.filter(r=>r.w*r.h>=largest/4)
+}
+export const fieldResult=(raw:unknown,frame:PixelFrame)=>corroborate(raw,dominantRegions(smearCells(frame,[])))

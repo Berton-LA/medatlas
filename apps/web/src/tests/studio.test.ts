@@ -13,7 +13,7 @@ import {selectDeck} from '../engines/smartDeck'
 
 import {probeStation} from '../engines/studio'
 import {layerFor,trimOverlap} from '../engines/finishPins'
-import {corroborate} from '../engines/smearReview'
+import {corroborate,dominantRegions} from '../engines/smearReview'
 import type {Group} from '../engines/pinQueue'
 
 const b={u:.2,v:.3,w:.2,h:.2}
@@ -136,6 +136,11 @@ it('does not transfer a crop, hidden, stale or unverified proposal',()=>{
  expect(()=>create({...layout,masks:[b]})).toThrow()
  group.points[0].verificationStatus='pending'
  expect(()=>create(layout)).toThrow()
+})
+it('suppresses satellite debris without adding or enlarging a cell',()=>{
+ const fragment={u:.8,v:.8,w:.04,h:.04},peer={u:.5,v:.1,w:.15,h:.15}
+ expect(dominantRegions([fragment,b,peer])).toEqual([b,peer])
+ expect(dominantRegions([])).toEqual([])
 })
 it('rejects unsupported coordinates and refuses conflicting field evidence',()=>{
  const raw={kind:'smear',x:300,y:400}

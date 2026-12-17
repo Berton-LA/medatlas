@@ -53,7 +53,7 @@ export function SmearReview(){
  if(scope!==owner())return <p>帳號已切換，請重新開啟</p>
  return <section className="card stack-sm">
  <h2>血液抹片 · 本機交叉檢查</h2>
- <p>限無標字單一視野。全圖交由本機 Qwen 分類，另由瀏覽器依染色形態找出疑似白血球區域。遇到衝突保留疑問，無法鑑定細胞亞型。僅供練習，不寫入圖庫或成績。</p>
+ <p>限無標字單一視野。全圖交由本機 Qwen 分類，另由瀏覽器依染色形態找出疑似白血球區域。小於同一視野最大候選框面積四分之一的區塊不標示，可能漏掉小目標。遇到衝突保留疑問，無法鑑定細胞亞型。僅供練習，不寫入圖庫或成績。</p>
  <label>選取未標註影像<input type="file" accept="image/png,image/webp,image/jpeg" disabled={busy} onChange={e=>{pick(e.target.files?.[0]);set(undefined);show('');say('')}}/></label>
  <div className="study-tools">
  <select aria-label="抹片模型" value={model} disabled={busy} onChange={e=>{select(e.target.value as Model);set(undefined);show('');say('')}}><option>qwen3-vl:2b</option><option>qwen3-vl:4b</option></select>

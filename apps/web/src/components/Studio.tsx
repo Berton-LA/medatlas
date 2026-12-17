@@ -224,7 +224,7 @@ export function Studio(){
  <div className="study-tools"><button onClick={()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({schema:'ospe-local-views/1',plans:[...views.values()]})],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='MedAtlas-private-views.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)}} disabled={!views.size}>匯出本機遮字草稿</button>
  <button onClick={exportLog}>下載逐題資格</button><a href="?audit=packet">匯入教材定位</a><a href="?audit=gallery&quick=1">批次核對</a></div>
  <details><summary>本機流程驗收與轉換紀錄</summary>
- <p>使用現有合格圖片，逐站計時 1 秒，以空白作答測試交卷。另測試相符、不符與空白判分。只記錄驗收，不計入學習。</p>
+ <p>使用現有合格圖片，每站設定 1 秒，以空白作答測試交卷。請保持此頁在前景，背景分頁可能延後換站。另測試相符、不符與空白判分。只記錄驗收，不計入學習。</p>
  <div className="study-tools">
  {(['swap','mixed'] as const).map((m,i)=><button disabled={busy||!available(m)} key={m} onClick={()=>void launch(true,(i+1)*10,m)}>驗收 {modes[m]} · 最多 {(i+1)*10} 站</button>)}
  {(['single','reverse'] as const).map(m=><button disabled={busy||!available(m)} key={m} onClick={()=>void launch(true,selected.length,m)}>驗收全數{modes[m]} · {available(m)} 站</button>)}
