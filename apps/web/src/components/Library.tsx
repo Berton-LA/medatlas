@@ -1,10 +1,11 @@
+import {recordBookAnswer} from '../engines/bookAnswer'
 import {studyIndex} from '../engines/studyIndex'
 import {exchangeBooks} from '../engines/bookDrive'
 import {sprint} from '../engines/bookSprint'
 import {useRef,useEffect,useMemo,useState} from 'react'
 import Dexie from 'dexie'
 import {owner} from '../engines/occlusion'
-import {compose,extract,hash,type Book,type Passage,type Origin} from '../engines/privateBook'
+import {compose,extract,hash,type Book,type Passage,type Origin,type ShortLesson} from '../engines/privateBook'
 import {db} from '../db/medatlasDb'
 import {pagesOf,qText} from '../engines/pageEvidence'
 import {chapterBank} from '../engines/chapterBank'
@@ -15,13 +16,28 @@ import type {UnitProps} from './HostDefense'
 const shelf=new Dexie('MedAtlasPrivateChapters')
 shelf.version(1).stores({books:'id,account'})
 const books=shelf.table<Book,string>('books')
-function Quiz({q}:{q:Question}){
+function Quiz({q,ctx}:{q:Question;ctx:UnitProps}){
+ const [confidence,rate]=useState<1|2|3|null>(null)
+ const [feedback,tell]=useState('')
+ const [busy,lock]=useState(false)
+ const event=useRef(crypto.randomUUID()),start=useRef(Date.now())
+ async function submit(){
+  if(done||busy)return
+  lock(true)
+  try{
+   const message=await recordBookAnswer(db,q,ctx.device,labels,confidence,undefined,event.current,start.current)
+   check(true);tell(message)
+   await ctx.refresh().catch(()=>tell(message+' · 重新開啟以更新清單'))
+  }catch(e){tell(String(e))}finally{lock(false)}
+ }
  const [labels,mark]=useState<string[]>([]),[done,check]=useState(false)
- return <details><summary>{q.yearSessionLabel} #{q.originalNumber} · 自測，不寫入正式成績</summary>
+ return <details><summary>{q.yearSessionLabel} #{q.originalNumber} · 書庫練習 · 記入錯題與複習</summary>
  <p>{q.stem}</p>{q.imageDataUrl?.startsWith('data:image/')&&<img style={{maxWidth:'100%'}} src={q.imageDataUrl} alt="試題附圖"/>}
- <div className="chooser">{q.options.map(o=><button disabled={done} key={o.optionId} aria-pressed={labels.includes(o.label)} onClick={()=>mark(labels.includes(o.label)?labels.filter(a=>a!==o.label):[...labels,o.label])}>{o.label} {o.text}</button>)}</div>
- {!done?<button disabled={!labels.length} onClick={()=>check(true)}>核對答案</button>:<><p>{evaluateAnswer(q.scoringRule,labels).isCorrectForScore?'得分':'未得分'} · 採計 {q.scoringRule.acceptedOptionLabels.join(' / ')}</p>
- {q.options.map(o=><p key={o.optionId}>{o.label}　{o.explanation||'尚無逐項解析'}</p>)}<button onClick={()=>{mark([]);check(false)}}>遮答重練</button></>}
+ <div className="chooser">{q.options.map(o=><button disabled={done||busy} key={o.optionId} aria-pressed={labels.includes(o.label)} onClick={()=>mark(labels.includes(o.label)?labels.filter(a=>a!==o.label):[...labels,o.label])}>{o.label} {o.text}</button>)}</div>
+ <div className="chooser">{([1,2,3] as const).map(n=><button key={n} aria-pressed={confidence===n} disabled={done||busy} onClick={()=>rate(n)}>{['低','中','高'][n-1]}信心</button>)}</div>
+ <output>{feedback}</output>
+ {!done?<button disabled={busy||!labels.length} onClick={()=>void submit()}>送出並記錄練習</button>:<><p>{evaluateAnswer(q.scoringRule,labels).isCorrectForScore?'得分':'未得分'} · 採計 {q.scoringRule.acceptedOptionLabels.join(' / ')}</p>
+ {q.options.map(o=><p key={o.optionId}>{o.label}　{o.explanation||'尚無逐項解析'}</p>)}<button onClick={()=>{mark([]);rate(null);tell('');event.current=crypto.randomUUID();start.current=Date.now();check(false)}}>遮答重練</button></>}
  </details>
 }
 export function Library({ctx}:{ctx:UnitProps}){
@@ -105,6 +121,31 @@ export function Library({ctx}:{ctx:UnitProps}){
    say('草稿已建立 · '+next.length+' 段，原文摘錄待人工核對')
   }catch(e){say(ctrl.signal.aborted?'已取消，保留原稿':String(e))}finally{run(undefined)}
  }
+ async function teach(action:'LESSON_WRITE'|'LESSON_OPEN'|'LESSON_READ',batch=false){
+  if(job||sending||owner()!==account)return
+  const id=localStorage.getItem('ma-eeclass-'+account)
+  if(!id)return say('請從 Windows 同步助手開啟自動教材中心並同意本機接收')
+  const ctrl=new AbortController()
+  run(ctrl)
+  const version=[...parts]
+  let count=0
+  try{
+   const accountHash=await hash(account)
+   for(const [n,p] of parts.entries()){
+    if(batch?(p.lesson||p.original.trim().length<80||p.original.length>2400):n!==i)continue
+    if(owner()!==account||ctrl.signal.aborted)break
+    const r=p.refs[0]
+    const ref=(r.title.slice(0,90)+' · '+r.at.slice(0,70)+' · '+r.version.slice(0,20))
+    say('本機處理第 '+(n+1)+' 段，已完成 '+count+' 段')
+    const response=await request(id,undefined,{type:action,ref,source:p.original,account:accountHash})
+    const lesson=(response.result as ShortLesson[])[0]
+    if(!lesson?.draft||owner()!==account)throw Error('未取得此版本的課堂或草稿')
+    version[n]={...p,lesson}
+    count++;set([...version])
+   }
+   say((ctrl.signal.aborted?'已停止':'本輪結束')+' · 本機完成 '+count+' 段，請核對並另存私人版本')
+  }catch{say('已保留完成的 '+count+' 段。請核對同步助手、Ollama 與 OpenMAIC 連線，再繼續。')}finally{run(undefined)}
+ }
  function edit(change:Partial<Passage>){set(parts.map((p,n)=>n===i?{...p,...change}:p))}
  async function publish(){
   if(account!==owner())return say('帳號已切換，請重新開啟')
@@ -133,7 +174,7 @@ export function Library({ctx}:{ctx:UnitProps}){
  <p>文字、Markdown、DOCX、VTT、SRT。PDF、PPTX 與 OCR 請選取已有逐頁索引的教材。</p>
  {available.map(m=><div key={m.id}><label><input type="checkbox" checked={ids.includes(m.id)} onChange={e=>pick(e.target.checked?[...ids,m.id]:ids.filter(k=>k!==m.id))}/>{m.title}</label></div>)}
  <button disabled={!!job||!(files.length+ids.length)} onClick={()=>void build()}>從選取來源生成</button>{job&&<button onClick={()=>job.abort()}>取消</button>}</details>
- <AutoShelf compact/><output aria-live="polite">{msg}</output>
+ <AutoShelf compact/>{job&&<button onClick={()=>job.abort()}>本段完成後停止</button>}<output aria-live="polite">{msg}</output>
  <details id="chapter-drive" open={restoreMode||undefined} onToggle={e=>{if(e.currentTarget.open)prepareDrive()}}><summary>私人 Drive · 跨裝置章節</summary>
  <p>僅上傳選定的已儲存版本，包含原文、來源和註記。請確認有權另存，並在另一裝置使用相同帳號接收。首次接收會以已核對的 Google 帳號連結空白裝置。還原測試只使用暫存書庫。</p>
  <div className="chooser"><button disabled={sending} onClick={()=>void transfer()}>接收私人 Drive 章節</button>
@@ -163,15 +204,35 @@ export function Library({ctx}:{ctx:UnitProps}){
  <textarea style={{width:'100%'}} aria-label="個人註記" placeholder="個人註記，與來源原文分開保存" value={part.note} onChange={e=>edit({note:e.target.value,verified:false})}/>
  <label><input type="checkbox" checked={part.verified} onChange={e=>edit({verified:e.target.checked})}/>已人工核對</label>
  <div className="chooser"><button disabled={!i} onClick={()=>{go(i-1);search('')}}>上一段</button><span>{i+1} / {parts.length}</span><button disabled={i===parts.length-1} onClick={()=>{go(i+1);search('')}}>下一段</button></div>
-  <details><summary>本機 AI 教室 · 單向匯出</summary><p>人工核對後，下載本段與出處。Windows 端使用 Classroom.mjs new 讀入檔案。此處不傳送資料，課堂結果不會自動回寫。</p>
- <button disabled={!part.verified} onClick={exportLesson}>匯出本段短教材</button></details>
+ <details><summary>本機 AI 教科書與 OpenMAIC</summary>
+ <p>僅在 Windows 本機以原文編寫。單段 80–2400 字，全章依序處理並略過已有草稿及超出長度的段落。生成內容須人工核對，儲存後可選擇同步。</p>
+ <div className="chooser">
+ <button onClick={()=>void teach('LESSON_WRITE',true)}>自動編寫本章</button>
+ <button disabled={part.original.trim().length<80||part.original.length>2400} onClick={()=>void teach('LESSON_WRITE')}>編寫本段</button>
+ <button disabled={part.original.trim().length<80||part.original.length>2400} onClick={()=>void teach('LESSON_OPEN')}>一鍵建立 OpenMAIC 短課</button>
+ <button onClick={()=>void teach('LESSON_READ')}>讀回課堂修訂與題目</button>
+ <button disabled={!part.verified} onClick={exportLesson}>匯出已核對短教材</button></div>
+ {part.lesson&&<article><h4>AI 草稿 · 待核對</h4><strong>{part.lesson.draft.guide}</strong><p>{part.lesson.draft.body}</p>
+  {part.lesson.draft.quote&&<blockquote>原文核對 · {part.lesson.draft.quote}</blockquote>}
+ <p>回想 · {part.lesson.draft.recall}</p>
+ {part.lesson.draft.term&&<button onClick={()=>search(part.lesson!.draft.term)}>比對原題 · {part.lesson.draft.term}</button>}
+ <p>依據 · {part.refs[0].title} · {part.refs[0].at}</p>
+ {part.lesson.stage&&/^[a-zA-Z0-9_-]+$/.test(part.lesson.stage)&&<a href={'http://127.0.0.1:3218/classroom/'+part.lesson.stage} target="_blank" rel="noreferrer">開啟 Windows 本機課堂</a>}
+ {part.lesson.titles?.map((t,n)=><p key={n}>{n+1} · {t}</p>)}
+ {part.lesson.notes?.map((t,n)=><details key={n}><summary>課堂投影片 {n+1} · 回讀內容</summary>{t}</details>)}
+ {part.lesson.questions?.map((t,n)=><p key={n}>課堂練習 · {t}</p>)}</article>}
+ </details>
  {ideas.map(p=><details key={p.id}><summary>{p.titleZh} {p.titleEn}</summary><p>{p.whyItWorks}</p><button onClick={()=>search(p.titleZh||p.titleEn)}>查相關原題</button></details>)}
+ <details><summary>私人題庫診斷 · 可練習 {bank.length} 題</summary>
+ <p>目前載入 {ctx.questions.length} 題，保留已核對、考次一致且有配分答案的原題。排除測試題、保留卷、缺圖、未核對、變化題與重複紀錄。</p>
+ <p>校內 {bank.filter(q=>q.sourceCategory==='school_past').length} · 考選部 {bank.filter(q=>q.sourceCategory==='moex_official').length} · 缺知識點 {bank.filter(q=>!q.knowledgePointIds.length).length}</p>
+ <div className="chooser">{study.cards.slice(0,10).map(c=><button key={c.word} onClick={()=>search(c.word)}>查 {c.word}</button>)}</div></details>
  <label>比對已核原題 <input placeholder="至少兩字" value={term} onChange={e=>search(e.target.value)}/></label>
  {keyword.length>=2&&<><p>文字命中 {matches.length} / {bank.length}，關聯待核。完整考次覆蓋率資料不足。</p>
  {(['school_past','moex_official'] as const).map(s=><p key={s}>{s==='school_past'?'校內':'一階'} · {matches.filter(q=>q.sourceCategory===s).length} / {bank.filter(q=>q.sourceCategory===s).length}　{[...new Set(matches.filter(q=>q.sourceCategory===s).map(q=>q.yearSessionLabel))].join('、')}</p>)}
  <h4>個人衝刺順序</h4><small>先排高信心錯答，再依到期、錯答與低信心答對次數。只讀取既有作答紀錄。二階資料不足。</small>
  <div className="chooser">{[5,10,30,70].map(n=><button key={n} aria-pressed={limit===n} onClick={()=>cap(n)}>前 {n} 題</button>)}</div>
- {ranked.slice(0,limit).map(({q,n,misses,confident,guesses,overdue})=><article key={q.id}><small>{n?'答錯 '+misses+' / '+n+' · 高信心錯 '+confident+' · 低信心對 '+guesses:'作答資料不足'} {overdue?' · 到期':''}</small><Quiz q={q}/></article>)}</>}
+ {ranked.slice(0,limit).map(({q,n,misses,confident,guesses,overdue})=><article key={q.id}><small>{n?'答錯 '+misses+' / '+n+' · 高信心錯 '+confident+' · 低信心對 '+guesses:'作答資料不足'} {overdue?' · 到期':''}</small><Quiz q={q} ctx={ctx}/></article>)}</>}
  </fieldset>}
  </article>
 }
@@ -179,12 +240,12 @@ export function Library({ctx}:{ctx:UnitProps}){
 type Receipt={entry:number;total?:number;captionStatus?:string;lastAIAt?:string;course:string;key:string;version:number;title:string;courseName:string;page:string;created:string;sha:string|null}
 type Extract={text:string;context?:string[];end?:number;method?:string;page?:number;seconds?:number;cue?:number;candidate?:string}
 type Msg={ok:boolean;states:string[];result:unknown}
-function request(id:string,entry?:number|{id:number;offset:number}){
+function request(id:string,entry?:number|{id:number;offset:number},lesson?:{type:string;source:string;account:string;ref:string}){
  const runtime=(window as unknown as {chrome?:{runtime?:{sendMessage:(id:string,msg:unknown,cb:(response:Msg)=>void)=>void;lastError?:unknown}}}).chrome?.runtime
  return new Promise<Msg>((resolve,reject)=>{
   if(!runtime)return reject(Error('Windows Chrome 才可連接助手'))
-  const timer=setTimeout(()=>reject(Error('本機助手逾時')),20000)
-  runtime.sendMessage(id,{type:'LOCAL_SHELF',entry},r=>{
+  const timer=setTimeout(()=>reject(Error('本機助手逾時')),lesson?240000:20000)
+  runtime.sendMessage(id,lesson||{type:'LOCAL_SHELF',entry},r=>{
    clearTimeout(timer)
    if(runtime.lastError||!r?.ok||!Array.isArray(r.result))reject(Error('請確認助手已啟用且允許本機接收'))
    else resolve(r)

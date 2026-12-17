@@ -323,6 +323,8 @@ export interface AttemptRecord {
 }
 
 export interface SrsState {
+  fsrsState?: number;
+  fsrsSteps?: number;
   knowledgePointId: string;
   stabilityDays: number;
   difficulty: number; // 1..10

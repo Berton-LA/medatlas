@@ -164,6 +164,9 @@ def library(root,courses,entry):
     finally:db.close()
 
 def dispatch(msg,root,inbox):
+    if msg.get('type') in ('LESSON_OPEN','LESSON_WRITE','LESSON_READ'):
+        from short_lesson import lesson
+        return {'ok':True,'version':VERSION,'result':lesson(root,msg)}
     if msg.get('type')=='LOCAL_SHELF':return {'ok':True,'version':VERSION,'result':library(root,msg['courses'],msg.get('entry'))}
     if msg.get('type')=='HEALTH':
         if (root/'native.sqlite').exists():

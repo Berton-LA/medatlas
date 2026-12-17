@@ -285,10 +285,15 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
 chrome.runtime.onMessageExternal.addListener((msg,sender,reply)=>{
  if(!sender.url||sender.frameId!==0||sender.id)return
  const url=new URL(sender.url)
- if(url.origin!=='https://berton-la.github.io'||url.pathname!=='/medatlas/'||msg?.type!=='LOCAL_SHELF')return
+ if(url.origin!=='https://berton-la.github.io'||url.pathname!=='/medatlas/'||!['LOCAL_SHELF','LESSON_READ','LESSON_OPEN','LESSON_WRITE'].includes(msg?.type))return
  ;(async()=>{
   const {share,selectedCourses=[],courseStates={}}=await store.get(['share','selectedCourses','courseStates'])
   if(!share)return reply({ok:false})
+  if(msg.type!=='LOCAL_SHELF'){
+   if(typeof msg.source!=='string'||msg.source.length>2400||typeof msg.ref!=='string'||msg.ref.length>220||!/^[a-f0-9]{64}$/.test(msg.account))return reply({ok:false})
+   const result=await worker({type:msg.type,source:msg.source,account:msg.account,ref:msg.ref})
+   return reply({ok:true,result,states:[]})
+  }
   const ids=selectedCourses.map(c=>c.id)
   const result=await worker({type:'LOCAL_SHELF',courses:ids,entry:msg.entry})
   reply({ok:true,result,states:ids.map(id=>courseStates[id]?.status||'queued')})

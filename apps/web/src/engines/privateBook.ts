@@ -1,6 +1,7 @@
 import JSZip from 'jszip'
 export type Origin={material:string;title:string;version:string;at:string;page?:number;seconds?:number;end?:number;machine?:boolean;context?:string[]}
-export type Passage={id:string;refs:Origin[];original:string;note:string;correction?:string;verified:boolean}
+export type ShortLesson={draft:{quote?:string;guide:string;body:string;term:string;recall:string};stage?:string;notes?:string[];titles?:string[];questions?:string[]}
+export type Passage={id:string;refs:Origin[];original:string;note:string;correction?:string;lesson?:ShortLesson;verified:boolean}
 export type Book={id:string;account:string;title:string;time:number;parts:Passage[]}
 export async function hash(s:string|ArrayBuffer){
  const bytes=typeof s==='string'?new TextEncoder().encode(s):s
