@@ -1353,8 +1353,12 @@ export const MedicalLabCenter: React.FC<Props> = ({
           <button className="btn" onClick={()=>openDesk('考點複核')}>AI 考點複核中心</button>
           <button className="btn" onClick={()=>openDesk('考點覆蓋率')}>考點覆蓋率</button>
         </div><LabOspeSimulator key={selectedCourseId} jump={onJumpToReaderPage} inventory={inventory} practiceKey={practiceKey}
+          classifySlides={unit=>{
+            setSelectedUnitFilter('all');setPinsOnly(false);setGalleryStatusFilter('all')
+            setGalleryBatchIds([]);setGalleryBatchUnit(unit);setSubTab('gallery')
+          }}
           reviewSlide={id=>{
-            setActiveSpecimenId(id);setSelectedUnitFilter('all');setPinsOnly(true)
+            setActiveSpecimenId(id);setSelectedUnitFilter('all');setPinsOnly(!!galleryStatusMeta.bySpec.get(id)?.length)
             setGalleryStatusFilter('all');setGalleryBatchIds([]);setSubTab('gallery')
           }}
           courseConfig={activeCourse}

@@ -51,6 +51,7 @@ interface Props {
   inventory?:import('../engines/driveMaterialLibrary').DriveInventoryReport|null;
   practiceKey?:SessionKey;
   reviewSlide?:(id:string)=>void;
+  classifySlides?:(unit:string)=>void;
   courseConfig: LabCourseConfig;
   specimens: LabSlideSpecimen[];
   questions: LabOspeQuestion[];
@@ -371,7 +372,7 @@ export function stationPool({questions,extendedPoints,specMap,courseConfig,drill
 
 export const LabOspeSimulator: React.FC<Props> = ({
   courseConfig,jump,startVerified,
-  practiceKey,reviewSlide,
+  practiceKey,reviewSlide,classifySlides,
   inventory,
   specimens,
   questions,
@@ -884,6 +885,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
                   <small>其中 {unitPool.filter(x=>x.inferred).length} 張依檔名、資料夾或匯入建議配對。按圖片練習，不限針點題型。開圖時檢查遮罩，可能略過不適用的圖片。</small>
                   {reviewSlide&&<button className="btn btn-sm" onClick={()=>reviewSlide(unitPool[0].s.id)}>到圖庫核對首張圖片</button>}</>:
                   <small>目前的單元、範圍與練習條件下找不到相符圖片。可清除篩選，或到切片圖庫批次指定單元。</small>}
+                {classifySlides&&selectedTopics.length===1&&<button className="btn btn-sm" onClick={()=>classifySlides(selectedTopics[0])}>到圖庫勾選圖片並指定「{selectedTopics[0]}」</button>}
                 {!eligiblePool.length&&!alternateCount&&!pinCount&&<small>正式計分須有符合範圍的已核對考點、有效座標及安全圖面。自測不會變更核對狀態。</small>}
               </div>}
             </fieldset>
