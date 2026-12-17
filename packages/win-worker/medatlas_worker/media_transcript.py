@@ -9,7 +9,7 @@ Compatibility decision vs xiapuyang/youtube-summary:
 
 from __future__ import annotations
 
-import re
+import re, os, subprocess, json, hashlib, math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional
@@ -27,21 +27,21 @@ VALID_CAPTION_STATES = {
 
 @dataclass
 class TranscriptChunk:
-    start_sec: int
-    end_sec: int
+    start_sec: float
+    end_sec: float
     text: str
     confidence: Optional[float]
     needs_review: bool
     source: str
 
 
-def parse_hms_to_seconds(ts: str) -> int:
+def parse_hms_to_seconds(ts: str) -> float:
     clean = ts.strip().replace(",", ".")
     parts = [float(p) for p in clean.split(":")]
     if len(parts) == 3:
-        return max(0, int(parts[0] * 3600 + parts[1] * 60 + parts[2]))
+        return max(0, (parts[0] * 3600 + parts[1] * 60 + parts[2]))
     if len(parts) == 2:
-        return max(0, int(parts[0] * 60 + parts[1]))
+        return max(0, (parts[0] * 60 + parts[1]))
     raise ValueError(f"Unsupported timestamp: {ts}")
 
 
@@ -84,6 +84,8 @@ def transcribe_authorized_local_media(
     local_media_path: Optional[str | Path],
     user_confirmed_authorized: bool = False,
     low_confidence_threshold: float = -0.65,
+    checkpoint: Optional[Path] = None,
+    control=None,
 ) -> dict:
     """Guardrailed entry point for Windows local faster-whisper transcription.
 
@@ -116,25 +118,50 @@ def transcribe_authorized_local_media(
             "segments": [],
         }
 
-    model = WhisperModel("small", device="auto", compute_type="int8")
-    raw_segments, info = model.transcribe(str(local_media_path), vad_filter=True)
-    out: List[dict] = []
-    for seg in raw_segments:
-        avg_logprob = getattr(seg, "avg_logprob", -1.0)
-        out.append(
-            {
-                "start_sec": int(seg.start),
-                "end_sec": int(seg.end),
-                "text": seg.text.strip(),
-                "confidence": round(float(avg_logprob), 3),
-                "needs_review": avg_logprob < low_confidence_threshold,
-                "source": "local_whisper_authorized",
-            }
-        )
-
-    return {
-        "ok": True,
-        "caption_status": "time_pending_review",
-        "language": getattr(info, "language", "unknown"),
-        "segments": out,
-    }
+    import numpy as np
+    from opencc import OpenCC
+    converter = OpenCC("s2twp")
+    path = Path(local_media_path).resolve(strict=True)
+    model_path = os.getenv("MEDATLAS_WHISPER_MODEL", "base")
+    model = WhisperModel(model_path, device="cpu", compute_type="int8", cpu_threads=3, local_files_only=True)
+    probe = subprocess.check_output(["ffprobe", "-v", "error", "-protocol_whitelist", "file",
+        "-show_entries", "format=duration", "-of", "json", str(path)], timeout=30)
+    duration = float(json.loads(probe)["format"]["duration"])
+    if not 0 < duration < 86400:
+        raise ValueError("duration")
+    out, start, language = [], 0, "unknown"
+    if checkpoint:
+        with path.open("rb") as source:
+            digest = hashlib.file_digest(source, "sha256").hexdigest()
+        if checkpoint.exists():
+            saved = json.loads(checkpoint.read_text("utf8"))
+            if saved["sha"] != digest:
+                raise ValueError("checkpoint mismatch")
+            out, start, language = saved["segments"], saved["next"], saved["language"]
+    for offset in range(start, math.ceil(duration), 180):
+        state = control() if control else None
+        if state in ("pause", "cancel"):
+            return {"ok": False, "caption_status": state, "segments": []}
+        pcm = subprocess.check_output(["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file",
+            "-ss", str(offset), "-i", str(path), "-t", "180", "-map", "0:a:0", "-ac", "1", "-ar", "16000",
+            "-f", "f32le", "-"], timeout=120, stderr=subprocess.DEVNULL)
+        if not pcm:
+            raise ValueError("empty audio")
+        segments, info = model.transcribe(np.frombuffer(pcm, dtype="<f4"), beam_size=2,
+            vad_filter=True, condition_on_previous_text=False)
+        language = info.language
+        for seg in segments:
+            text = seg.text.strip()
+            if not text:
+                continue
+            score = getattr(seg, "avg_logprob", -1.0)
+            out.append({"start_sec": round(offset+seg.start,3), "end_sec": round(offset+seg.end,3),
+                "text": converter.convert(text), "original": text, "confidence": round(float(score),3),
+                "needs_review": True, "low_confidence": score < low_confidence_threshold,
+                "source": "local_whisper_authorized"})
+        if checkpoint:
+            temp = checkpoint.with_suffix(".part")
+            temp.write_text(json.dumps(dict(sha=digest, segments=out, next=offset+180, language=language)), "utf8")
+            os.replace(temp, checkpoint)
+    return {"ok": bool(out), "caption_status": "time_pending_review" if out else "no_captions",
+            "language": language, "segments": out}

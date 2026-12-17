@@ -1,6 +1,6 @@
 import JSZip from 'jszip'
-export type Origin={material:string;title:string;version:string;at:string;page?:number}
-export type Passage={id:string;refs:Origin[];original:string;note:string;verified:boolean}
+export type Origin={material:string;title:string;version:string;at:string;page?:number;seconds?:number;end?:number;machine?:boolean;context?:string[]}
+export type Passage={id:string;refs:Origin[];original:string;note:string;correction?:string;verified:boolean}
 export type Book={id:string;account:string;title:string;time:number;parts:Passage[]}
 export async function hash(s:string|ArrayBuffer){
  const bytes=typeof s==='string'?new TextEncoder().encode(s):s
@@ -42,7 +42,7 @@ export async function compose(input:{text:string;ref:Origin}[],previous:Passage[
    continue
   }
   const before=old.get(original)
-  out.set(original,{id:before?.id||await hash(original),original,refs:[row.ref],note:before?.note||'',verified:false})
+  out.set(original,{id:before?.id||await hash(original),original,refs:[row.ref],note:before?.note||'',...(before?.correction?{correction:before.correction}:{}),verified:false})
  }
  if(!out.size)throw Error('沒有可用文字，請核對索引或 OCR')
  return [...out.values()].map(p=>({...p,verified:!!old.get(p.original)?.verified&&JSON.stringify(old.get(p.original)?.refs)===JSON.stringify(p.refs)}))

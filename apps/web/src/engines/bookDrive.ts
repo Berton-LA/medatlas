@@ -13,8 +13,8 @@ export async function unpackBook(raw:string,account:string,digest:string):Promis
  if(!b||b.account!==account||typeof b.id!=='string'||!b.id||b.id.length>512||typeof b.title!=='string'||!Number.isFinite(b.time)||
  !Array.isArray(b.parts)||!b.parts.length||b.parts.length>20000)invalid()
  for(const p of b.parts){
-  if(typeof p.original!=='string'||typeof p.note!=='string'||typeof p.verified!=='boolean'||typeof p.id!=='string'||
-   !Array.isArray(p.refs)||!p.refs.length||p.refs.some(r=>![r.material,r.at,r.title,r.version].every(x=>typeof x==='string')||(r.page!==undefined&&!Number.isSafeInteger(r.page))))invalid()
+  if((p.correction!==undefined&&typeof p.correction!=='string')||typeof p.original!=='string'||typeof p.note!=='string'||typeof p.verified!=='boolean'||typeof p.id!=='string'||
+   !Array.isArray(p.refs)||!p.refs.length||p.refs.some(r=>(r.context!==undefined&&(!Array.isArray(r.context)||r.context.length>3||r.context.some(s=>typeof s!=='string')))||[r.seconds,r.end].some(t=>t!==undefined&&(!Number.isFinite(t)||t<0||t>86400))||![r.material,r.at,r.title,r.version].every(x=>typeof x==='string')||(r.page!==undefined&&!Number.isSafeInteger(r.page))))invalid()
  }
  return b
 }

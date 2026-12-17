@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][ValidatePattern('^[a-p]{32}$')][string]$ExtensionId,[string]$Lib='')
+param([Parameter(Mandatory)][ValidatePattern('^[a-p]{32}$')][string]$ExtensionId,[string]$Lib='',[string]$SpeechModel='')
 $ErrorActionPreference='Stop'
 $python=(Get-Command python.exe).Source
 $hostRoot=Join-Path $env:LOCALAPPDATA 'MedAtlasEEClass/host'
@@ -9,7 +9,11 @@ New-Item -Path $hostRoot -ItemType Directory -Force|Out-Null
 $launcher=Join-Path $hostRoot 'run.cmd'
 $script=Join-Path $PSScriptRoot 'native_eeclass.py'
 if(![System.Text.Encoding]::ASCII.GetString([System.Text.Encoding]::ASCII.GetBytes($script)).Equals($script)){throw 'Use an ASCII-only installation path'}
-@('@echo off',('set "PYTHONPATH='+$Lib+'"'),('"'+$python+'" -B -u "'+$script+'"'))|Set-Content $launcher -Encoding ascii
+if(($SpeechModel+$Lib+$script) -match '[%"&|<>^!]'){throw 'Unsupported launcher path'}
+if($SpeechModel -and !(Test-Path (Join-Path $SpeechModel 'model.bin'))){throw 'Missing local model'}
+@('@echo off',('set "MEDATLAS_WHISPER_MODEL='+$SpeechModel+'"'),('set "PYTHONPATH='+$Lib+'"'),('"'+$python+'" -B -u "'+$script+'"'))|Set-Content $launcher -Encoding ascii
+$control=Join-Path $PSScriptRoot 'speech_control.py'
+@('@echo off',('set "MEDATLAS_WHISPER_MODEL='+$SpeechModel+'"'),('set "PYTHONPATH='+$Lib+'"'),('"'+$python+'" -B "'+$control+'" %*'))|Set-Content (Join-Path $hostRoot 'speech.cmd') -Encoding ascii
 $origins=@("chrome-extension://$ExtensionId/")
 if(Test-Path $manifest){
  $previous=Get-Content $manifest -Raw|ConvertFrom-Json

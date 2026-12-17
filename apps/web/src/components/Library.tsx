@@ -1,6 +1,7 @@
+import {studyIndex} from '../engines/studyIndex'
 import {exchangeBooks} from '../engines/bookDrive'
 import {sprint} from '../engines/bookSprint'
-import {useEffect,useMemo,useState} from 'react'
+import {useRef,useEffect,useMemo,useState} from 'react'
 import Dexie from 'dexie'
 import {owner} from '../engines/occlusion'
 import {compose,extract,hash,type Book,type Passage,type Origin} from '../engines/privateBook'
@@ -75,6 +76,7 @@ export function Library({ctx}:{ctx:UnitProps}){
   if(found&&!parts.length&&!job)open(found)
  },[history])
  const bank=useMemo(()=>chapterBank(ctx.questions,ctx.papers),[ctx.questions,ctx.papers])
+ const study=useMemo(()=>studyIndex(parts),[parts])
  const part=parts[i],old=history.find(b=>b.id===source)
  const keyword=term.trim().toLowerCase()
  const matches=keyword.length>=2?bank.filter(q=>qText(q).toLowerCase().includes(keyword)):[]
@@ -143,9 +145,17 @@ export function Library({ctx}:{ctx:UnitProps}){
  <div className="chooser"><button disabled={!title.trim()} onClick={()=>void publish()}>儲存私人版本</button><button onClick={download}>下載離線文字</button></div>
  {old&&<small>相對載入版本，新增 {parts.filter(p=>!old.parts.some(x=>x.id===p.id)).length} 段，移除 {old.parts.filter(p=>!parts.some(x=>x.id===p.id)).length} 段</small>}
  <div className="chooser">{['詳細原文','核心首句','衝刺註記','極速回憶'].map((m,n)=><button key={m} aria-pressed={n===mode} onClick={()=>read(n)}>{m}</button>)}</div>
+ {study.guide.length>0&&<details><summary>課前導讀 · 逐頁原文提要</summary>{study.guide.map(g=><p key={g.index}><button onClick={()=>{go(g.index);read(0)}}>{parts[g.index].refs[0].at} · {g.heading}</button></p>)}</details>}
+ {study.cards.length>0&&<details><summary>原文詞卡 · 主動回憶</summary><p>依出現段數選取，僅代表章內重複，不代表考頻或教師強調。</p>
+ {study.cards.map(c=><details key={c.word}><summary>{c.word} · 在哪個脈絡出現？</summary>
+ <p>{parts[c.indices[0]].original.slice(0,360)}</p>
+ <div className="chooser">{c.indices.map(n=><button key={n} onClick={()=>{go(n);read(0)}}>{parts[n].refs[0].at}</button>)}</div></details>)}</details>}
+ {study.highlights.length>0&&<details><summary>授課重點候選 · 含否定語境，待核對</summary>
+ {study.highlights.map((h,n)=><article key={n}><button onClick={()=>{go(h.index);read(0)}}>{h.at}</button><p>{h.context.join(' ／ ')}</p></article>)}</details>}
  <label>搜尋本章原文、字幕或筆記 <input type="search" value={phrase} onChange={e=>findText(e.target.value)}/></label>
- {phrase.trim()&&<div className="chooser">{parts.map((p,n)=>({p,n})).filter(({p})=>(p.original+' '+p.note).toLowerCase().includes(phrase.trim().toLowerCase())).map(({p,n})=><button key={p.id} onClick={()=>{go(n);read(0);search('')}}>{n+1} · {p.refs[0]?.at} · {p.original.slice(0,32)}</button>)}</div>}
+ {phrase.trim()&&<div className="chooser">{parts.map((p,n)=>({p,n})).filter(({p})=>(p.original+' '+p.note+' '+(p.correction||'')).toLowerCase().includes(phrase.trim().toLowerCase())).map(({p,n})=><button key={p.id} onClick={()=>{go(n);read(0);search('')}}>{n+1} · {p.refs[0]?.at} · {p.original.slice(0,32)}</button>)}</div>}
  <select aria-label="段落目錄" style={{maxWidth:'100%'}} value={i} onChange={e=>{go(+e.target.value);search('')}}>{parts.map((p,n)=><option key={p.id} value={n}>{n+1} · {p.original.slice(0,36)}</option>)}</select>
+ {part.refs.some(r=>r.seconds!=null)&&<CuePlayer key={part.refs[0].material} part={part} change={edit}/>}
  <section key={part.id+mode}>
  {mode===3?<details><summary>試著接續「{part.original.slice(0,8)}…」</summary><p>{part.original}</p></details>:<p style={{whiteSpace:'pre-wrap'}}>{mode===0?part.original:mode===1?part.original.split(/(?<=[。！？.])\s*|\n/)[0]:part.note||'此段尚無衝刺註記'}</p>}
  {part.refs.map((r,n)=><p key={n}>{r.title} · {r.at} · 版本 {r.version.slice(0,10)} {r.page&&ctx.materials.some(m=>m.id===r.material&&m.currentVersionId===r.version)&&<button onClick={()=>ctx.jump(r.material,r.page!)}>回原頁</button>}</p>)}
@@ -166,10 +176,10 @@ export function Library({ctx}:{ctx:UnitProps}){
  </article>
 }
 
-type Receipt={entry:number;course:string;key:string;version:number;title:string;courseName:string;page:string;created:string;sha:string|null}
-type Extract={text:string;page?:number;seconds?:number;cue?:number;candidate?:string}
+type Receipt={entry:number;total?:number;captionStatus?:string;lastAIAt?:string;course:string;key:string;version:number;title:string;courseName:string;page:string;created:string;sha:string|null}
+type Extract={text:string;context?:string[];end?:number;method?:string;page?:number;seconds?:number;cue?:number;candidate?:string}
 type Msg={ok:boolean;states:string[];result:unknown}
-function request(id:string,entry?:number){
+function request(id:string,entry?:number|{id:number;offset:number}){
  const runtime=(window as unknown as {chrome?:{runtime?:{sendMessage:(id:string,msg:unknown,cb:(response:Msg)=>void)=>void;lastError?:unknown}}}).chrome?.runtime
  return new Promise<Msg>((resolve,reject)=>{
   if(!runtime)return reject(Error('Windows Chrome 才可連接助手'))
@@ -201,10 +211,17 @@ export function AutoShelf({compact=false}:{compact?:boolean}){
      const material='ee-'+row.course+'-'+row.key
      const bid=material+'-'+row.version+'-'+row.sha+'-'+await hash(account)
      if(!await books.get(bid)){
-      const pages=(await request(id,row.entry)).result as Extract[]
+      const pages:Extract[]=[]
+      if(row.total===undefined)pages.push(...(await request(id,row.entry)).result as Extract[])
+      else while(pages.length<row.total){
+       if(!alive||owner()!==account)return
+       const chunk=(await request(id,{id:row.entry,offset:pages.length})).result as Extract[]
+       if(!chunk.length)throw Error('章節不完整')
+       pages.push(...chunk)
+      }
       if(pages.some(p=>p.text.trim())){
        const previous=(await books.where('account').equals(account).reverse().sortBy('time')).find(b=>b.parts.some(p=>p.refs.some(r=>r.material===material)))
-       const parts=await compose(pages.map((p,n)=>({text:p.text,ref:{material,title:row.title,version:row.sha!,at:p.page?'頁 '+p.page:p.cue?'字幕 '+p.cue+' · '+p.seconds+' 秒 '+(p.candidate?' · '+p.candidate+'（待核對）':''):'段落 '+(n+1)}})),previous?.parts)
+       const parts=await compose(pages.map((p,n)=>({text:p.text,ref:{material,title:row.title,version:row.sha!,...(p.cue?{seconds:p.seconds,end:p.end,machine:p.method==='local_whisper',...(p.candidate?{context:p.context||pages.slice(Math.max(0,n-1),n+2).map(x=>x.text)}:{})}:{}),at:p.page?'頁 '+p.page:p.cue?(p.method==='local_whisper'?'機器轉錄待核對 ':'字幕 ')+p.cue+' · '+p.seconds+' 秒 '+(p.candidate?' · '+p.candidate+'（待核對）':''):'段落 '+(n+1)}})),previous?.parts)
        if(!alive||owner()!==account)return
 
        if(!await books.get(bid))await books.add({id:bid,account,time:Date.parse(row.created),title:row.courseName+' · '+row.title+' v'+row.version,parts})
@@ -230,6 +247,28 @@ export function AutoShelf({compact=false}:{compact?:boolean}){
  {candidate&&candidate!==id&&<button onClick={()=>{localStorage.setItem(key,candidate);pair(candidate)}}>同意在此私人瀏覽器接收追蹤課程原文</button>}
  {id&&<div className="chooser"><button onClick={()=>refresh(tick+1)}>重新核對本機清冊</button><button onClick={()=>{localStorage.removeItem(key);pair('');show([]);report('已停止接收，保留書庫')}}>停止接收</button></div>}
  <p role="status">{message}</p>
- {rows.map(r=><p key={r.entry}>{r.version>1?'更新':'新增'} · {r.courseName} · {r.title}　<a href={r.page} target="_blank" rel="noreferrer">原始教材</a> {r.book?<a href={'?unit=BINF&chapter='+encodeURIComponent(r.book)+'#library'}>閱讀與回想</a>:r.sha?'已保存，尚無可讀章節':'僅觀看'}</p>)}
+ {rows.map(r=><p key={r.entry}>{r.version>1?'更新':'新增'} · {r.courseName} · {r.title}　<a href={r.page} target="_blank" rel="noreferrer">原始教材</a> {r.captionStatus&&<small> · {({draft:'機器字幕待核對',queued:'本機字幕排隊中',failed:'字幕處理失敗',official:'另有官方字幕',pause:'已暫停',cancel:'已取消',no_captions:'未辨識到語音'} as Record<string,string>)[r.captionStatus]} {r.lastAIAt&&new Date(r.lastAIAt).toLocaleString()}</small>} {r.book?<a href={'?unit=BINF&chapter='+encodeURIComponent(r.book)+'#library'}>閱讀與回想</a>:r.sha?'已保存，尚無可讀章節':'僅觀看'}</p>)}
  </details>
+}
+
+function CuePlayer({part,change}:{part:Passage;change:(patch:Partial<Passage>)=>void}){
+ const player=useRef<HTMLVideoElement>(null)
+ const [src,attach]=useState(''),[stop,until]=useState<number>(),[status,say]=useState('')
+ useEffect(()=>()=>{if(src)URL.revokeObjectURL(src)},[src])
+ useEffect(()=>{player.current?.pause();until(undefined)},[part.id])
+ return <section>
+ <label>選取已獲授權的對應本機影音，不會上傳 <input type="file" accept="video/*,audio/*" style={{maxWidth:'100%'}} onChange={e=>{
+  const file=e.target.files?.[0]
+  if(file){attach(URL.createObjectURL(file));until(undefined);say('請核對檔案與字幕是否同一講次')}
+ }}/></label>
+ {src&&<video ref={player} src={src} controls playsInline style={{display:'block',width:'100%',maxHeight:360}} onTimeUpdate={e=>{
+  if(stop!==undefined&&e.currentTarget.currentTime>=stop){e.currentTarget.pause();until(undefined)}
+ }}/>}
+ {part.refs.filter(r=>r.seconds!=null).map((r,n)=><button key={n} disabled={!src} onClick={()=>{
+  const v=player.current
+  if(!v||!Number.isFinite(v.duration)||r.seconds!>=v.duration){say('請核對影音長度或稍候載入');return}
+  v.currentTime=r.seconds!;until(r.end);void v.play().catch(()=>say('瀏覽器無法播放這個格式'))
+ }}>重播 {r.seconds} 秒{r.end!=null?' 至 '+r.end+' 秒':''}</button>)}
+ <p>{status}</p><label>字幕修訂（另存私人版本，保留原稿）<textarea style={{width:'100%'}} value={part.correction||''} onChange={e=>change({correction:e.target.value,verified:false})}/></label>
+ </section>
 }

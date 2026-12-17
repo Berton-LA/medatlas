@@ -29,3 +29,11 @@ it('validates private chapter integrity, owner, notes and sources',async()=>{
  const broken=raw.replace('"refs":','"missing":')
  await expect(unpackBook(broken,'one',await hash(broken))).rejects.toThrow()
 })
+import {studyIndex} from '../engines/studyIndex'
+it('counts distinct passages, keeps negation and avoids inferring exam frequency',async()=>{
+ const data=await compose([{text:'RNA RNA processing',ref:{...ref,at:'頁 1'}},{text:'RNA synthesis',ref:{...ref,at:'頁 2'}},{text:'不會考',ref:{...ref,at:'字幕 1 · 否定（待核對）',seconds:0}}])
+ const study=studyIndex(data)
+ expect(study.guide).toHaveLength(2)
+ expect(study.cards).toEqual([{word:'RNA',indices:[0,1]}])
+ expect(study.highlights[0].context).toEqual(['不會考'])
+})

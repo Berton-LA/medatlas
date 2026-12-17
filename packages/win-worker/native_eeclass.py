@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from zipfile import ZipFile
 from xml.etree import ElementTree
 
+import speech_queue
 from medatlas_worker.media_transcript import parse_vtt_or_srt
 from medatlas_worker.eeclass_models import ConnectorListResult, SourceMaterialDescriptor
 from medatlas_worker.eeclass_sync_service import EeClassSyncService
@@ -13,8 +14,10 @@ VERSION = '35.5.0'
 def now():
     return datetime.now(timezone.utc).isoformat()
 
-def emphasis(text):
-    if re.search(r'不會考|不考|不用背|不必背|不需背|不重要|不一定|未必|不會出|不會再考',text):
+def emphasis(text,previous="",following=""):
+    if re.search(r'(?:不|不用|不要|不必|不會|沒有|不是|不一定|未必|不需要)[，,。 ]*$',previous) or re.match(r'^(?:其實|但是|但)?(?:不會考|不考|不用背|不必背|不是重點)',following):
+        return '上下文有否定，須核對'
+    if re.search(r'不會考|不考|不用背|不必背|不需背|不重要|不一定|未必|不會出|不會再考|不需要|不是重點|並非重點|不列入|不出題|不用記|沒有要考',text):
         return '否定或保留，須核對'
     for label,pattern in [('曾考','以前考|曾考|考過'),('可能出題','會考|必考'),('易混淆','搞混|混淆'),('重要','重要|重點'),('國考','國考'),('圖片','看這張圖|判讀'),('臨床','臨床')]:
         if re.search(pattern,text):
@@ -46,7 +49,7 @@ def parse(path):
         if ext in ('.txt','.md'):return [{'line':1,'text':text}]
         chunks=parse_vtt_or_srt(text)
         if not chunks: raise ValueError('no cues')
-        return [{'cue':i+1,'seconds':c.start_sec,'text':c.text,'candidate':emphasis(c.text),'context':[x.text for x in chunks[max(0,i-1):i+2]],'verified':False} for i,c in enumerate(chunks)]
+        return [{'cue':i+1,'seconds':c.start_sec,'end':c.end_sec,'text':c.text,'candidate':emphasis(c.text,chunks[i-1].text if i else '',chunks[i+1].text if i+1<len(chunks) else ''),'context':[x.text for x in chunks[max(0,i-1):i+2]],'verified':False} for i,c in enumerate(chunks)]
     if ext in ('.jpg','.jpeg','.png'):
         from PIL import Image
         with Image.open(path) as image:
@@ -59,7 +62,7 @@ def parse(path):
         info=json.loads(raw)
         duration=float(info['format']['duration'])
         if not 0<duration<86400 or not any(s['codec_type'] in ('audio','video') for s in info['streams']): raise ValueError('media')
-        return [{'duration':duration,'text':''}]
+        return [{'duration':duration,'text':'','hasAudio':any(s['codec_type']=='audio' for s in info['streams'])}]
     raise ValueError('unsupported')
 
 class NativeConnector:
@@ -104,6 +107,7 @@ def ingest(msg,root,inbox):
                 with copy.open('rb') as f:
                     if hashlib.file_digest(f,'sha256').hexdigest()!=sha:raise ValueError('changed')
                 rows=parse(copy)
+                meta['format']=copy.suffix[1:]
                 if copy.suffix in ('.pdf','.pptx') and size<150_000_000:
                     service=EeClassSyncService(root/'course.sqlite',root/'course')
                     try:
@@ -115,7 +119,11 @@ def ingest(msg,root,inbox):
                 os.replace(copy,root/sha)
         chapter={'course':course,'source':key,'version':version,'sha':sha,'method':'extract','verified':False,'parts':rows}
         db.execute('insert into versions values (?,?,?,?,?,?,?)',(course,key,version,sha,json.dumps(meta,ensure_ascii=False),json.dumps(chapter,ensure_ascii=False),now()))
+        queued=speech_queue.enqueue(db,db.execute('select last_insert_rowid()').fetchone()[0],rows)
         db.commit()
+        if queued:
+            try:speech_queue.launch(root)
+            except OSError:pass
         return {'itemId':key,'saved':True,'status':'view_only' if view else 'ready','hash':sha,'version':version,'change':'updated' if old else 'new','parts':len(rows),'hasText':any(r['text'].strip() for r in rows)}
     finally:db.close()
 
@@ -124,24 +132,47 @@ def library(root,courses,entry):
     db=sqlite3.connect(root/'native.sqlite')
     try:
         if entry:
-            if not isinstance(entry,int): raise ValueError('entry')
+            offset=None
+            if isinstance(entry,dict):
+                offset=entry.get('offset')
+                entry=entry.get('id')
+                if type(offset)!=int or offset<0:raise ValueError('offset')
+            if type(entry)!=int: raise ValueError('entry')
             row=db.execute('select course,chapter from versions where rowid=?',(entry,)).fetchone()
             if not row or row[0] not in courses:raise ValueError('untracked')
             parts=json.loads(row[1])['parts']
+            if offset is not None:
+                size=0
+                chunk=[]
+                for part in parts[offset:]:
+                    size+=len(json.dumps(part))+2
+                    if size>780000:
+                        if not chunk:raise ValueError('large part')
+                        break
+                    chunk.append(part)
+                return chunk
             if len(json.dumps(parts))>850000: raise ValueError('too large')
             return parts
         results=[]
-        for rid,course,key,version,meta,created,sha in db.execute('select rowid,course,source,version,meta,created,sha from versions v where version=(select max(version) from versions where course=v.course and source=v.source) order by rowid desc'):
+        jobs=dict(db.execute('SELECT entry,state FROM speech')) if db.execute("SELECT 1 FROM sqlite_master WHERE name='speech'").fetchone() else {}
+        for rid,course,key,version,meta,created,sha,total in db.execute("select rowid,course,source,version,meta,created,sha,json_array_length(chapter,'$.parts') from versions v where version=(select max(version) from versions where course=v.course and source=v.source) order by rowid desc"):
             if course not in courses:continue
             data=json.loads(meta)
-            results.append(dict(entry=rid,course=course,key=key,version=version,title=data['title'],courseName=data['courseName'],page=data['safePageUrl'],created=created,sha=sha))
+            results.append(dict(entry=rid,total=total,captionStatus=jobs.get(rid,data.get('captionStatus')),lastAIAt=data.get('lastAIAt'),course=course,key=key,version=version,title=data['title'],courseName=data['courseName'],page=data['safePageUrl'],created=created,sha=sha))
         if len(json.dumps(results))>850000:raise ValueError('too large')
         return results
     finally:db.close()
 
 def dispatch(msg,root,inbox):
     if msg.get('type')=='LOCAL_SHELF':return {'ok':True,'version':VERSION,'result':library(root,msg['courses'],msg.get('entry'))}
-    if msg.get('type')=='HEALTH':return {'ok':True,'version':VERSION}
+    if msg.get('type')=='HEALTH':
+        if (root/'native.sqlite').exists():
+            db=sqlite3.connect(root/'native.sqlite')
+            try:
+                if db.execute("SELECT 1 FROM sqlite_master WHERE name='speech'").fetchone() and db.execute("SELECT 1 FROM speech WHERE state IN ('queued','pause')").fetchone():
+                    speech_queue.launch(root)
+            finally:db.close()
+        return {'ok':True,'version':VERSION,'speech':bool(os.environ.get('MEDATLAS_WHISPER_MODEL'))}
     if msg.get('type')!='EECLASS_IMPORT':raise ValueError('type')
     return {'ok':True,'version':VERSION,'result':ingest(msg,root,inbox)}
 
