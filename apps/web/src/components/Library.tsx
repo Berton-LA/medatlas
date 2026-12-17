@@ -1,3 +1,4 @@
+import {sprint} from '../engines/bookSprint'
 import {useEffect,useMemo,useState} from 'react'
 import Dexie from 'dexie'
 import {owner} from '../engines/occlusion'
@@ -26,12 +27,15 @@ export function Library({ctx}:{ctx:UnitProps}){
  const [history,load]=useState<Book[]>([]),[files,select]=useState<File[]>([]),[ids,pick]=useState<string[]>([])
  const [title,name]=useState(''),[parts,set]=useState<Passage[]>([]),[i,go]=useState(0),[msg,say]=useState('')
  const [job,run]=useState<AbortController>(),[mode,read]=useState(0),[term,search]=useState('')
+ const [limit,cap]=useState(10)
  const [source,base]=useState('')
  useEffect(()=>{let live=true;const sub=Dexie.liveQuery(()=>books.where('account').equals(account).reverse().sortBy('time')).subscribe({next:v=>{if(live)load(v)},error:()=>say('私人書庫無法開啟')});return()=>{live=false;sub.unsubscribe()}},[account])
  const bank=useMemo(()=>chapterBank(ctx.questions,ctx.papers),[ctx.questions,ctx.papers])
  const part=parts[i],old=history.find(b=>b.id===source)
  const keyword=term.trim().toLowerCase()
  const matches=keyword.length>=2?bank.filter(q=>qText(q).toLowerCase().includes(keyword)):[]
+ const ranked=useMemo(()=>sprint(matches,ctx.attempts,ctx.srs,Date.now()),[matches,ctx.attempts,ctx.srs])
+ const ideas=part?ctx.points.filter(p=>[p.titleZh,p.titleEn].some(t=>t?.trim().length>=2&&part.original.toLowerCase().includes(t.trim().toLowerCase()))).slice(0,12):[]
  const available=ctx.materials.filter(m=>!m.isTestFixture&&m.accessPolicy==='downloadable'&&!['campus_restricted','view_only'].includes(m.classification||''))
  async function build(){
   const ctrl=new AbortController();run(ctrl)
@@ -65,6 +69,12 @@ export function Library({ctx}:{ctx:UnitProps}){
   if(parts.length&&JSON.stringify(parts)!==JSON.stringify(old?.parts)&&!confirm('捨棄未儲存的草稿？'))return
   name(b.title);set(b.parts);base(b.id);go(0);search('');say('已載入舊版，可另存新版本')
  }
+ function exportLesson(){
+  if(!part.verified)return
+  const text=[title,part.original,...part.refs.map(r=>r.title+' '+r.at)].join('\n')
+  if(text.length>2400){say('超過單次短課上限 2400 字，請改選短段落');return}
+  const a=document.createElement('a');a.download='MedAtlas-lesson.txt';a.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+ }
  function download(){
   const text=parts.map(p=>[p.original,p.note?'個人註記：'+p.note:'',p.verified?'已核對':'待核對',...p.refs.map(r=>[r.title,r.at,r.version].join(' '))].join('\n')).join('\n\n')
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));a.download='私人章節.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
@@ -92,9 +102,15 @@ export function Library({ctx}:{ctx:UnitProps}){
  <textarea style={{width:'100%'}} aria-label="個人註記" placeholder="個人註記，與來源原文分開保存" value={part.note} onChange={e=>edit({note:e.target.value,verified:false})}/>
  <label><input type="checkbox" checked={part.verified} onChange={e=>edit({verified:e.target.checked})}/>已人工核對</label>
  <div className="chooser"><button disabled={!i} onClick={()=>{go(i-1);search('')}}>上一段</button><span>{i+1} / {parts.length}</span><button disabled={i===parts.length-1} onClick={()=>{go(i+1);search('')}}>下一段</button></div>
+  <details><summary>本機 AI 教室 · 單向匯出</summary><p>人工核對後，下載本段與出處。Windows 端使用 Classroom.mjs new 讀入檔案。此處不傳送資料，課堂結果不會自動回寫。</p>
+ <button disabled={!part.verified} onClick={exportLesson}>匯出本段短教材</button></details>
+ {ideas.map(p=><details key={p.id}><summary>{p.titleZh} {p.titleEn}</summary><p>{p.whyItWorks}</p><button onClick={()=>search(p.titleZh||p.titleEn)}>查相關原題</button></details>)}
  <label>比對已核原題 <input placeholder="至少兩字" value={term} onChange={e=>search(e.target.value)}/></label>
  {keyword.length>=2&&<><p>文字命中 {matches.length} / {bank.length}，關聯待核。完整考次覆蓋率資料不足。</p>
- {matches.map(q=><Quiz key={q.id} q={q}/>)}</>}
+ {(['school_past','moex_official'] as const).map(s=><p key={s}>{s==='school_past'?'校內':'一階'} · {matches.filter(q=>q.sourceCategory===s).length} / {bank.filter(q=>q.sourceCategory===s).length}　{[...new Set(matches.filter(q=>q.sourceCategory===s).map(q=>q.yearSessionLabel))].join('、')}</p>)}
+ <h4>個人衝刺順序</h4><small>先排高信心錯答，再依到期、錯答與低信心答對次數。只讀取既有作答紀錄。二階資料不足。</small>
+ <div className="chooser">{[5,10,30,70].map(n=><button key={n} aria-pressed={limit===n} onClick={()=>cap(n)}>前 {n} 題</button>)}</div>
+ {ranked.slice(0,limit).map(({q,n,misses,confident,guesses,overdue})=><article key={q.id}><small>{n?'答錯 '+misses+' / '+n+' · 高信心錯 '+confident+' · 低信心對 '+guesses:'作答資料不足'} {overdue?' · 到期':''}</small><Quiz q={q}/></article>)}</>}
  </fieldset>}
  </article>
 }
