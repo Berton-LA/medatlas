@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto'
 import {expect,it} from 'vitest'
 import {db} from '../db/medatlasDb'
 import {ledger} from '../components/fieldIndex'
-import {parseLayout,preflight,record,journal,statusLog,studyDeck,results,hit,safeZones,validZone,type Card,type Plan} from '../engines/studio'
+import {withdraw,parseLayout,preflight,record,journal,statusLog,studyDeck,results,hit,safeZones,validZone,type Card,type Plan} from '../engines/studio'
 import {eligiblePoints,maskVersion} from '../engines/labReview'
 import {ospeCourses} from '../engines/ospeCourses'
 import {emptyPoint,usable,type Spec} from '../engines/atlasTargets'
@@ -78,6 +78,29 @@ it('requires an explicit review before a model point can enter a formal deck and
  expect(usable(sealed,changed[0])).toBe(true)
  expect(usable(sealed,{...changed[0],verificationStatus:'revoked'})).toBe(false)
  expect(q.verificationStatus).toBe('pending')
+})
+it('fills exact swap totals and prioritizes region-backed alternating seats',()=>{
+ const cards=[3,3,3,2].flatMap((k,i)=>Array.from({length:k},(_,j)=>({...card,
+ s:{...s,originImageGroupId:'group'+i},zones:j===0?[]:card.zones,
+ p:{...p,id:i+'-'+j,nameEn:'Shape'+j,points:[{id:'t',u:.1+.1*j,v:.3}]}})))
+ for(let i=0;i<24;i++){
+  const run=studyDeck(cards,'swap',10)
+  expect(new Set(run.map(c=>c.p.id)).size).toBe(10)
+  expect(run.every(c=>run.filter(x=>x.s.originImageGroupId===c.s.originImageGroupId).length>1)).toBe(true)
+  expect(studyDeck(cards,'mixed',10).filter((c,n)=>n%2&&c.zones.length)).toHaveLength(5)
+ }
+})
+it('withdraws only the exact verified revision and preserves prior work',async()=>{
+ const a={...s,id:'withdraw-image',imageBlob:undefined}
+ const x={...p,id:'withdraw-target',specimenId:a.id,verificationStatus:'verified' as const}
+ await db.labSpecimens.put(a);await db.labExtendedSpotterPoints.put(x)
+ const c={...card,s:a,p:x,formal:true}
+ const n=await db.labPracticeAttempts.count()
+ await expect(withdraw({...c,p:{...x,updatedAt:'unknown'}},owner())).rejects.toThrow()
+ expect((await db.labExtendedSpotterPoints.get(x.id))?.verificationStatus).toBe('verified')
+ await withdraw(c,owner())
+ expect((await db.labExtendedSpotterPoints.get(x.id))?.verificationStatus).toBe('revoked')
+ expect(await db.labPracticeAttempts.count()).toBe(n)
 })
 it('permits twenty distinct stations with default controls still set to ten',()=>{
  const deck=Array.from({length:23},(_,i)=>({kind:'single' as const,items:[{rank:2,s:{...s,id:String(i),sha256:'v'+i},p:{...p,id:String(i),nameEn:'different'+i}}]}))

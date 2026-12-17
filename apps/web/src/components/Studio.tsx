@@ -2,7 +2,7 @@ import {useEffect,useState,useRef} from 'react'
 import {owner} from '../engines/occlusion'
 import {canonicalUnit} from '../engines/ospeScope'
 import {names} from '../engines/atlasTargets'
-import {buildCards,ensureFresh,importViews,journal,parseLayout,record,statusLog,studyDeck,type Card,type Log,type Trial} from '../engines/studio'
+import {withdraw,buildCards,ensureFresh,importViews,journal,parseLayout,record,statusLog,studyDeck,type Card,type Log,type Trial} from '../engines/studio'
 import {Lens} from './AtlasLens'
 import {PhotoStudy} from './PhotoStudy'
 import {VisionHealth} from './VisionHealth'
@@ -77,8 +77,18 @@ export function Studio(){
    window.scrollTo(0,0)
   }catch(e){say(notice(e))}finally{lock(false)}
  }
- async function load(file:File){
+ async function revoke(c:Card){
+  if(!confirm('撤銷 '+c.no+' '+names(c.p).join(' / ')+' 的正式核對？將退出題池。保留原標記、作答和歷史成績。'))return
   lock(true)
+  try{
+   await withdraw(c,account)
+   await record('核對',{id:c.p.id,action:'撤銷正式',prior:c.p.updatedAt},account).catch(()=>{})
+   say('已撤銷正式核對，保留歷史成績。');choose('全部');again()
+  }catch(e){say(notice(e))}finally{lock(false)}
+ }
+ async function load(file:File){
+  if(busy)return
+  lock(true);say('核對中，僅在此裝置比對資料…')
   try{
    if(file.size>5000000)throw Error('檔案太大')
    const a=parseLayout(await file.text())
@@ -123,10 +133,16 @@ export function Studio(){
  <span>{ospeCourses[course].task}</span>
  </div>
  <nav>{Object.entries({practice:'練習',review:'待核與轉題',weak:'錯題與複習',scan:'分析進度',health:'模型健康度'}).map(([k,v])=><button key={k} aria-pressed={view===k} onClick={()=>chooseTab(k)}>{v}</button>)}</nav>
- <p role="status">{msg||(!cards?'正在核對圖版與來源…':'已讀取 '+rows.length+' / '+total+' 張 · 本機資料')}</p>
+ <p role="status">{msg||(!cards?'正在核對圖版與來源…':'')}</p>
+ <small>{cards&&(!total&&!rows.length?'本機尚無圖版或正在盤點':'已讀取 '+rows.length+' / '+total+' 張 · 本機資料')}</small>
  <section className="study-stats">{[['正式構造',formal],['輔助練習',available('single')],['可反向',available('reverse')],['需複核',held]].map(([k,n])=><div key={k}><span>{k}</span><strong>{cards?n:'…'}</strong></div>)}</section>
  {view==='practice'&&<section className="card stack-sm">
  <h2>AI 輔助練習</h2>
+ {selected.length>0&&!available('single')&&!formal&&<div className="study-drop" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)void load(f)}}>
+ <b>有 {selected.length} 筆標記待檢查</b>
+ <p>若已有私人定位草稿，可拖入 JSON 或選取檔案。符合圖版與安全檢查的題目將開放練習。只需在此帳號匯入一次。</p>
+ <button disabled={busy} onClick={()=>document.getElementById('study-file')?.click()}>選取私人草稿</button> <button onClick={()=>chooseTab('review')}>檢查阻擋原因</button>
+ </div>}
  <p>未經人工核准。以教材或本機模型候選比對，獨立記錄，不影響正式成績及錯題。</p>
  <div className="study-tools">
  <label>模式<select value={mode} onChange={e=>type(e.target.value)}>{Object.entries(modes).map(([m,v])=><option key={m} value={m}>{v} · {available(m)}</option>)}</select></label>
@@ -160,8 +176,8 @@ export function Studio(){
  <p>{current.p.identificationClues} {current.view?.note} {current.p.atlas?.note}</p>
  <strong>{current.formal?'已入正式題庫':current.block||'請重新檢查圖版'}</strong>
  <div className="study-tools">
- <a href={pinLink(current)}>修改答案、定位與遮罩 · 核對轉題</a>
- {!current.formal&&<button onClick={()=>void flag(current)}>{hidden.has(current.p.id)?'撤銷隔離':'拒絕練習候選'}</button>}
+ {current.formal?<button disabled={busy} onClick={()=>void revoke(current)}>撤銷此筆正式核對</button>:current.p.verificationStatus!=='revoked'&&<a href={pinLink(current)}>修改答案、定位與遮罩 · 核對轉題</a>}
+ {!current.formal&&current.p.verificationStatus!=='revoked'&&<button onClick={()=>void flag(current)}>{hidden.has(current.p.id)?'撤銷隔離':'拒絕練習候選'}</button>}
  </div>
  {!current.issue&&!current.formal?<View c={current} initial/>:<Lens s={current.s} raw targets={[current.p]} forceMany/>}
  </div>:<p>目前範圍沒有這一類的標記。</p>}
@@ -186,7 +202,7 @@ export function Studio(){
  {view==='scan'&&<AnalysisDesk key={course} course={course} refresh={again}/>}
  <section className="card">
  <h3>私人練習資料</h3>
- <label>匯入定位與遮字草稿 <input type="file" disabled={busy} accept=".json" onChange={e=>{const f=e.target.files?.[0];if(f)void load(f);e.target.value=''}}/></label>
+ <label>匯入定位與遮字草稿 <input id="study-file" type="file" disabled={busy} accept=".json" onChange={e=>{const f=e.target.files?.[0];if(f)void load(f);e.target.value=''}}/></label>
  <p>已載入 {views.size} 個方案 · 僅限本人來源，原圖與正式資料不變。</p>
  <div className="study-tools"><button onClick={()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({schema:'ospe-local-views/1',plans:[...views.values()]})],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='MedAtlas-private-views.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)}} disabled={!views.size}>匯出本機遮字草稿</button>
  <button onClick={exportLog}>下載逐題資格</button><a href="?audit=packet">匯入教材定位</a><a href="?audit=gallery&quick=1">批次核對</a></div>

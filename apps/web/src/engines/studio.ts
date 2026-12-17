@@ -113,7 +113,7 @@ export async function buildCards(account:string,log:Log[],signal:AbortSignal){
   const s=specs[ids.indexOf(p.specimenId)]
   if(!s)continue
   const view=views.get(p.id)
-  let issue=preflight(s,p,view),formal=false,block=pinIssues(p,s).join('、')
+  let issue=p.verificationStatus==='revoked'?'已撤銷核對，保留歷史紀錄':preflight(s,p,view),formal=false,block=pinIssues(p,s).join('、')
   if(!block&&usable(s,p)){
    try{await seal(s,p.points);formal=true;issue=''}catch(e){block=safeError(e)}
   }
@@ -137,8 +137,9 @@ export async function buildCards(account:string,log:Log[],signal:AbortSignal){
 }
 export async function importViews(a:Layout,scope:string){
  const pins=await db.labExtendedSpotterPoints.bulkGet(a.plans.map(b=>b.id))
- const specs=await db.labSpecimens.bulkGet(a.plans.map(b=>b.spec))
- if(a.plans.some((b,i)=>!specs[i]||!pins[i]||!matches(specs[i]!,pins[i]!,b)))throw Error('草稿與目前圖庫不符，未寫入')
+ const ids=[...new Set(a.plans.map(b=>b.spec))]
+ const specs=new Map((await db.labSpecimens.bulkGet(ids)).map((s,i)=>[ids[i],s]))
+ if(a.plans.some((b,i)=>!specs.get(b.spec)||!pins[i]||!matches(specs.get(b.spec)!,pins[i]!,b)))throw Error('草稿與目前圖庫不符，未寫入')
  const key=await sha(new Blob([scope,JSON.stringify(a)]))
  if(!await ledger.get(key))await record('清單',a,scope,key)
 }
@@ -156,12 +157,40 @@ export function studyDeck(cards:Card[],mode:string,limit:number,errors=new Set<s
  const a=shuffle([...groups.values()].filter(g=>mode!=='swap'||g.length>1)).map(shuffle)
  const out:Card[]=[]
  if(mode==='swap'){
-  for(const g of a){const k=Math.min(limit-out.length,g.length);if(k>=2)out.push(...g.slice(0,k))}
+  // Choose a random set of whole groups or subsets of at least two.
+  const cap=Math.min(limit,list.length)
+  const sizes=new Map<number,number[]>([[0,[]]])
+  for(let i=0;i<a.length&&!sizes.has(cap);i++){
+   for(const [n,prior] of [...sizes]){
+    for(let k=Math.min(cap-n,a[i].length);k>=2;k--){
+     if(!sizes.has(n+k))sizes.set(n+k,[...prior,...Array(i-prior.length).fill(0),k])
+    }
+   }
+  }
+  const best=sizes.get(Math.max(...sizes.keys()))!
+  best.forEach((k,i)=>{if(k)out.push(...a[i].slice(0,k))})
  }else{
   while(a.some(g=>g.length))for(const g of a)if(g.length)out.push(g.shift()!)
  }
+ if(mode==='mixed')for(let i=1;i<Math.min(limit,out.length);i+=2){
+  if(out[i].zones.length)continue
+  let j=out.findIndex((c,k)=>k>=limit&&c.zones.length>0)
+  if(j===-1)j=out.findIndex((c,k)=>k%2===0&&c.zones.length>0)
+  if(j!==-1)[out[i],out[j]]=[out[j],out[i]]
+ }
  if(mode==='weak')out.sort((a,b)=>Number(errors.has(b.p.id))-Number(errors.has(a.p.id)))
  return out.slice(0,limit)
+}
+export async function withdraw(c:Card,account:string){
+ if(!c.formal||account!==owner())throw Error('請重查題目或帳號')
+ await db.transaction('rw',db.labExtendedSpotterPoints,db.labSpecimens,async()=>{
+  const p=await db.labExtendedSpotterPoints.get(c.p.id)
+  const s=await db.labSpecimens.get(c.s.id)
+  if(!p||!s||p.verificationStatus!=='verified'||JSON.stringify(p)!==JSON.stringify(c.p)||
+    c.s.updatedAt!==s.updatedAt||c.s.sha256!==s.sha256||account!==owner())throw Error('圖版或答案已改變，未撤銷')
+  await db.labExtendedSpotterPoints.update(p.id,{verificationStatus:'revoked',updatedAt:new Date().toISOString()})
+  if(account!==owner())throw Error('帳號已切換')
+ })
 }
 export async function ensureFresh(cards:Card[],account:string){
  const pins=await db.labExtendedSpotterPoints.bulkGet(cards.map(x=>x.p.id))
