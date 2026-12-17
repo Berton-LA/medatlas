@@ -154,6 +154,15 @@ function Review({group,busy,lock,saved,refresh}:{refresh:()=>void;group:Group;bu
  const [history,remember]=useState<Draft[]>([])
  const hints=points.find(p=>compatible(s,p)&&p.verificationStatus==='pending'&&p.lectureDraft?.masks.length)?.lectureDraft?.masks
  const canSplit=!!view&&!!collisions.length&&tips.every(t=>view.scan.masks.slice(0,manual).every(m=>!covers(m,t,.003)))
+ const batch=points.filter(p=>p.verificationStatus==='pending'&&compatible(s,p)&&p.points.length>0&&
+  !p.needsHigherMagOriginal&&!!(p.nameZh.trim()||p.nameEn.trim())&&!view?.errors.has(p.id)&&!view?.problem&&
+  !s.spotterSafety?.held?.includes(p.id))
+ const regions=points.flatMap(p=>{
+  const b=p.lectureDraft?.region
+  return p.verificationStatus==='pending'&&compatible(s,p)&&!draft.boxes[p.id]&&p.points.length===1&&
+   b&&validBox(b)&&covers(b,p.points[0])&&!points.some(q=>q.id!==p.id&&q.points.some(t=>covers(b,t)))?
+   [{id:p.id,b}]:[]
+ })
  const active=points.filter(p=>!view?.errors.has(p.id)&&compatible(s,p)&&(p.verificationStatus==='verified'||picked.includes(p.id)))
  const ok=!!view?.blob&&!!raster&&loaded===raster&&original&&active.length>0&&Object.keys(draft.boxes).every(id=>active.some(p=>p.id===id))&&!draw&&!!topic.trim()&&topic.trim()!=='未分類／待核對'&&(manual>0||noText&&!s.hasEmbeddedAnswerText)
  useEffect(()=>{
@@ -244,6 +253,19 @@ function Review({group,busy,lock,saved,refresh}:{refresh:()=>void;group:Group;bu
  {draw.startsWith('exclude:')?<button onClick={()=>{const i=Number(draw.slice(8));revise({...draft,excluded:toggle(draft.excluded,i)})}}>
  {draft.excluded.includes(Number(draw.slice(8)))?'恢復此遮罩':'本人確認此框無未遮答案，排除第 '+(Number(draw.slice(8))+1)+' 框'}</button>:
  draw.startsWith('move:')?<strong>在原圖點選新的針尖位置，請對照教材，切勿為通過檢查而移開遮擋。</strong>:draw&&<strong>在原圖拖曳，畫出{draw==='mask'?'答案遮罩':'包含指定針尖的反向框'}。</strong>}</div>}
+ {regions.length>0&&<button disabled={busy||!!draw||!view} onClick={()=>{
+  const boxes={...draft.boxes}
+  for(const {id,b} of regions)boxes[id]=b
+  revise({...draft,boxes})
+ }}>一起預覽 {regions.length} 個教材反向框 · 只套用草稿</button>}
+ {batch.length>1&&<div className="card">
+  <strong>本圖可一起核對 {batch.length} 筆</strong>
+  <p>{batch.map(p=>numbers[points.indexOf(p)]+' '+(p.nameZh||p.nameEn)).join('、')}</p>
+  <button disabled={busy||!!draw||!view?.blob||!raster||loaded!==raster||!original}
+   onClick={()=>{pick([...new Set([...picked,...batch.map(p=>p.id)])]);confirm(false)}}>我已逐項核對上列答案及針尖，勾選這 {batch.length} 筆</button>
+  <button disabled={busy} onClick={()=>{pick([]);confirm(false)}}>清除本圖勾選</button>
+  <small>可在下方取消個別項目。最後核對試卷圖並儲存後才會轉題。</small>
+ </div>}
  <div className="pin-list">{points.map((p,i)=>{
   const warning=view?.errors.get(p.id)||view?.problem
   const on=picked.includes(p.id)

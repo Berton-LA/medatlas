@@ -1,4 +1,4 @@
-import {checked,stations,choose,key,names,level,imgKey,history,closeImage,type Item,type Attempt,type Format,type Spec,type Station,type Target,type Question} from './atlasTargets'
+import {reverseDeck,checked,stations,choose,key,names,level,imgKey,history,closeImage,type Item,type Attempt,type Format,type Spec,type Station,type Target,type Question} from './atlasTargets'
 import {seal} from './examPixels'
 import {assignedUnit,canonicalUnit} from './ospeScope'
 import {maskVersion} from './labReview'
@@ -19,6 +19,7 @@ export function anatomy(a:Item){
 }
 export function stratify(a:Attempt){
  if(a.questionId?.startsWith('unit_')||a.structureKey.includes('::unit::'))return '單元分類'
+ if(a.questionId?.startsWith('pin-choice:'))return '反向選點'
  if(a.assessmentKind==='reverse_locate'||a.drillMode==='reverse_locate')return '反向定位'
  if(a.isUnseenImage)return '陌生圖轉移'
  return a.questionId?.startsWith('cell:')?'細胞辨認':'構造辨認'
@@ -57,10 +58,11 @@ export function smartPool(pool:Item[],course:Course,unit:string,mode:Mode,attemp
   !!a.p.sourcePageNum&&/病灶|損傷|受損|缺損|損害|麻痺|lesion|injury|deficit|paralys/i.test(a.p.functionAndExtension||'')),'function')
  if(mode==='due'){
   const has=(a:Item,c:string)=>due.has('ospe:'+c+':'+a.s.courseId+'::'+key(a.p))
-  return [...stations(active.filter(a=>has(a,'反向定位')),'reverse'),...stations(active.filter(a=>has(a,'構造辨認')||has(a,'細胞辨認')),'single'),
+  return [...reverseDeck(scoped).filter(st=>active.includes(st.items[0])&&has(st.items[0],st.choices?'反向選點':'反向定位')),...stations(active.filter(a=>has(a,'構造辨認')||has(a,'細胞辨認')),'single'),
    ...stations(active.filter(a=>has(a,'陌生圖轉移')&&novel(a,attempts)),'single')]
  }
  if(mode==='pair')return pairing(active)
+ if(mode==='reverse')return reverseDeck(active)
  const regular=(['all','new','weak','wrong'].includes(mode)?'single':mode) as Format
  const set=stations(active,regular)
  if(regular==='single')return set.filter(st=>st.items[0].p.points.length)
@@ -88,13 +90,13 @@ export function selectDeck(input:Station[],mode:Mode,count:number,attempts:Attem
  return [...fresh,...order.filter(s=>!fresh.includes(s))].slice(0,n)
 }
 export type Answer={confidence?:1|2|3;text:string;loc:{u:number;v:number}[];note?:string;form?:string}
-export type Saved={id:string;step:number;elapsed:number;seconds:number;rows:Answer[][];rev:number;done?:boolean;list:{kind:Format;ids:string[]}[]}
+export type Saved={id:string;step:number;elapsed:number;seconds:number;rows:Answer[][];rev:number;done?:boolean;list:{kind:Format;ids:string[];choices?:string[]}[]}
 export function identity(a:Item){return JSON.stringify([a.s.id,a.s.sha256,a.p.id,a.p.updatedAt,a.s.updatedAt,maskVersion(a.s),a.p.imageVersionHash,a.p.points,a.p.acceptedRegions,a.p.aliases,names(a.p)])}
-export const plan=(deck:Station[])=>deck.map(s=>({kind:s.kind,ids:s.items.map(identity)}))
+export const plan=(deck:Station[])=>deck.map(s=>({kind:s.kind,ids:s.items.map(identity),choices:s.choices?.map(identity)}))
 export function resume(run:Saved,pool:Item[]){
  const map=new Map(pool.map(a=>[identity(a),a]))
- if(!run.list.every(row=>row.ids.every(k=>map.has(k))))return []
- return run.list.map(row=>({kind:row.kind,items:row.ids.map(k=>map.get(k)!)}))
+ if(!run.list.every(row=>[...row.ids,...(row.choices||[])].every(k=>map.has(k))))return []
+ return run.list.map(row=>({kind:row.kind,items:row.ids.map(k=>map.get(k)!),choices:row.choices?.map(k=>map.get(k)!)}))
 }
 export function openRuns(rows:SyncEvent[]){
  const result=new Map<string,Saved>()
@@ -121,7 +123,7 @@ export async function recordSkill(account:string,attempt:Attempt,s:Spec){
   await db.labPracticeAttempts.add(attempt)
   if(attempt.needsManualReview||stratify(attempt)==='單元分類')return
   const id='ospe:'+stratify(attempt)+':'+attempt.structureKey
-  for(const storage of [id,s.id]){
+  for(const storage of (stratify(attempt)==='反向選點'?[id]:[id,s.id])){
    const prev=await db.labVisualSrs.get(storage)
    const next=updateLabVisualSrs(prev,s,attempt)
    if(attempt.confidence===1&&attempt.outcome==='correct')next.dueAt=new Date(Date.parse(attempt.createdAt)+86400000).toISOString()

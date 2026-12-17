@@ -1,7 +1,7 @@
 import {TraceBack} from './PracticalCoach'
 import {skillId,type Saved} from '../engines/smartDeck'
 import {useEffect,useRef,useState} from 'react'
-import {answers,formats,grade,imgKey,key,level,levels,markKind,names,type XY,type Target,type Station,type Item,type Attempt,type Spec,type Verdict} from '../engines/atlasTargets'
+import {gradeChoice,answers,formats,grade,imgKey,key,level,levels,markKind,names,type XY,type Target,type Station,type Item,type Attempt,type Spec,type Verdict} from '../engines/atlasTargets'
 import {patch} from '../engines/atlasScan'
 import {Lens,selection} from './AtlasLens'
 import {StationNotes} from './CoachStation'
@@ -83,7 +83,11 @@ export function AtlasRun({deck,mode,seconds,record,attempts,all,onExit,go,journa
  const [shape,setShape]=useState('point'),[done,finish]=useState(false),[pause,hold]=useState(false),[message,tell]=useState('')
  const started=useRef(Date.now()-(journal?.elapsed||0)),guard=useRef(false)
  const official=['正式模擬','限時跑台','考前衝刺','錯題複習','主動回憶'].includes(mode)&&deck.every(x=>x.items.every(a=>a.rank<=2))
- const st=deck[i],k=st.kind,group=['many','contrast'].includes(k),rev=reverse(k)
+ const st=deck[i],k=st.kind,group=['many','contrast'].includes(k),rev=reverse(k),choices=st.choices
+ const pickPin=(index:number)=>{
+  const t=choices?.[index]?.p.points[0]
+  if(t)put(0,{loc:[{u:t.u,v:t.v}],form:'pin',text:'針點 '+String.fromCharCode(65+index)})
+ }
  const teaching=mode==='教學'||mode==='自由探索'
  const put=(j:number,a:Partial<Response>)=>write(v=>st.items.map((_,n)=>({...blank(),...v[n],...(j===n?a:{})})))
  useEffect(()=>{
@@ -100,13 +104,13 @@ export function AtlasRun({deck,mode,seconds,record,attempts,all,onExit,go,journa
   if(done||pause||rest||guard.current)return
   guard.current=true
   const rows=st.items.map((a,j)=>{
-   const answer=values[j]||blank(),p=a.p,s=a.s,prompt=ask(a,k)
-   const reason=grade(a,k,answer.text,answer.loc,all,timeout)
+   const answer=values[j]||blank(),p=a.p,s=a.s,prompt=(choices?'請選擇已標示的針點。':'')+ask(a,k)
+   const reason=choices?gradeChoice(st,answer.loc,timeout):grade(a,k,answer.text,answer.loc,all,timeout)
    const attempt:Attempt={id:journal?'ospe-'+journal.id+'-'+i+'-'+j:crypto.randomUUID(),specimenId:s.id,originImageGroupId:imgKey(s),structureKey:s.courseId+'::'+key(p),courseId:s.courseId,unitName:p.topic||s.unitName,
-    mode:mode==='正式模擬'?'ospe_exam':'ospe_practice',origin:p.origin,extendedSpotterPointId:a.original?undefined:p.id,questionId:skillId(a),
+    mode:mode==='正式模擬'?'ospe_exam':'ospe_practice',origin:p.origin,extendedSpotterPointId:a.original?undefined:p.id,questionId:choices?'pin-choice:'+p.id:skillId(a),
     assessmentKind:rev?'reverse_locate':'naming',isUnseenImage:!attempts.some(t=>t.originImageGroupId===imgKey(s))&&!result.some(r=>imgKey(r.a.s)===imgKey(s))&&!st.items.slice(0,j).some(t=>imgKey(t.s)===imgKey(s)),
     userAnswer:answer.text||answer.loc.map(z=>[z.u,z.v].join(',')).join(' / '),expectedAnswer:answers(a,k)[0],
-    confusedWithLabel:reason.outcome==='incorrect'?answer.text:undefined,outcome:reason.outcome,needsManualReview:reason.review,confidence:answer.confidence??null,usedHintsCount:0,
+    confusedWithLabel:reason.outcome==='incorrect'&&!choices?answer.text:undefined,outcome:reason.outcome,needsManualReview:reason.review,confidence:answer.confidence??null,usedHintsCount:0,
     durationMs:Math.round((Date.now()-started.current)/st.items.length),createdAt:new Date().toISOString(),
     reviewSnapshot:{sha:s.sha256,pins:p.points,click:answer.loc[0],explanation:p.identificationClues,regions:p.acceptedRegions,prompt}}
    return {answer,reason,prompt,a,kind:k,attempt}
@@ -126,6 +130,11 @@ export function AtlasRun({deck,mode,seconds,record,attempts,all,onExit,go,journa
     try{
      const s=await db.labSpecimens.get(r.a.s.id)
      if(!s||s.updatedAt!==r.a.s.updatedAt||s.sha256!==r.a.s.sha256||maskVersion(s)!==maskVersion(r.a.s)){skipped++;continue}
+     const options=deck.find(x=>x.choices&&x.items[0].p.id===r.a.p.id)?.choices
+     if(options){
+      const latest=await db.labExtendedSpotterPoints.where('specimenId').equals(s.id).toArray()
+      if(options.some(x=>!latest.some(p=>p.id===x.p.id&&p.updatedAt===x.p.updatedAt&&usable(s,p)&&JSON.stringify(x.p.points)===JSON.stringify(p.points)))){skipped++;continue}
+     }
      if(!r.a.original){
       const p=await db.labExtendedSpotterPoints.get(r.a.p.id)
       if(!p||p.updatedAt!==r.a.p.updatedAt||!usable(s,p)){skipped++;continue}
@@ -152,17 +161,23 @@ export function AtlasRun({deck,mode,seconds,record,attempts,all,onExit,go,journa
   {(done?result:result.slice(-st.items.length)).map(r=><Debrief key={r.attempt.id} r={r} official={official} go={go}/>)}
  </section>
  return <div className="card stack-sm" key={i}>
-  <div className="atl-row"><b>第 {i+1} / {deck.length} 站</b><span>{formats[k]} · {official?'交卷後記錄':'練習不計分'}</span>
+  <div className="atl-row"><b>第 {i+1} / {deck.length} 站</b><span>{choices?'反向定位 · 選針點':formats[k]} · {official?'交卷後記錄':'練習不計分'}</span>
    {!official&&<button onClick={()=>{stopped.current=Date.now();freeze(true)}}>暫停</button>}{message}
    <strong>{seconds?time+' 秒':'不限時'}</strong><button onClick={()=>{if(confirm('確定放棄本輪作答？')){if(sync&&journal&&!official)void sync({...journal,done:true,rows:[],rev:Date.now()});onExit()}}}>離開</button></div>
-  {rev&&<div className="atl-row">{['點選','框選','圈選'].map((v,j)=><button key={v} aria-pressed={shape===['point','box','circle'][j]} onClick={()=>{setShape(['point','box','circle'][j]);write([])}}>{v}</button>)}</div>}
+  {choices&&<small>請點箭尖或選字母。只評量已標示的針點，未標示區域不列入判分。</small>}
+  {rev&&!choices&&<div className="atl-row">{['點選','框選','圈選'].map((v,j)=><button key={v} aria-pressed={shape===['point','box','circle'][j]} onClick={()=>{setShape(['point','box','circle'][j]);write([])}}>{v}</button>)}</div>}
   <div className={k==='compare'?'atl-grid':'stack-sm'}>
    {st.items.map(({s,p},j)=>{
     const hidden=rev||k==='context'||k==='organ'&&level(p)==='organ'
     return <section key={j} className="stack-sm">
      <b>{st.items.length>1?String.fromCharCode(65+j)+'　':''}{ask(st.items[j],k)}</b>
-     {(!group||!j)&&<Lens key={i} s={s} locked targets={hidden?[]:group?st.items.map(z=>z.p):[p]} forceMany={group} shape={shape} clip={k==='context'?p.atlas?.proposed:undefined}
+     {(!group||!j)&&<Lens key={i} s={s} locked targets={choices?choices.map(x=>x.p):hidden?[]:group?st.items.map(z=>z.p):[p]} forceMany={group||!!choices} shape={shape} clip={k==='context'?p.atlas?.proposed:undefined}
       cursor={values[j]?.loc} onDraw={rev?(a,b)=>{
+       if(choices){
+        const near=choices.findIndex(({p})=>Math.hypot(p.points[0].u-b.u,p.points[0].v-b.v)<.02)
+        if(near<0){tell('沒有選到針點，請點箭尖或使用字母按鈕');return}
+        tell('');pickPin(near);return
+       }
        const box=selection(a,b)
        const loc=shape==='point'?[b]:Array.from({length:12},(_,m)=>{
         const angle=m*Math.PI/6,x=Math.cos(angle),y=Math.sin(angle),f=shape==='circle'?1:Math.max(Math.abs(x),Math.abs(y))
@@ -170,6 +185,7 @@ export function AtlasRun({deck,mode,seconds,record,attempts,all,onExit,go,journa
        })
        put(j,{loc,form:shape})
       }:undefined}/>}
+     {choices&&<div className="atl-row">{choices.map((x,n)=><button key={x.p.id} aria-pressed={values[0]?.text==='針點 '+String.fromCharCode(65+n)} onClick={()=>{tell('');pickPin(n)}}>針點 {String.fromCharCode(65+n)}</button>)}</div>}
      <div className="atl-row">信心 {(['猜測','有印象','非常確定'] as const).map((v,n)=><button key={v} aria-pressed={values[j]?.confidence===n+1} onClick={()=>put(j,{confidence:values[j]?.confidence===n+1?undefined:(n+1) as 1|2|3})}>{v}</button>)}</div>
      {!rev&&<input className="input" aria-label={'答案 '+(j+1)} autoComplete="off" placeholder="輸入中文或英文名稱" value={values[j]?.text||''} onChange={e=>put(j,{text:e.target.value})}/>}
      {['compare','contrast','stain'].includes(k)&&<textarea aria-label="形態依據" placeholder="記下可見依據，交卷後對照自評，名稱獨立判分" value={values[j]?.note||''} onChange={e=>put(j,{note:e.target.value})}/>}

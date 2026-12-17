@@ -106,7 +106,34 @@ export function validCandidate(s:Spec,p:Target){
 }
 export const formats={original:'原題針點',swap:'同圖異題',ladder:'同圖跨層級',transfer:'同題異圖',organ:'器官與分區',tissue:'組織與層次',local:'局部構造',cell:'細胞辨識',many:'多箭頭綜合',reverse:'反向定位',contrast:'相似構造鑑別',compare:'兩張切片比較',function:'構造與功能',stain:'染色與形態',context:'局部推測整體',seek:'整體尋找局部',mix:'混合模擬',single:'單一考點'}
 export type Format=keyof typeof formats
-export type Station={kind:Format;items:Item[]}
+export type Station={kind:Format;items:Item[];choices?:Item[]}
+// Discrete reverse identification. Never create or infer anatomical boundaries.
+// Input must be the sealed, in-scope official pool.
+export function reverseDeck(pool:Item[]){
+ const result=stations(pool,'reverse')
+ const pins=pool.filter(a=>!a.original&&a.rank<=2&&a.p.verificationStatus==='verified'&&a.p.points.length===1&&
+   names(a.p).length&&validPin(a.p.points[0])&&a.p.imageVersionHash===a.s.sha256&&
+   a.p.specimenId===a.s.id&&a.p.courseId===a.s.courseId&&!maskBlocks(a.s,a.p.points[0]))
+ for(const a of pins){
+  if(a.p.acceptedRegions.some(validRegion))continue
+  const same=pins.filter(b=>b.s.id===a.s.id&&b.s.sha256===a.s.sha256)
+  const choices=same.filter(x=>same.every(y=>x===y||distinctTarget(x.p,y.p)&&
+   Math.hypot(x.p.points[0].u-y.p.points[0].u,x.p.points[0].v-y.p.points[0].v)>=.04))
+   .sort((x,y)=>x.p.points[0].u-y.p.points[0].u||x.p.points[0].v-y.p.points[0].v)
+  const at=choices.indexOf(a)
+  if(at<0||choices.length<2)continue
+  const start=Math.min(Math.floor(at/5)*5,Math.max(0,choices.length-5))
+  result.push({kind:'reverse',items:[a],choices:choices.slice(start,start+5)})
+ }
+ return result
+}
+export function gradeChoice(st:Station,loc:XY[],timeout=false):Verdict{
+ const choices=st.choices||[],answer=choices.findIndex(x=>x.p.id===st.items[0].p.id)
+ if(answer<0||choices.length<2)return {label:'選項失效',outcome:'partial',review:true}
+ const idx=loc.length===1?choices.findIndex(({p})=>p.points[0].u===loc[0].u&&p.points[0].v===loc[0].v):-1
+ const correct=idx===answer
+ return {label:(correct?'答對':!loc.length?(timeout?'逾時':'未選'):'答錯')+' · 正確針點 '+String.fromCharCode(65+answer),outcome:correct?'correct':!loc.length?'blank':'incorrect',review:false}
+}
 export const related=(a:Target,b:Target)=>(a.atlas?.confused||[]).map(norm).some(n=>[key(b),...names(b).map(norm)].includes(n))
 const distinctTarget=(a:Target,b:Target)=>key(a)!==key(b)&&!names(a).some(x=>names(b).map(norm).includes(norm(x)))
 const canPoint=(a:Item)=>!['whole'].includes(markKind(a.p))&&a.p.points.length>0

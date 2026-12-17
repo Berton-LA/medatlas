@@ -9,7 +9,7 @@ const message=(e:unknown)=>e instanceof Error?e.message:'請重新整理'
 export function FinishPins(){
  const [scope]=useState(owner)
  const [saved,freeze]=useState(false)
- const [strategy,select]=useState<Strategy>('standard')
+ const [strategy,select]=useState<Strategy>(()=>new URLSearchParams(location.search).get('preview')==='guarded'?'guarded':'standard')
  const [items,set]=useState<Awaited<ReturnType<typeof findFinish>>>()
  const [index,go]=useState(0),[page,load]=useState<Page>(),[error,say]=useState('')
  const [busy,lock]=useState(false)

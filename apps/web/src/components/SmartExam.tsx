@@ -8,7 +8,9 @@ import {owner} from '../engines/occlusion'
 import {seal,decoded} from '../engines/examPixels'
 import {canonicalUnit} from '../engines/ospeScope'
 import {unitKey,distinctUnits} from '../engines/unitExam'
-import {level,levels,checked,validCandidate,names,type Station,type Attempt,type Item} from '../engines/atlasTargets'
+import {numberPoints,pinIssues} from '../engines/pinAudit'
+import {missingSignOff} from '../engines/finishPins'
+import {reverseDeck,level,levels,checked,validCandidate,names,type Station,type Attempt,type Item} from '../engines/atlasTargets'
 import {modes,smartPool,selectDeck,checkedPool,checkpoint,pendingRounds,recordSkill,plan,resume,unitOf,anatomy,type Mode,type Saved,type Course} from '../engines/smartDeck'
 import {getScope,courses,courseIds} from './fieldRows'
 import {indexFields,type Indexed} from './fieldIndex'
@@ -56,14 +58,30 @@ export function SmartExam({device,go}:{device:string;go:(id:string,page:number)=
  const pics=rows.filter(({s})=>inCourse(s.courseId)&&(!unit||canonicalUnit(s.unitName)===unit))
  const graded=courseIds.flatMap(c=>distinctUnits(rows.filter(r=>r.s.courseId===c&&r.a.grade).map(r=>r.s)))
  const agenda=bank?.points.filter(p=>inCourse(p.courseId)&&p.verificationStatus!=='revoked'&&(!unit||canonicalUnit(p.topic||bank.specs.find(x=>x.id===p.specimenId)?.unitName||p.unitName)===unit)&&!pool.some(x=>x.p.id===p.id))||[]
+ const reverseRows=useMemo(()=>reverseDeck(pool),[pool])
+ const queue=useMemo(()=>{
+  const pending=new Set(agenda.map(x=>x.id))
+  const byImage=new Map<string,{ids:string[];fast:number;issues:Set<string>}>()
+  for(const {p,no,group} of numberPoints(bank?.points||[])){
+   if(!pending.has(p.id))continue
+   const s=bank?.specs.find(x=>x.id===p.specimenId)
+   const row=byImage.get(group)||{ids:[] as string[],fast:0,issues:new Set<string>()}
+   row.ids.push(no)
+   if(s&&missingSignOff(s,p))row.fast++
+   const issues=pinIssues(p,s)
+   for(const issue of issues.length?issues:['檢查圖面、題目版本或重複考點'])row.issues.add(issue)
+   byImage.set(group,row)
+  }
+  return [...byImage].sort((a,b)=>b[1].fast-a[1].fast||b[1].ids.length-a[1].ids.length)
+ },[bank,course,unit,mode])
  async function start(formal:boolean,saved?:Saved,ai=false){
   if(!bank||busy||owner()!==bank.account)return
   wait(true);say('正在逐點核對圖版與遮字…')
   try{
-   const test=saved?resume(saved,bank.pool):ai?drafts.slice(0,limit).map(a=>({kind:'single' as const,items:[a]})):deck
+   const test:Station[]=saved?resume(saved,bank.pool):ai?drafts.slice(0,limit).map(a=>({kind:'single' as const,items:[a]})):deck
    if(!test.length)throw Error('試卷版本已變更或尚缺原圖，請同步資料或重新組卷')
    const seen=new Set<string>()
-   for(const st of test)for(const a of st.items){
+   for(const st of test)for(const a of st.choices||st.items){
     const s=await db.labSpecimens.get(a.s.id)
     if(!s||s.sha256!==a.s.sha256||s.updatedAt!==a.s.updatedAt||s.courseId!==a.s.courseId)throw Error('圖版已變更，請重新整理')
     if(!ai){
@@ -92,7 +110,14 @@ export function SmartExam({device,go}:{device:string;go:(id:string,page:number)=
    <div><select aria-label="科目" disabled={all||pair} value={course} onChange={e=>{choose(e.target.value as Course);focus('');rate('')}}>{courseIds.map(id=><option key={id} value={id}>{courses[id]}</option>)}</select>
    <select aria-label="單元" value={unit} onChange={e=>focus(e.target.value)}><option value="">全部單元</option>{units.map(u=><option key={u}>{u}</option>)}</select>
    <select aria-label="出題方式" value={mode} onChange={e=>type(e.target.value as Mode)}>{Object.entries(modes).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select></div>
-   <strong>{bank?'正式辨識 '+pool.length+' 個考點 · 反向 '+pool.filter(x=>x.p.acceptedRegions.length).length+' 題 · 待核 '+agenda.length+' 項':'讀取已核考點…'}</strong>
+   <strong>{bank?'正式辨識 '+pool.length+' 個考點 · 反向 '+reverseRows.length+' 題 · 待核 '+agenda.length+' 項':'讀取已核考點…'}</strong>
+   {!!reverseRows.length&&<div><button onClick={()=>type('reverse')}>反向定位 · 看名稱找位置</button> 選針點 {reverseRows.filter(x=>x.choices).length} 題 · 自由定位 {reverseRows.filter(x=>!x.choices).length} 題。與正向共用考點，分開記錄。</div>}
+   {!!queue.length&&<details><summary>待核 {agenda.length} 筆 · 合併為 {queue.length} 張圖，優先處理已核答案</summary>
+    {queue.map(([group,r])=><article key={group} className="card"><b>{group} · {r.ids.join('、')}</b>
+     <p>{[...r.issues].join('、')}</p>
+     {r.fast>0&&<a href={'?audit=finish&preview=guarded&group='+encodeURIComponent(group)}>一次核圖 · {r.fast} 筆已核答案　</a>}
+     <a href={'?audit=gallery&quick=1&group='+encodeURIComponent(group)}>比對原圖與修正</a></article>)}
+   </details>}
    <div>{ready?'自由遮字 '+pics.filter(r=>r.a.ready).length+' 張 · 已指定單元可計分 '+pics.filter(r=>graded.includes(r.s)).length+' 張 · 圖面暫停 '+pics.filter(r=>!r.a.ready).length+' 張':'逐張核對索引中'} · AI 練習 {drafts.length} 題</div>
    <div><button className="primary" disabled={busy||!deck.length} onClick={()=>void start(true)}>開始正式考 · {deck.length} 站</button>
     <button disabled={busy||!deck.length} onClick={()=>void start(false)}>練習與接續</button>
