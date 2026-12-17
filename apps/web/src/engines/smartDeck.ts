@@ -8,7 +8,7 @@ import {owner} from './occlusion'
 import {updateLabVisualSrs} from './labAtlasEngine'
 import type {SyncEvent} from '../types/models'
 
-export const modes={single:'看箭頭辨構造',reverse:'看名稱找位置',swap:'同圖換構造',transfer:'同構造換玻片',many:'同圖多考點 A–E',new:'陌生切片',contrast:'易混淆鑑別',pair:'正常與病理雙視野',weak:'弱點強化',all:'六科混合',cell:'細胞',tissue:'組織',organ:'器官',wrong:'錯題重測'}
+export const modes={single:'看箭頭辨構造',injury:'神經損傷推論',due:'到期複習',reverse:'看名稱找位置',swap:'同圖換構造',transfer:'同構造換玻片',many:'同圖多考點 A–E',new:'陌生切片',contrast:'易混淆鑑別',pair:'正常與病理雙視野',weak:'弱點強化',all:'六科混合',cell:'細胞',tissue:'組織',organ:'器官',wrong:'錯題重測'}
 export type Mode=keyof typeof modes
 export type Course=Spec['courseId']
 export const unitOf=({p,s}:Item)=>canonicalUnit(assignedUnit(p.topic,s.unitName,p.unitName))
@@ -47,12 +47,19 @@ function pairing(pool:Item[]){
  return out
 }
 export const novel=(a:Item,attempts:Attempt[])=>!attempts.some(r=>r.specimenId===a.s.id||r.originImageGroupId===imgKey(a.s))
-export function smartPool(pool:Item[],course:Course,unit:string,mode:Mode,attempts:Attempt[],difficulty='',freshOnly=false){
+export function smartPool(pool:Item[],course:Course,unit:string,mode:Mode,attempts:Attempt[],difficulty='',freshOnly=false,due=new Set<string>()){
  const scoped=pool.filter(a=>(mode==='all'||mode==='pair'&&(a.s.courseId==='histology'||a.s.courseId==='pathology')||mode!=='pair'&&a.s.courseId===course)&&
   (!unit||unitOf(a)===canonicalUnit(unit))&&(!difficulty||a.p.atlas?.difficulty===difficulty)&&(!freshOnly||novel(a,attempts)))
  const logs=attempts.filter(a=>stratify(a)!=='單元分類')
  const active=scoped.filter(a=>mode==='new'?novel(a,attempts):mode==='weak'||mode==='wrong'?
   history(a.p,logs).some(h=>h.outcome!=='correct'||mode==='weak'&&h.confidence===1):true)
+ if(mode==='injury')return stations(active.filter(a=>a.s.courseId==='neuro_anatomy'&&a.rank<=2&&a.p.verificationStatus==='verified'&&
+  !!a.p.sourcePageNum&&/病灶|損傷|受損|缺損|損害|麻痺|lesion|injury|deficit|paralys/i.test(a.p.functionAndExtension||'')),'function')
+ if(mode==='due'){
+  const has=(a:Item,c:string)=>due.has('ospe:'+c+':'+a.s.courseId+'::'+key(a.p))
+  return [...stations(active.filter(a=>has(a,'反向定位')),'reverse'),...stations(active.filter(a=>has(a,'構造辨認')||has(a,'細胞辨認')),'single'),
+   ...stations(active.filter(a=>has(a,'陌生圖轉移')&&novel(a,attempts)),'single')]
+ }
  if(mode==='pair')return pairing(active)
  const regular=(['all','new','weak','wrong'].includes(mode)?'single':mode) as Format
  const set=stations(active,regular)
@@ -60,7 +67,7 @@ export function smartPool(pool:Item[],course:Course,unit:string,mode:Mode,attemp
  return set
 }
 export function selectDeck(input:Station[],mode:Mode,count:number,attempts:Attempt[],ratio=0){
- const n=Math.min(input.length,Math.min(20,Math.max(1,Math.floor(count)||1)))
+ const n=Math.min(input.length,Math.min(100,Math.max(1,Math.floor(count)||1)))
  const priority=mode==='weak'||mode==='wrong'?'weak':'random'
  const order=choose(input,Math.min(input.length,Math.max(n*4,48)),priority,attempts.filter(a=>stratify(a)!=='單元分類'),[])
  if(mode==='all'){

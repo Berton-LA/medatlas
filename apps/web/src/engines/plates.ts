@@ -41,23 +41,25 @@ async function checkPhoto(s:Spec,b:Plate,user:string){
  if(!comparePixels(await sample(s.imageBlob,b.crop),await sample(blob)))throw Error('局部內容未對齊')
  await holdPlate(s,blob,b.sha,user)
 }
-export async function importPlates(json:string,user:string,progress:(s:string)=>void){
+export async function importPlates(json:string,user:string,progress:(s:string)=>void,review?:(rows:string[][])=>void){
  const a=JSON.parse(json) as Pack
  if(a?.schema!=='local-plates/1'||!Array.isArray(a.entries)||!a.entries.length||a.entries.length>1500||!a.images)throw Error('不支援的定位包')
  let skipped=0,added=0
- const bc=new Map<string,boolean>(),plans:Plan[]=[]
+ const bc=new Map<string,string>(),plans:Plan[]=[],audit:string[][]=[]
  for(const [i,x] of a.entries.entries()){
   if(user!==owner())throw Error('帳號切換，請重新載入')
   progress('逐點核對同版教材與乾淨視野 '+(i+1)+' / '+a.entries.length)
+  const note=(reason:string)=>{audit.push([String(i+1),reason]);skipped++}
   const s=await db.labSpecimens.get(x.id),b=a.images[x.image]
   if(!s||!allowedImage(s)||s.sha256!==x.hash||x.source!==s.sourceMaterialTitle||s.courseId!==x.course||
    !Number.isInteger(x.page)||x.page<1||s.sourcePageOrSlideNum!==x.page||!isStructure(x.zh)||!isStructure(x.en)||
-   !validPin(x.tip)||!validPin(x.tail)||Math.hypot(x.tip.u-x.tail.u,x.tip.v-x.tail.v)<.04||!b){skipped++;continue}
+   !validPin(x.tip)||!validPin(x.tail)||Math.hypot(x.tip.u-x.tail.u,x.tip.v-x.tail.v)<.04||!b){note('請核對圖版、科目、來源頁、構造名稱及箭頭長度');continue}
+  if(!validBox(b.crop)||!covers(b.crop,x.tip)){note('箭尖不在配對視野');continue}
   const key=JSON.stringify([s.id,x.image])
   if(!bc.has(key)){
-   try{await checkPhoto(s,b,user);bc.set(key,true)}catch{bc.set(key,false)}
+   try{await checkPhoto(s,b,user);bc.set(key,'')}catch(e){bc.set(key,e instanceof Error&&['來源版本錯誤','局部內容未對齊'].includes(e.message)?e.message:'無法驗證底圖，請檢查檔案或空間')}
   }
-  if(!bc.get(key)){skipped++;continue}
+  if(bc.get(key)){note(bc.get(key)!);continue}
   const {u,v}=x.tip
   const r={u:u-.013,v:v-.016,w:.026,h:.032}
   const id='zzv_'+await digest([x.id,x.hash,b.sha,u,v,x.en,x.zh])
@@ -72,7 +74,8 @@ export async function importPlates(json:string,user:string,progress:(s:string)=>
    points:[{id:id+'_tip',u,v}],acceptedRegions:[],lectureDraft:{region:r,masks:[]},createdAt:now,updatedAt:now}
   const plan:Plan={spec:s.id,hash:s.sha256,stamp:s.updatedAt,id,updated:p.updatedAt,title:x.en+'|'+x.zh,tip:{u,v},source:x.source,page:x.page,plate:b.sha,
    crop:b.crop,masks:[],zones:[{box:r}],reason:'',note:'原頁箭頭連線與底圖像素配對，中文為暫譯。定位框是建議範圍。'}
-  if(!validBox(r)||preflight(s,p,plan)||p.verificationStatus!=='pending'||p.createdAt!==p.updatedAt){skipped++;continue}
+  const blocked=!validBox(r)?'反向範圍越界':preflight(s,p,plan)
+  if(blocked||p.verificationStatus!=='pending'||p.createdAt!==p.updatedAt){note(blocked||'保留既有核對或訂正');continue}
   const saved=await db.transaction('rw',[db.labSpecimens,db.labExtendedSpotterPoints],async()=>{
    const current=await db.labSpecimens.get(s.id)
    if(!current||current.updatedAt!==s.updatedAt||current.sha256!==s.sha256||user!==owner())throw Error('圖版已更新，請重讀')
@@ -81,8 +84,10 @@ export async function importPlates(json:string,user:string,progress:(s:string)=>
    if(all.some(q=>q.points.some(t=>Math.hypot(t.u-u,t.v-v)<.012)||norm(q.nameEn)===norm(x.en)&&q.verificationStatus==='revoked'))return false
    await db.labExtendedSpotterPoints.add(p);added++;return true
   })
-  if(saved)plans.push(plan);else skipped++
+  if(saved)plans.push(plan);else note('位置重複或已有撤銷紀錄')
  }
  if(plans.length)await importViews(parseLayout(JSON.stringify({schema:'ospe-local-views/1',plans})),user)
+ if(user!==owner())throw Error('帳號已切換')
+ review?.(audit)
  return '已配對 '+plans.length+' 筆，新增待核 '+added+' 筆，略過 '+skipped+' 筆。未核准任何答案。'
 }

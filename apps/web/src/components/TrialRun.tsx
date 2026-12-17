@@ -1,4 +1,5 @@
 import {useState,useEffect,useRef} from 'react'
+import {TraceBack} from './PracticalCoach'
 import {Lens} from './AtlasLens'
 import {ensureFresh,renderCard,results,probeStation,record,type Card,type Trial} from '../engines/studio'
 import {names,type Spec,type XY} from '../engines/atlasTargets'
@@ -35,7 +36,7 @@ export function TrialRun({run,close}:{run:Round;close:()=>void}){
   return()=>{active=false}
  },[current,deck,rows,account])
  useEffect(()=>{
-  if(!start||!current||done||busy)return
+  if(!seconds||!start||!current||done||busy)return
   const timer=setInterval(()=>{
    const rest=seconds-(performance.now()-start)/1000
    tick(Math.max(0,Math.ceil(rest)))
@@ -71,7 +72,7 @@ export function TrialRun({run,close}:{run:Round;close:()=>void}){
  <button onClick={close}>{done?'返回題庫':'離開本輪'}</button></nav>
  {msg&&<p role="alert">{msg}</p>}
  {!done&&current&&<section className="card stack-sm">
- <h2>第 {rows.length+1} / {deck.length} 站　{left} 秒</h2>
+ <h2>第 {rows.length+1} / {deck.length} 站　{seconds?left+' 秒':'不限時'}</h2>
  <p>{reverse?'在圖上點選 '+names(current.p).join(' / ')+' 的一處候選位置。僅比對有依據的局部區域，其他位置仍待核對。':'箭尖指向什麼？請填中文或英文名稱。'}</p>
  {frame?<Lens key={current.p.id} s={frame} raw clip={current.view?.crop} onReady={()=>{
    if(start||!seen)return
@@ -93,7 +94,7 @@ export function TrialRun({run,close}:{run:Round;close:()=>void}){
  {r.checks&&<p>相符 {r.checks.positive?'✓':'×'}　不符 {r.checks.negative?'✓':'×'}　空白 {r.checks.blank?'✓':'×'}</p>}
  <p>作答　{r.value||(r.point?'已點選':'空白')}　{c.evidence} · {c.s.sourceMaterialTitle} p.{c.s.sourcePageOrSlideNum}</p>
  <p>{c.p.identificationClues} {c.p.differentialPoints}</p>
- <p>{c.view?.note}</p>
+ <p>{c.view?.note}</p><TraceBack s={c.s} p={c.p}/>
  <button disabled={errors.includes(r.id)} onClick={()=>void flag(i)}>{errors.includes(r.id)?'已隔離':'回報疑義並暫停此題'}</button> <a href={pinLink(c)}>核對與修正</a>
  <View c={c} point={r.point}/>
  </details>

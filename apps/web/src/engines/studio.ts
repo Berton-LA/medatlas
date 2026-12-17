@@ -1,6 +1,6 @@
 import {db} from '../db/medatlasDb'
 import {owner} from './occlusion'
-import {type Target as Point,type Spec,type XY,type Rect,intersects,names,validCandidate,usable} from './atlasTargets'
+import {type Target as Point,type Spec,type XY,type Rect,intersects,names,closeImage,validCandidate,usable} from './atlasTargets'
 import {isPointInsidePolygon} from './spotterExtensionEngine'
 import {validPin,validBox,validRegion} from './ospeScope'
 import {allowedImage,maskBlocks,maskVersion,norm,covers} from './labReview'
@@ -159,6 +159,17 @@ export function studyDeck(cards:Card[],mode:string,limit:number,errors=new Set<s
  const shuffle=<T,>(a:T[])=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
  const a=shuffle([...groups.values()].filter(g=>mode!=='swap'||g.length>1)).map(shuffle)
  const out:Card[]=[]
+ if(mode==='transfer'){
+  const pool=a.flat()
+  for(const x of pool){
+   if(out.length+2>limit)break
+   const label=norm(x.p.nameEn||'')
+   if(!label||out.includes(x))continue
+   const y=pool.find(y=>!out.includes(y)&&x.s.courseId===y.s.courseId&&norm(y.p.nameEn||'')===label&&!closeImage(x.s,y.s))
+   if(y)out.push(x,y)
+  }
+  return out
+ }
  if(mode==='swap'){
   // Choose a random set of whole groups or subsets of at least two.
   const cap=Math.min(limit,list.length)

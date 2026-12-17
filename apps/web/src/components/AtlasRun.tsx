@@ -1,3 +1,4 @@
+import {TraceBack} from './PracticalCoach'
 import {skillId,type Saved} from '../engines/smartDeck'
 import {useEffect,useRef,useState} from 'react'
 import {answers,formats,grade,imgKey,key,level,levels,markKind,names,type XY,type Target,type Station,type Item,type Attempt,type Spec,type Verdict} from '../engines/atlasTargets'
@@ -16,7 +17,7 @@ const reverse=(k:string)=>k==='reverse'||k==='seek'
 function ask(a:Item,kind:Station['kind']){
  const l=levels[level(a.p)]||level(a.p)
  if(reverse(kind))return '請在圖中找出 '+names(a.p)[0]
- if(kind==='function')return '此構造的相關功能為何？'
+ if(kind==='function')return a.s.courseId==='neuro_anatomy'&&/病灶|損傷|受損|缺損|損害|麻痺|lesion|injury|deficit|paralys/i.test(a.p.functionAndExtension||'')?'標示部位受損時，依教材預測功能缺損與側別。':'此構造的相關功能為何？'
  if(kind==='stain')return '請判斷染色方法並說明所見形態。'
  if(kind==='context')return '從這個局部視野推測所屬的'+l
  if(kind==='contrast')return '請分別辨認並寫出兩者的鑑別依據。'
@@ -57,6 +58,7 @@ function Debrief({r,official,go}:{r:Result;official:boolean;go?:(id:string,page:
     <small>來源　{p.sourceRef||'未連結'} {p.sourcePageNum?'· 標註頁 '+p.sourcePageNum:''}</small>
    </div>
   </div>
+  <TraceBack s={s} p={p}/>
   {rank<3&&<StationNotes item={r.a} prompt={prompt} answer={terms}/>}
   <ExplanationCard lesson={{id:[s.id,s.sha256,s.updatedAt,p,kind],answer:rank>=3?'模型推測，尚待確認 '+terms:terms,selection:response,prompt,source:label+' · '+p.sourceRef,
    principle:rank>=3?'暫定推測，不是標準答案。':clue,contrast:reference,pin:tip,spec:s,accepted:names(p),material:s.sourceMaterialId,terms:names(p)[0],

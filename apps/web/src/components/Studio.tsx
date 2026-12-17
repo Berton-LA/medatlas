@@ -19,7 +19,7 @@ import './atlasDesk.css'
 import './field.css'
 import './studio.css'
 
-const modes={single:'正向辨識',swap:'同圖換構造',reverse:'反向定位',mixed:'雙向交替',weak:'考前弱點',wrong:'練習錯題'}
+const modes={single:'正向辨識',swap:'同圖換構造',reverse:'反向定位',mixed:'雙向交替',transfer:'同名構造換圖',new:'未練過的圖片',weak:'考前弱點',wrong:'練習錯題'}
 const notice=(e:unknown)=>e instanceof Error?e.message:'請重試'
 const params=new URLSearchParams(location.search)
 export function Studio(){
@@ -61,6 +61,7 @@ export function Studio(){
  const inScope=(s:Card['s'])=>s.courseId===course&&(!unit||canonicalUnit(s.unitName)===unit)
  const units=[...new Set([...rows.map(r=>r.s),...(cards||[]).map(x=>x.s)].filter(s=>s.courseId===course).map(s=>canonicalUnit(s.unitName)).filter(Boolean).concat(unit?[unit]:[]))]
  const selected=(cards||[]).filter(c=>inScope(c.s))
+ const [skips,skip]=useState<string[][]>([])
  const [warm,prepared]=useState('')
  useEffect(()=>{
   if(!cards||round||view!=='practice'||busy)return
@@ -90,17 +91,19 @@ export function Studio(){
   if(Date.now()-a.date>86400000*(a.ok?3:1))due.add(a.id);else due.delete(a.id)
  }
  const formal=selected.filter(c=>c.formal).length,held=selected.filter(c=>c.issue).length
- const available=(m:string)=>studyDeck(selected,m,selected.length,wrong).length
+ const seen=new Set(logs.filter(l=>l.kind==='練習').flatMap(l=>(JSON.parse(l.data).list as Trial[]).map(t=>t.sha)))
+ const seenGroups=new Set(cards?.filter(c=>seen.has(c.s.sha256)).map(c=>c.s.originImageGroupId||c.s.sha256))
+ const build=(m:string,n:number,band='')=>studyDeck(selected.filter(c=>(!band||tier(c)===band)&&(m!=='new'||!seenGroups.has(c.s.originImageGroupId||c.s.sha256))),m,n,m==='weak'?new Set([...wrong,...due]):wrong)
+ const available=(m:string)=>build(m,selected.length).length
  const filtered=selected.filter(c=>filter==='全部'||(filter==='待核'?c.issue:filter==='練習'?!c.issue&&!c.formal:c.formal))
   .sort((a,b)=>Number(!!a.issue)-Number(!!b.issue)||Number(a.p.verificationStatus!=='verified')-Number(b.p.verificationStatus!=='verified')||a.no.localeCompare(b.no))
  const current=filtered[index]
  const awaiting=selected.filter(c=>missingSignOff(c.s,c.p))
  const groups=Array.from(new Set(awaiting.map(c=>c.group))).sort((a,b)=>awaiting.filter(c=>c.group===b).length-awaiting.filter(c=>c.group===a).length)
- const qa=logs.filter(l=>l.kind==='驗收')
  async function launch(check=false,n=count,m=mode,band=''){
   lock(true);say('')
   try{
-   const deck=studyDeck(band?selected.filter(c=>tier(c)===band):selected,m,n,m==='weak'?new Set([...wrong,...due]):wrong)
+   const deck=build(m,n,band)
    if(!deck.length)throw Error('此模式無可用題目，請查看逐題原因')
    await ensureFresh(deck,account)
    open({deck,account,seconds:check?1:time,mode:m,check})
@@ -118,12 +121,12 @@ export function Studio(){
  }
  async function load(file:File){
   if(busy)return
-  lock(true);say('核對中，僅在此裝置比對資料…')
+  lock(true);skip([]);say('核對中，僅在此裝置比對資料…')
   try{
    if(file.size>64000000)throw Error('檔案太大')
    const data=await file.text()
    if(JSON.parse(data)?.schema==='local-plates/1'){
-    say(await importPlates(data,account,say));again();return
+    say(await importPlates(data,account,say,skip));again();return
    }
    const a=parseLayout(data)
    await importViews(a,account)
@@ -137,11 +140,15 @@ export function Studio(){
  function exportLog(){
   download([['ID','編號','原圖','頁','SHA','答案來源','課程','單元','正式','練習','反向','原因','正式阻擋','建議區域','線索','等級','影像雜湊','圖版','針點版本','練習方案','教材','標記頁','答案別名','座標','核答狀態','遮罩','組卷','修復方式'],...(cards||[]).map(c=>[c.p.id,c.no,c.s.id,c.s.sourcePageOrSlideNum||'',c.s.sha256,c.evidence,c.s.courseId,c.s.unitName,+c.formal,+(!c.formal&&!c.issue),+!!c.zones.length,c.issue,c.block,JSON.stringify(c.zones),c.view?.note||'',...trace(c)])],'stations-'+Date.now())
  }
- function downloadQA(){
+ async function downloadQA(){
+  try{
+  const qa=(await journal(account)).filter(l=>l.kind==='驗收')
+  if(owner()!==account)throw Error('帳號已切換')
   download([['回合','模式','站','ID','題型','判定','秒','載入ms','相符通過','不符通過','空白通過','交卷時間UTC'],...qa.flatMap((l,i)=>{
    const r=JSON.parse(l.data)
    return (r.list as Trial[]).map((t,j)=>[i+1,r.mode,j+1,t.id,t.reverse?'反向':'正向',t.reason,t.seconds,r.loads[j],...t.checks?[+t.checks.positive,+t.checks.negative,+t.checks.blank]:['','',''],new Date(l.date).toISOString()])
   })],'QA-'+Date.now())
+  }catch(e){say(notice(e))}
  }
  function change(step:number){go(Math.max(0,Math.min(filtered.length-1,index+step)))}
  useEffect(()=>{
@@ -178,12 +185,13 @@ export function Studio(){
  </div>}
  <h2>AI 輔助練習</h2><small>{warm}　同圖同名或座標重複者，組卷只取一次。可直接開始，毋須等待模型。</small>
  <aside className="study-tools"><strong>A 正式 {formal}</strong>
- {(['B','C'] as const).map(t=>{const n=studyDeck(selected.filter(c=>tier(c)===t),'single',selected.length).length
- return <button key={t} disabled={busy||!n} onClick={()=>void launch(false,count,mode,t)}>{t==='B'?'B 教材定位練習':'C 候選自測'} · {n}</button>})}
+ {(['B','C'] as const).map(t=>{const n=build(mode,selected.length,t).length
+ return <button key={t} disabled={busy||!n||['swap','transfer'].includes(mode)&&count<2} onClick={()=>void launch(false,count,mode,t)}>{t==='B'?'B 教材定位練習':'C 候選自測'} · {n}</button>})}
  <span>D 待核 {held}</span><p>僅 A 計入正式成績。B 有同版教材頁、局部區域及圖像線索，答案仍待本人核准。C 顯示多項證據支持的候選，供自行訂正。</p></aside>
  <details><summary>教材原頁定位包 · 匯入多構造候選</summary>
  <p>只在本機核對同版課程、頁碼、雜湊、箭頭和移除文字圖層的照片。僅使用已檢查無內嵌標字的私人定位包。新增為待核，重複匯入不覆蓋訂正。同圖配對不計 AI 準確率。</p>
- <label>選擇定位包 <input id="plate-file" disabled={busy} type="file" accept=".json" onChange={e=>{const f=e.target.files?.[0];if(f)void load(f);e.target.value=''}}/></label></details>
+ <label>選擇定位包 <input id="plate-file" disabled={busy} type="file" accept=".json" onChange={e=>{const f=e.target.files?.[0];if(f)void load(f);e.target.value=''}}/></label>
+ {!!skips.length&&<button onClick={()=>download([['包內序號','略過原因'],...skips],'plate-check-'+Date.now())}>下載略過原因 · {skips.length} 筆</button>}</details>
  {selected.length>0&&!available('single')&&!formal&&<div className="study-drop" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)void load(f)}}>
  <b>有 {selected.length} 筆標記待檢查</b>
  <p>若已有私人定位草稿，可拖入 JSON 或選取檔案。符合圖版與安全檢查的題目將開放練習。只需在此帳號匯入一次。</p>
@@ -192,11 +200,11 @@ export function Studio(){
  <p>未經人工核准。以教材或本機模型候選比對，獨立記錄，不影響正式成績及錯題。</p>
  <div className="study-tools">
  <label>模式<select value={mode} onChange={e=>type(e.target.value)}>{Object.entries(modes).map(([m,v])=><option key={m} value={m}>{v} · {available(m)}</option>)}</select></label>
- <label>站數<select value={count} onChange={e=>take(+e.target.value)}>{[1,2,3,5,10,15,20,30,50].map(x=><option key={x}>{x}</option>)}</select></label>
- <label>每站秒數<select value={time} onChange={e=>seconds(+e.target.value)}>{[5,10,20,30,45,60,90,120].map(x=><option key={x}>{x}</option>)}</select></label>
+ <label>站數<select value={count} onChange={e=>take(+e.target.value)}>{Array.from({length:100},(_,i)=>i+1).map(x=><option key={x}>{x}</option>)}</select></label>
+ <label>每站秒數<select value={time} onChange={e=>seconds(+e.target.value)}>{[0,5,10,15,20,30,45,60,90,120].map(x=><option value={x} key={x}>{x||'不限'}</option>)}</select></label>
  </div>
- <button className="study-cta" disabled={!available(mode)||busy||mode==='swap'&&count<2} onClick={()=>void launch()}>開始 AI 輔助練習 · 最多 {Math.min(count,available(mode))} 站</button>
- {cards&&!available(mode)&&<p>{!selected.length?'此範圍尚無定位候選，請先匯入或分析圖片。':mode==='wrong'?'未有本機練習錯題。':mode==='reverse'?'須有安全且不碰遮罩的定位範圍。':mode==='swap'?'同圖須有兩個不同位置與名稱。':selected.find(c=>c.issue)?.issue||'請切換至正式模擬考。'}</p>}
+ <button className="study-cta" disabled={!available(mode)||busy||['swap','transfer'].includes(mode)&&count<2} onClick={()=>void launch()}>開始 AI 輔助練習 · 最多 {build(mode,count).length} 站</button>
+ {cards&&!available(mode)&&<p>{!selected.length?'此範圍尚無定位候選，請先匯入或分析圖片。':mode==='wrong'?'未有本機練習錯題。':mode==='reverse'?'須有安全且不碰遮罩的定位範圍。':mode==='transfer'?'需同科、英文名稱相同且視野不同的兩張圖片。':mode==='new'?'此範圍暫無未練習的圖組。':mode==='swap'?'同圖須有兩個不同位置與名稱。':selected.find(c=>c.issue)?.issue||'請切換至正式模擬考。'}</p>}
  <div className="study-tools">
  <a href={'?unit=OSPE'+scope}>正式模擬考 · {formal}</a>
  <a href="?audit=finish">核對後加入正式題庫</a>

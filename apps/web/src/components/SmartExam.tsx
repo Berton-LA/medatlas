@@ -1,4 +1,6 @@
 import {useEffect,useMemo,useState} from 'react'
+import {DailyPractice} from './PracticalCoach'
+import type {LabVisualSrsState} from '../types/labModels'
 import {AtlasRun} from './AtlasRun'
 import {VisionHealth} from './VisionHealth'
 import {db} from '../db/medatlasDb'
@@ -14,21 +16,21 @@ import './atlasDesk.css'
 import './field.css'
 
 type Round={run:Saved;deck:Station[];formal:boolean;ai:boolean}
-type Bank=Awaited<ReturnType<typeof getScope>>&{pool:Item[];held:Item[];attempts:Attempt[];runs:Saved[];drafts:Item[];account:string}
+type Bank=Awaited<ReturnType<typeof getScope>>&{due:LabVisualSrsState[];pool:Item[];held:Item[];attempts:Attempt[];runs:Saved[];drafts:Item[];account:string}
 export function SmartExam({device,go}:{device:string;go:(id:string,page:number)=>void}){
  const url=new URLSearchParams(location.search)
  const [course,choose]=useState<Course>(courseIds.find(c=>c===url.get('course'))||'histology')
  const [unit,focus]=useState(new URLSearchParams(location.hash.slice(1)).get('topic')||(url.get('scope')==='bone'?'軟骨與骨':''))
  const [mode,type]=useState<Mode>((Object.keys(modes) as Mode[]).find(k=>k===url.get('drill'))||'single')
  const [bank,set]=useState<Bank>(),[revision,load]=useState(0)
- const [round,open]=useState<Round>(),[limit,count]=useState(Math.max(1,Math.min(20,parseInt(url.get('take')||'')||10))),[seconds,timer]=useState(30)
+ const [round,open]=useState<Round>(),[limit,count]=useState(Math.max(1,Math.min(100,parseInt(url.get('take')||'')||10))),[seconds,timer]=useState(30)
  const [msg,say]=useState(''),[busy,wait]=useState(false),[needle,find]=useState('')
  const [rows,collect]=useState<Indexed[]>([]),[difficulty,rate]=useState(''),[ratio,percent]=useState(Math.min(100,Math.max(0,parseInt(url.get('novel')||'')||0)))
  useEffect(()=>{
   const c=new AbortController()
   async function read(){
    const account=owner()
-   const [scope,attempts,runs]=await Promise.all([getScope(),db.labPracticeAttempts.toArray(),pendingRounds()])
+   const [scope,attempts,runs,due]=await Promise.all([getScope(),db.labPracticeAttempts.toArray(),pendingRounds(),db.labVisualSrs.toArray()])
    const {specs,points,questions}=scope
    const {items:pool,held}=await checkedPool(specs,points,questions,c.signal)
    const drafts=points.flatMap(p=>{
@@ -37,7 +39,7 @@ export function SmartExam({device,go}:{device:string;go:(id:string,page:number)=
    })
    c.signal.throwIfAborted()
    if(owner()!==account)throw Error('帳號已切換')
-   set({...scope,pool,held,attempts,runs,drafts,account})
+   set({...scope,due,pool,held,attempts,runs,drafts,account})
    await indexFields(specs,scope,c.signal,collect)
   }
   set(undefined);collect([])
@@ -49,7 +51,7 @@ export function SmartExam({device,go}:{device:string;go:(id:string,page:number)=
  const units=[...new Set([...(bank?.pool||[]).filter(x=>inCourse(x.s.courseId)).map(unitOf),...(bank?.specs||[]).filter(x=>inCourse(x.courseId)).map(unitKey),unit].filter(Boolean))].sort()
  const chosen=(x:Item)=>inCourse(x.s.courseId)&&(!unit||unitOf(x)===unit)
  const pool=bank?.pool.filter(chosen)||[],drafts=bank?.drafts.filter(chosen)||[]
- const available=useMemo(()=>bank?smartPool(bank.pool,course,unit,mode,bank.attempts,difficulty):[],[bank,mode,course,unit,difficulty])
+ const available=useMemo(()=>bank?smartPool(bank.pool,course,unit,mode,bank.attempts,difficulty,false,new Set(bank.due.filter(r=>Date.parse(r.dueAt)<=Date.now()).map(r=>r.id))):[],[bank,mode,course,unit,difficulty])
  const deck=useMemo(()=>bank?selectDeck(available,mode,limit,bank.attempts,ratio):[],[bank,mode,limit,available,ratio])
  const pics=rows.filter(({s})=>inCourse(s.courseId)&&(!unit||canonicalUnit(s.unitName)===unit))
  const graded=courseIds.flatMap(c=>distinctUnits(rows.filter(r=>r.s.courseId===c&&r.a.grade).map(r=>r.s)))
@@ -85,6 +87,7 @@ export function SmartExam({device,go}:{device:string;go:(id:string,page:number)=
  return <main className="field stack-sm">
   <nav><a href="?">首頁</a><a href="?audit=studio">構造練習與核對</a><a href="?unit=TODAY">學習中心</a><a href="?audit=finish">已核答案快轉</a><a href="?audit=packet">教材定位候選</a><a href="?audit=gallery&quick=1">逐點核對</a><a href="?audit=library">修復圖庫</a><a href="?audit=blind">獨立盲測</a><a href="?unit=PATH">雙視野教材</a></nav>
   <h2>智慧跑台</h2>
+  {bank&&<DailyPractice course={course} unit={unit} pool={pool.filter(a=>a.s.courseId===course)} attempts={bank.attempts} due={bank.due} apply={(m,n,s,r)=>{type(m);count(n);timer(s);percent(r);say('已套用 '+n+' 站，每站 '+s+' 秒。請確認範圍後開卷。')}}/>}
   <section className="card stack-sm">
    <div><select aria-label="科目" disabled={all||pair} value={course} onChange={e=>{choose(e.target.value as Course);focus('');rate('')}}>{courseIds.map(id=><option key={id} value={id}>{courses[id]}</option>)}</select>
    <select aria-label="單元" value={unit} onChange={e=>focus(e.target.value)}><option value="">全部單元</option>{units.map(u=><option key={u}>{u}</option>)}</select>
@@ -94,13 +97,14 @@ export function SmartExam({device,go}:{device:string;go:(id:string,page:number)=
    <div><button className="primary" disabled={busy||!deck.length} onClick={()=>void start(true)}>開始正式考 · {deck.length} 站</button>
     <button disabled={busy||!deck.length} onClick={()=>void start(false)}>練習與接續</button>
     {!!drafts.length&&<button disabled={busy} onClick={()=>void start(false,undefined,true)}>AI 候選自測 · 不計分</button>}</div>
-   {bank&&!deck.length&&<div role="status">{agenda.length?'針點須完成圖版、答案與遮罩核對。':'範圍內缺符合此題型的已核考點。'}{mode==='pair'?'需有共用器官或知識點的正常及病理標記。':mode==='transfer'||mode==='swap'?'請至少選兩站，並核對相應配對。':'不會混入其他單元。'} <a href={'?audit=studio&course='+course+(unit==='軟骨與骨'?'&scope=bone':'')}>開始 AI 輔助練習、遮字自測或單元辨識</a> <a href="?audit=gallery&quick=1">開啟核對中心</a></div>}
+   {bank&&!deck.length&&<div role="status">{agenda.length?'針點須完成圖版、答案與遮罩核對。':'範圍內缺符合此題型的已核考點。'}{mode==='injury'?'須有已核准並註明教材頁碼的神經損傷與功能缺損答案。':mode==='pair'?'需有共用器官或知識點的正常及病理標記。':mode==='transfer'||mode==='swap'?'請至少選兩站，並核對相應配對。':'不會混入其他單元。'} <a href={'?audit=studio&course='+course+(unit==='軟骨與骨'?'&scope=bone':unit?'#topic='+encodeURIComponent(unit):'')}>開始 AI 輔助練習、遮字自測或單元辨識</a> <a href="?audit=gallery&quick=1">開啟核對中心</a></div>}
    {(all||pair)&&<small>{pair?'正常與病理依已註明條件配對，分別寫出考點與鑑別依據。':'只抽有已核考點的科目。'}本輪涵蓋 {[...new Set(deck.flatMap(st=>st.items.map(a=>courses[a.s.courseId])))].join('、')||'無'}</small>}
    <details><summary>每站 {seconds||'不限'} 秒 · 最多 {limit} 站 · 難度及未見比例</summary>
-    <label>每站秒數<select value={seconds} onChange={e=>timer(+e.target.value)}>{[0,15,30,45,60,90].map(n=><option value={n} key={n}>{n||'不限'}</option>)}</select></label>
-    <label>站數<select value={limit} onChange={e=>count(+e.target.value)}>{Array.from({length:20},(_,i)=><option key={i}>{i+1}</option>)}</select></label>
+    <label>每站秒數<select aria-label="每站秒數" value={seconds} onChange={e=>timer(+e.target.value)}>{[0,15,20,30,45,60,90].map(n=><option value={n} key={n}>{n||'不限'}</option>)}</select></label>
+    <label>站數<select aria-label="站數" value={limit} onChange={e=>count(+e.target.value)}>{Array.from({length:100},(_,i)=><option key={i}>{i+1}</option>)}</select></label>
     <label>難度<select value={difficulty} onChange={e=>rate(e.target.value)}><option value="">不限</option>{[...new Set(pool.map(x=>x.p.atlas?.difficulty).filter(Boolean))].map(x=><option key={x}>{x}</option>)}</select></label>
     <label>優先未見 {ratio}%<input type="range" value={ratio} step={10} onChange={e=>percent(+e.target.value)}/></label>
+    <div className="chooser">{[10,20,30,50].map(n=><button key={n} onClick={()=>count(n)}>{n} 站</button>)}</div>
     <small>正式考單向換站，交卷後計分。限時到自動換站。只有練習可暫停儲存，配對及六科平衡優先於未見比例。</small>
    </details>
    {course==='histology'&&!all&&!pair&&(!unit||unit==='軟骨與骨')&&<a href={unit?'?unit=HISTO-BONE':'?unit=HISTO-ALL'}>單獨遮字自測或另選跨單元分類</a>}
