@@ -69,6 +69,7 @@ import {write as keepSheet} from './engines/coach'
 import {SmartExam} from './components/SmartExam'
 import {BlindDesk} from './components/BlindDesk'
 import {launchPage,takeJump} from './engines/returnPage'
+import {LabVault} from './components/LabVault'
 import {FinishPins} from './components/FinishPins'
 import {LecturePacket} from './components/LecturePacket'
 import {FieldDesk} from './components/FieldDesk'
@@ -537,6 +538,7 @@ export default function App() {
   if(!lock.formal&&!lock.error&&new URLSearchParams(location.search).get('unit')==='TODAY')return <Today {...learning}/>
   if(!lock.formal&&!lock.error&&new URLSearchParams(location.search).get('unit')==='OSPE')return <SmartExam device={settings.deviceId} go={launchPage}/>
   if(!lock.formal&&!lock.error&&new URLSearchParams(location.search).get('audit')==='blind')return <main className="field"><a href="?unit=OSPE">智慧跑台</a><BlindDesk/></main>
+  if(!lock.formal&&!lock.error&&new URLSearchParams(location.search).get('audit')==='vault')return <LabVault/>
   if(!lock.formal&&!lock.error&&new URLSearchParams(location.search).get('audit')==='finish')return <FinishPins/>
   if(!lock.formal&&!lock.error&&new URLSearchParams(location.search).get('audit')==='packet')return <LecturePacket/>
   if(!lock.formal&&!lock.error&&new URLSearchParams(location.search).get('audit')==='library')return <FieldDesk/>
