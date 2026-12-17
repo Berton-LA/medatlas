@@ -7,6 +7,7 @@ import {queueSummary} from '../engines/reviewQueue'
 import {hash,probe} from '../engines/maskSource'
 import {readable} from '../engines/unitEvidence'
 import {seal} from '../engines/examPixels'
+import {numberPoints,diagnosePin,type PinRow} from '../engines/pinAudit'
 import {stationPool} from './LabOspeSimulator'
 
 const courses:Record<LabCourseId,string>={
@@ -23,6 +24,7 @@ export async function inspectGallery({materials,versions}:Inputs,stop:AbortSigna
  check()
  const specMap=new Map(specs.map(x=>[x.id,x]))
  const rows=[]
+ const pins=new Set<string>()
  let scans=0,failed=0
  for(const id of Object.keys(courses) as LabCourseId[]){
   const entries=specs.filter(x=>x.courseId===id)
@@ -37,12 +39,19 @@ export async function inspectGallery({materials,versions}:Inputs,stop:AbortSigna
     check()
     try{
      await seal(item.specimen,item.extendedPoint?.points||item.question.subQuestions.flatMap(q=>q.locationSpots||[]))
+     if(key==='pins'&&item.extendedPoint)pins.add(item.extendedPoint.id)
      row[key]++
     }catch{row.failed++;failed++}
     progress(++scans)
    }
   }
   rows.push(row)
+ }
+ const details:PinRow[]=[]
+ for(const {no,group,p} of numberPoints(points)){
+  check()
+  details.push({no,group,...await diagnosePin(p,specMap.get(p.specimenId),pins.has(p.id))})
+  progress(++scans)
  }
  const current:Sheet[]=[]
  let stale=0
@@ -63,7 +72,7 @@ export async function inspectGallery({materials,versions}:Inputs,stop:AbortSigna
  }
  check()
  const counts=queueSummary(current)
- return {rows,counts,stale,failed,sheets:sheets.length,scans,
+ return {rows,details,counts,stale,failed,sheets:sheets.length,scans,
   modes:modes.map((name,i)=>({name,count:plan(current,i).cards.length})),
   time:new Date().toISOString()}
 }
@@ -92,6 +101,11 @@ export function GalleryAudit({materials,versions}:Inputs){
  <b>{r.name}　圖庫 {r.images} 筆 · 有圖 {r.blobs} 筆 · 原題 {r.original} 站 · 針點 {r.pins} 站 · 反向 {r.reverse} 站</b>
  <small>原題紀錄 {r.raw} · 延伸標記 {r.marks} · 入選後圖面檢查未通過 {r.failed} 次</small>
  </div>)}
+ {!!data.details.length&&<section>
+ <h2>針點逐筆檢查 · {data.details.length} 筆</h2>
+ <p>編號只對應本次清冊。同圖可共用一次圖面核對，每個答案仍需本人確認。圖面通過表示能產生遮字圖，仍須確認沒有漏字、舊箭頭或定位錯誤。</p>
+ {data.details.map(t=><p key={t.no} className="unit-proof">{[t.no,t.group,t.origin,t.status,t.tips+' 點',t.area?'有反向框':'缺反向框','圖面 '+t.pixels,t.ready?'可計分':t.issues.join('、')].join(' · ')}</p>)}
+ </section>}
  <h2>智慧遮字</h2>
  <p>工作台 {data.sheets} 筆 · 過期或圖面異常 {data.stale} 筆 · 目前標記 {data.counts[3]} 個 · 已核考點 {data.counts[5]} 個 · 可出題 {data.counts[6]} 題</p>
  <p>{data.modes.map(m=>m.name+' '+m.count).join(' · ')}</p>

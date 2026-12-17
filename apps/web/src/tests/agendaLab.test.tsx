@@ -53,6 +53,10 @@ it('counts only stations that can open, without submitting answers or leaking pr
   try{
    const result=await read()
    expect(result.rows.find(r=>r.name==='組織學')).toMatchObject({images:1,blobs:1,pins:1,marks:3,original:0,reverse:0})
+   expect(result.details).toHaveLength(3)
+   expect(result.details.filter(x=>x.ready)).toHaveLength(1)
+   expect(result.details.some(x=>x.issues.includes('圖版不符'))).toBe(true)
+   expect(result.details.some(x=>x.issues.includes('答案待核'))).toBe(true)
    expect(JSON.stringify(result)).not.toMatch(/秘密標字|hidden filename|imageVersionHash/)
    seal.mockRejectedValue(new Error('mask blocks tip'))
    const blocked=await read()
