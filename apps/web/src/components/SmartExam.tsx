@@ -5,7 +5,7 @@ import {db} from '../db/medatlasDb'
 import {owner} from '../engines/occlusion'
 import {seal,decoded} from '../engines/examPixels'
 import {canonicalUnit} from '../engines/ospeScope'
-import {unitKey} from '../engines/unitExam'
+import {unitKey,distinctUnits} from '../engines/unitExam'
 import {level,levels,checked,validCandidate,names,type Station,type Attempt,type Item} from '../engines/atlasTargets'
 import {modes,smartPool,selectDeck,checkedPool,checkpoint,pendingRounds,recordSkill,plan,resume,unitOf,anatomy,type Mode,type Saved,type Course} from '../engines/smartDeck'
 import {getScope,courses,courseIds} from './fieldRows'
@@ -21,9 +21,9 @@ export function SmartExam({device,go}:{device:string;go:(id:string,page:number)=
  const [unit,focus]=useState(url.get('scope')==='bone'?'軟骨與骨':'')
  const [mode,type]=useState<Mode>((Object.keys(modes) as Mode[]).find(k=>k===url.get('drill'))||'single')
  const [bank,set]=useState<Bank>(),[revision,load]=useState(0)
- const [round,open]=useState<Round>(),[limit,count]=useState(10),[seconds,timer]=useState(30)
+ const [round,open]=useState<Round>(),[limit,count]=useState(Math.max(1,Math.min(10,parseInt(url.get('take')||'')||10))),[seconds,timer]=useState(30)
  const [msg,say]=useState(''),[busy,wait]=useState(false),[needle,find]=useState('')
- const [rows,collect]=useState<Indexed[]>([]),[difficulty,rate]=useState(''),[ratio,percent]=useState(0)
+ const [rows,collect]=useState<Indexed[]>([]),[difficulty,rate]=useState(''),[ratio,percent]=useState(Math.min(100,Math.max(0,parseInt(url.get('novel')||'')||0)))
  useEffect(()=>{
   const c=new AbortController()
   async function read(){
@@ -52,6 +52,7 @@ export function SmartExam({device,go}:{device:string;go:(id:string,page:number)=
  const available=useMemo(()=>bank?smartPool(bank.pool,course,unit,mode,bank.attempts,difficulty):[],[bank,mode,course,unit,difficulty])
  const deck=useMemo(()=>bank?selectDeck(available,mode,limit,bank.attempts,ratio):[],[bank,mode,limit,available,ratio])
  const pics=rows.filter(({s})=>inCourse(s.courseId)&&(!unit||canonicalUnit(s.unitName)===unit))
+ const graded=courseIds.flatMap(c=>distinctUnits(rows.filter(r=>r.s.courseId===c&&r.a.grade).map(r=>r.s)))
  const agenda=bank?.points.filter(p=>inCourse(p.courseId)&&p.verificationStatus!=='revoked'&&(!unit||canonicalUnit(p.topic||bank.specs.find(x=>x.id===p.specimenId)?.unitName||p.unitName)===unit)&&!pool.some(x=>x.p.id===p.id))||[]
  async function start(formal:boolean,saved?:Saved,ai=false){
   if(!bank||busy||owner()!==bank.account)return
@@ -82,14 +83,14 @@ export function SmartExam({device,go}:{device:string;go:(id:string,page:number)=
   record={(a,s)=>recordSkill(bank.account,a,s)} onExit={()=>{open(undefined);load(x=>x+1)}}/></main>
  const ready=bank&&rows.length===bank.specs.length
  return <main className="field stack-sm">
-  <nav><a href="?">首頁</a><a href="?audit=gallery&quick=1">逐點核對</a><a href="?audit=library">修復圖庫</a><a href="?audit=blind">獨立盲測</a><a href="?unit=PATH">雙視野教材</a></nav>
+  <nav><a href="?">首頁</a><a href="?unit=TODAY">學習中心</a><a href="?audit=gallery&quick=1">逐點核對</a><a href="?audit=library">修復圖庫</a><a href="?audit=blind">獨立盲測</a><a href="?unit=PATH">雙視野教材</a></nav>
   <h2>智慧跑台</h2>
   <section className="card stack-sm">
    <div><select aria-label="科目" disabled={all||pair} value={course} onChange={e=>{choose(e.target.value as Course);focus('');rate('')}}>{courseIds.map(id=><option key={id} value={id}>{courses[id]}</option>)}</select>
    <select aria-label="單元" value={unit} onChange={e=>focus(e.target.value)}><option value="">全部單元</option>{units.map(u=><option key={u}>{u}</option>)}</select>
    <select aria-label="出題方式" value={mode} onChange={e=>type(e.target.value as Mode)}>{Object.entries(modes).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select></div>
    <strong>{bank?'正式辨識 '+pool.length+' 個考點 · 反向 '+pool.filter(x=>x.p.acceptedRegions.length).length+' 題 · 待核 '+agenda.length+' 項':'讀取已核考點…'}</strong>
-   <div>{ready?'自由遮字 '+pics.filter(r=>r.a.ready).length+' 張 · 已指定單元可計分 '+pics.filter(r=>r.a.grade).length+' 張 · 圖面暫停 '+pics.filter(r=>!r.a.ready).length+' 張':'逐張核對索引中'} · AI 練習 {drafts.length} 題</div>
+   <div>{ready?'自由遮字 '+pics.filter(r=>r.a.ready).length+' 張 · 已指定單元可計分 '+pics.filter(r=>graded.includes(r.s)).length+' 張 · 圖面暫停 '+pics.filter(r=>!r.a.ready).length+' 張':'逐張核對索引中'} · AI 練習 {drafts.length} 題</div>
    <div><button className="primary" disabled={busy||!deck.length} onClick={()=>void start(true)}>開始正式考 · {deck.length} 站</button>
     <button disabled={busy||!deck.length} onClick={()=>void start(false)}>練習與接續</button>
     {!!drafts.length&&<button disabled={busy} onClick={()=>void start(false,undefined,true)}>AI 候選自測 · 不計分</button>}</div>

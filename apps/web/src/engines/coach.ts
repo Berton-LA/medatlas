@@ -27,7 +27,7 @@ export type Answer={selected:string[];ms:number;confidence:Attempt['confidence']
 export type Sheet={id:string;name:string;self:boolean;start:number;end?:number;scope:string;index:number;questions:Question[];answers:Answer[];paused?:boolean;finished?:number;revision:number;paths:string[][]}
 export type Prefs={size:number;minutes:number;weights:number[];exam:string;target:number;quotas:string;weighted:boolean}
 export const defaults:Prefs={size:10,minutes:0,weights,exam:'',target:80,quotas:'',weighted:false}
-export type Change={ospe?:import('./smartDeck').Saved;pul?:import('./pulStudy').Log;inf?:import('./infPilot').Progress;occlusion?:import('./occlusion').Outcome;unit?:import('./unitEvidence').Anchor;lecture?:import('./lectureStudy').Activity;evidence?:import('./pageEvidence').Link;append?:string;tag?:Tag;ids?:string[];note?:Partial<Note>;toggle?:[string,boolean];sheet?:Sheet;step?:{id:string;index:number;pos:number;answer:Answer;paused:boolean;revision:number};finish?:Sheet;prefs?:Prefs}
+export type Change={learning?:import('./today').Learning;ospe?:import('./smartDeck').Saved;pul?:import('./pulStudy').Log;inf?:import('./infPilot').Progress;occlusion?:import('./occlusion').Outcome;unit?:import('./unitEvidence').Anchor;lecture?:import('./lectureStudy').Activity;evidence?:import('./pageEvidence').Link;append?:string;tag?:Tag;ids?:string[];note?:Partial<Note>;toggle?:[string,boolean];sheet?:Sheet;step?:{id:string;index:number;pos:number;answer:Answer;paused:boolean;revision:number};finish?:Sheet;prefs?:Prefs}
 export function event(deviceId:string,payload:Change,id=crypto.randomUUID() as string):SyncEvent{
  return {deviceId,entityType:'coach',eventId:id,entityId:payload.step?.id||payload.finish?.id||payload.sheet?.id||id,op:'upsert',payload,createdAt:new Date().toISOString()}
 }
@@ -91,6 +91,13 @@ export async function submit(run:Sheet,device:string){
   if(!run.finished)throw Error('尚未交卷')
   const saved=await db.syncEvents.where('entityId').equals(run.id).toArray()
   const latest=replay(saved).runs[0]
+  if(run.scope.startsWith('DAILY/')){
+   if(!latest||latest.finished||latest.scope!==run.scope||JSON.stringify(latest.questions)!==JSON.stringify(run.questions))throw Error('試卷版本不符')
+   for(const q of run.questions){
+    const fresh=await db.questions.get(q.id),paper=fresh&&await db.examPapers.get(fresh.examPaperId)
+    if(!fresh||fresh.reviewStatus!=='approved'||!paper||paper.isTestFixture||fresh.isTestFixture||JSON.stringify(fresh)!==JSON.stringify(q))throw Error('試題已變更，請放棄舊卷後重新組卷')
+   }
+  }
   if(/^(BPUL|BINF)\//.test(run.scope)){
    if(!latest||latest.finished||latest.scope!==run.scope||JSON.stringify(latest.questions)!==JSON.stringify(run.questions))throw Error('原題已失效')
    const q=run.questions[0],fresh=await db.questions.get(q.id)
@@ -114,6 +121,10 @@ export async function submit(run:Sheet,device:string){
     (earned(a)&&Date.parse(prev.dueAt)>Date.parse(a.createdAt)||
      !prev.lastRecallPassed&&Date.parse(a.createdAt)-Date.parse(prev.lastReviewedAt)<600000))continue
    const next=scheduleKnowledgePointReview(prev,{knowledgePointId:id,recallPassed:earned(a),variantQuestionCorrect:earned(a),usedHint:false,creditType:a.creditType,exposureType:a.exposureType,nowIso:a.createdAt}).nextState
+   if(run.scope.startsWith('DAILY/')&&earned(a)&&a.confidence!==3){
+    const soon=Date.parse(a.createdAt)+day
+    if(Date.parse(next.dueAt)>soon)next.dueAt=new Date(soon).toISOString()
+   }
    await db.srsStates.put(next)
    evs.push({...event(device,{},'schedule-'+run.id+'-'+id),entityType:'srs_state',entityId:id,payload:next})
   }

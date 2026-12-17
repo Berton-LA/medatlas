@@ -62,16 +62,19 @@ async function compute(s:Spec,key:string,scope:Scope):Promise<Audit>{
    Object.assign(a,texture(im))
    if(!practiceImage(s)){a.before=a.after='非考圖';return}
    if(s.sha256?.length===64&&s.sha256.toLowerCase()!==a.hash){a.before=a.after='圖版不符';a.failed=true;return}
+   let reduced=false
    const result=await preparePractice({s},im,scope,r=>{
     a.tips=r.arrows.map(({u,v})=>({u,v}))
     a.oldCount=r.masks.length;a.oldArea=r.coverage
     a.before=labels[r.issue];a.oldHits=a.tips.filter(t=>r.masks.some(m=>covers(m,t,0))).length
     a.oldReady=!isHeld(r.issue)||!!visiblePointers(r,r.masks)
-    a.failed=!!r.retry||!!r.failure
+    // Persistent rejection of an over-dense frame. Never grade a reduced-size retry.
+    a.failed=!!r.failure
+    reduced=!!r.retry
    })
    a.masks=result.masks;a.area=unionArea(a.masks)
    a.hits=a.tips.filter(t=>a.masks.some(m=>covers(m,t,0))).length
-   a.ready=!result.blocked&&!!result.blob
+   a.ready=!reduced&&!result.blocked&&!!result.blob
    a.rescued=a.ready&&result.repaired
    a.grade=a.ready&&!!unitKey(s)&&unitRenderSafe(s,a.masks)
    a.after=a.ready?a.rescued?'保留遮字，避開衝突':'可自測':labels[result.issue]

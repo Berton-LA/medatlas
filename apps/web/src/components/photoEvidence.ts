@@ -41,11 +41,12 @@ function distribution(r:Indexed){
 export function neighbours(list:Indexed[],set:Set<Indexed['s']>){
  const refs=list.filter(r=>set.has(r.s)).map(r=>({r,values:distribution(r)}))
  return (row:Indexed)=>{
-  if(!row.a.feature.length)return []
+  if(set.has(row.s)||!row.a.feature.length)return []
   const z=distribution(row)
   const near=refs.filter(({r})=>r.s.courseId===row.s.courseId&&!closeImage(r.s,row.s)&&r.a.hash!==row.a.hash)
    .map(({r,values})=>({id:r.s.id,unit:unitKey(r.s),distance:values.reduce((n,x,i)=>n+Math.abs(x-z[i]),0)/z.length})).sort((a,b)=>a.distance-b.distance)
-  const distinct=near.filter((x,i)=>near.findIndex(y=>y.unit===x.unit)===i)
+  const seen=new Set<string>()
+  const distinct=near.filter(x=>!seen.has(x.unit)&&seen.add(x.unit))
   return distinct.slice(0,3)
  }
 }

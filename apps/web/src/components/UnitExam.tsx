@@ -7,7 +7,7 @@ export function useExamGuard(){
  useEffect(()=>{
   const sub=liveQuery(async()=>{
    const runs=replay(await events()).runs.filter(r=>!r.finished)
-   return {active:runs.find(r=>/^(BPUL|BINF)\//.test(r.scope)),formal:runs.some(r=>!r.self)}
+   return {active:runs.find(r=>/^(BPUL|BINF|DAILY)\//.test(r.scope)),formal:runs.some(r=>!r.self)}
   }).subscribe({next:set,error:()=>set({error:true})})
   return ()=>sub.unsubscribe()
  },[])

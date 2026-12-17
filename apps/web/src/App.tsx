@@ -63,6 +63,9 @@ import { SyncSettingsCenter } from './components/SyncSettingsCenter';
 
 import {MediaCenter} from './components/MediaCenter'
 import {StudioGate} from './components/OcclusionStudio'
+import {Today,TodayEntry} from './components/Today'
+import {CoachExam} from './components/CoachExam'
+import {write as keepSheet} from './engines/coach'
 import {SmartExam} from './components/SmartExam'
 import {BlindDesk} from './components/BlindDesk'
 import {launchPage,takeJump} from './engines/returnPage'
@@ -81,13 +84,13 @@ type LabCenterSubTab = 'import_drive' | 'gallery' | 'ospe' | 'compare' | 'offlin
 
 export default function App() {
   useEffect(watchWindowsCatalog, []);
-  const [tab, setTab] = useState<NavTab>(new URLSearchParams(location.search).get('unit')==='BPUL'?'pul':new URLSearchParams(location.search).get('unit')==='PATH'?'path':['HISTO-BONE','HISTO-ALL'].includes(new URLSearchParams(location.search).get('unit')||'')?'lab_center':'home')
+  const [tab, setTab] = useState<NavTab>(new URLSearchParams(location.search).get('unit')==='BINF'?'unit':new URLSearchParams(location.search).get('unit')==='BPUL'?'pul':new URLSearchParams(location.search).get('unit')==='PATH'?'path':['HISTO-BONE','HISTO-ALL'].includes(new URLSearchParams(location.search).get('unit')||'')?'lab_center':'home')
   const [pulMode,beginPul]=useState<'first'|'due'|'wrong'|'recent'>('recent')
   const resumePul=useRef<Session|undefined>(undefined)
   const enterPul=(mode:typeof pulMode)=>{resumePul.current=undefined;beginPul(mode);setTab('pul');fromUnit(false);focus('')}
   const lock=useExamGuard()
   const [concept,chooseConcept]=useState('MHC'),[focusQuestion,focus]=useState('')
-  const [unitOrigin,fromUnit]=useState(false)
+  const [unitOrigin,fromUnit]=useState(new URLSearchParams(location.search).get('unit')==='BINF')
   const [jump,setJump]=useState({id:'',at:0})
   const openMedia=(id:string,at:number)=>{if(tab==='qbank')rememberBank(window.scrollY);setJump({id,at});setTab('media')}
   const [back,rememberBank]=useState<number>()
@@ -513,6 +516,8 @@ export default function App() {
   const enterUnit=()=>{setTab('unit');fromUnit(true)}
   if(lock?.active&&ready){
    const exam=lock.active
+   if(exam.scope.startsWith('DAILY/'))return <main className="main-content"><CoachExam key={exam.id} device={settings.deviceId} sheet={exam} done={async()=>{await loadAllFromDb()}}/>
+    <button className="btn" onClick={()=>{if(confirm('放棄本卷且不計分？'))void keepSheet(settings.deviceId,{finish:{...exam,finished:Date.now(),scope:'discarded'}}).catch(()=>alert('儲存失敗，請重試'))}}>放棄本卷</button></main>
    return <UnitExam key={exam.id} run={exam} device={settings.deviceId} done={()=>{
     if(exam.scope.startsWith('BPUL/')){setTab('pul');focus(exam.questions[0].id);void loadAllFromDb();return}
     chooseConcept(exam.scope.slice(5));focus(exam.questions[0].id);enterUnit();void loadAllFromDb()
@@ -526,6 +531,8 @@ export default function App() {
     );
   }
 
+  const learning={device:settings.deviceId,questions,papers:examPapers,points:knowledgePoints,attempts,srs:srsStates,materials,versions,videos,bookmarks}
+  if(!lock.formal&&!lock.error&&new URLSearchParams(location.search).get('unit')==='TODAY')return <Today {...learning}/>
   if(!lock.formal&&!lock.error&&new URLSearchParams(location.search).get('unit')==='OSPE')return <SmartExam device={settings.deviceId} go={launchPage}/>
   if(!lock.formal&&!lock.error&&new URLSearchParams(location.search).get('audit')==='blind')return <main className="field"><a href="?unit=OSPE">智慧跑台</a><BlindDesk/></main>
   if(!lock.formal&&!lock.error&&new URLSearchParams(location.search).get('audit')==='library')return <FieldDesk/>
@@ -615,6 +622,7 @@ export default function App() {
         {!lock.formal&&!lock.error&&<StudioGate tab={tab} active={activeMaterialId} page={activePageNum} materials={materials} versions={versions} videos={videos} questions={questions} papers={examPapers}
          device={settings.deviceId} jump={readAt} play={openMedia} question={q=>{toBank({page:2,cardQuestion:q.id});setTab('qbank')}}/>}
         {lock.error||lock.formal&&!['qbank','sync'].includes(tab)?<section className="card">測驗尚未結束或無法確認狀態，暫停閱讀教材與解析。<button onClick={()=>setTab('qbank')}>回到題庫</button></section>:<>
+        {tab==='home'&&!lock.formal&&<TodayEntry {...learning}/>}
         {(tab==='home'||tab==='lab_center')&&<><a href="?unit=OSPE">智慧跑台</a> · <a href="?audit=library">圖庫清冊</a> · <a href="?audit=gallery&quick=1" target="_blank" rel="noreferrer">優先核對</a> · <a href="?audit=gallery" target="_blank" rel="noreferrer">查本機圖庫可計分題數</a></>}
         {tab==='qbank'&&!lock.formal&&<ContinueInf open={enterUnit}/>}
         {(tab==='home'||tab==='courses')&&<UnitEntry open={enterUnit}/>}
