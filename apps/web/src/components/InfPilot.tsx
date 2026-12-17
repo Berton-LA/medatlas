@@ -20,7 +20,7 @@ export function openPath(step:number){
  window.dispatchEvent(new CustomEvent(movement,{detail:step}))
 }
 const heading=()=>document.querySelector('.inf-pilot')?.scrollIntoView({block:'start'})
-function usePilot(){
+export function usePilot(){
  const [rows,set]=useState<Progress[]>([])
  const [states,update]=useState<Map<string,string>>(new Map())
  useEffect(()=>{
@@ -39,7 +39,7 @@ export function ContinueInf({open}:{open:()=>void}){
  <button onClick={()=>{if(resume)localStorage.setItem(namespace()+'topic',resume.id);openPath(resume?(lessons.findIndex(a=>a.id===resume.id)<4?2:3):prev?5:0);open()}}>繼續上次 · 宿主防禦</button>
  <button onClick={()=>{openPath(5);open()}}>BINF 錯題與到期 · 試行 {count} / {due.length}</button></div>
 }
-function Exercise({start,rows,device,next,at}:{start:string;rows:Progress[];device:string;next:()=>void;at:(key:string)=>void}){
+export function Exercise({start,rows,device,next,at}:{start:string;rows:Progress[];device:string;next:()=>void;at:(key:string)=>void}){
  const item=lessons.find(x=>x.id===start)!
  const [initial]=useState(()=>crypto.randomUUID())
  const run=rows.findLast(r=>r.id===start)?.run||initial
@@ -222,3 +222,4 @@ export function InfPilot({props,anchors}:{props:UnitProps;anchors:Anchor[]}){
  <output>{error}</output>
  </div></section>
 }
+

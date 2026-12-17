@@ -1,3 +1,4 @@
+import {MhcBook} from './MhcBook'
 import {useState,useEffect,useMemo} from 'react'
 import {liveQuery} from 'dexie'
 import type {Material,MaterialVersion,VideoAsset,Question,ExamPaper,AttemptRecord,KnowledgePoint,SrsState} from '../types/models'
@@ -153,12 +154,12 @@ export function HostDefense(props:Props){
  return <section className="unit155 stack-md">
  <header><small>M125 · {course.id} / {course.alias} · 課表區段 {classes.length} 個時段，講次待核 · 測驗 {exam?.choices[0]?.date||'日期待核'}</small>
  <h1>{course.title}</h1><p>選知識點比對字幕與教材，再核對題源、作答、查看錯題和複習排程。微免資料保留原課程，未自動歸入本單元。</p></header>
- <InfPilot props={props} anchors={list}/>
+ <MhcBook ctx={props}/><InfPilot props={props} anchors={list}/>
  <Guide/>
  <nav className="chooser" aria-label="單元知識點">{supported.map(x=><button key={x} aria-pressed={x===concept} onClick={()=>{props.select(x);choose('');more(8)}}>{x}</button>)}</nav>
  {points.filter(p=>locate(p.titleZh+' '+p.titleEn,concept)).map(p=><details key={p.id}><summary>{p.titleZh} · {p.titleEn}</summary>{p.whyItWorks}</details>)}
  <div className="unit-grid"><Evidence {...props} key={concept} list={list}/></div>
- <article className="card stack-sm inf-bank"><h2>關聯題與錯題 · {bank.length} 題</h2>
+ <article id="mhc-bank" className="card stack-sm inf-bank"><a href="#mhc-book">回電子教科書</a><h2>關聯題與錯題 · {bank.length} 題</h2>
  <small>限有考卷、已核對給分規則的原題。關聯需另外人工核對。交卷時自動更新 FSRS。</small>
  {!bank.length&&<p>尚缺已核對的國考或校內原題。示例與 AI 題不會列入。</p>}
  <div className="chooser">{[...wrong].map(id=><button key={id} onClick={()=>choose(id)}>錯題重練 · {title(bank.find(q=>q.id===id)!)}</button>)}</div>
@@ -181,3 +182,4 @@ export function HostDefense(props:Props){
  {list.filter(r=>r.concept===concept).map((r,i)=><p key={i}>{r.kind==='cue'?'字幕 '+label(r.at):r.kind==='page'?'教材頁 '+r.at:'題目'} · {r.version.slice(0,16)} · {r.checked?'當時已核對':'撤回'} · 以現版重新校驗為準</p>)}</details>
  </section>
 }
+
