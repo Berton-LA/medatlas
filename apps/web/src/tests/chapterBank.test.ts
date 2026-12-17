@@ -10,3 +10,9 @@ it('excludes untrusted, variant, mismatched and reserved items',()=>{
  expect(chapterBank([{...q,isTestFixture:true},{...q,parentQuestionId:'b'},{...q,examInstanceId:'other'},{...q,sourceCategory:'note_concept'}],[paper])).toEqual([])
  expect(chapterBank([q],[{...paper,holdoutForMock:true}])).toEqual([])
 })
+import {schoolAudit,questionMatch} from '../engines/chapterBank'
+it('separates reserved school material and excludes substring noise',()=>{
+ expect(schoolAudit([q],[{...paper,holdoutForMock:true}])).toContain('保留模考 1')
+ expect(questionMatch('internal journal','RNA')).toBe(false)
+ expect(questionMatch('mRNA and tRNA','RNA')).toBe(true)
+})

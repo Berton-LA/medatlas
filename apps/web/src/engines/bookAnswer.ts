@@ -23,10 +23,10 @@ export async function recordBookAnswer(database:MedAtlasDatabase,q:Question,devi
    questionVersion:'v1',mode:previous.some(a=>a.creditType==='incorrect')?'wrong_review':'study',createdAt}
   await database.attempts.add(attempt)
   await database.syncEvents.add({eventId,deviceId:device,entityType:'attempt',entityId:id,op:'upsert',payload:attempt,createdAt})
-  const key=q.knowledgePointIds[0]
-  if(!key)return '已存作答，尚無對應知識點'
-  if(previous.length&&grade.isCorrectForScore)return '已存作答，重刷原題不提升精熟度'
+  const mapped=q.knowledgePointIds[0]
+  const key=mapped||'book-question:'+q.id
   const prev=await database.srsStates.get(key)
+  if(previous.length&&grade.isCorrectForScore&&(mapped||prev&&Date.parse(prev.dueAt)>now.getTime()))return '已存作答，重刷原題不提升精熟度'
   const card=createEmptyCard(now)
   if(prev?.lastReviewedAt){
    Object.assign(card,{state:prev.fsrsState??State.Review,learning_steps:prev.fsrsSteps??0,last_review:new Date(prev.lastReviewedAt),
@@ -41,6 +41,6 @@ export async function recordBookAnswer(database:MedAtlasDatabase,q:Question,devi
    reps:result.reps,lapses:result.lapses,lastReviewedAt:createdAt,lastRecallPassed:grade.isCorrectForScore,fsrsSteps:result.learning_steps,fsrsState:result.state}
   await database.srsStates.put(state)
   await database.syncEvents.add({eventId:'srs_'+id,deviceId:device,entityType:'srs_state',entityId:key,op:'upsert',payload:state,createdAt})
-  return '已記錄 · FSRS 下次複習 '+result.due.toLocaleString()
+  return (mapped?'已記錄 · ':'已記錄 · 獨立題卡，不計知識點精熟度 · ')+'FSRS 下次複習 '+result.due.toLocaleString()
  })
 }

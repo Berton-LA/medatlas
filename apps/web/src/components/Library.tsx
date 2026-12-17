@@ -8,7 +8,7 @@ import {owner} from '../engines/occlusion'
 import {compose,extract,hash,type Book,type Passage,type Origin,type ShortLesson} from '../engines/privateBook'
 import {db} from '../db/medatlasDb'
 import {pagesOf,qText} from '../engines/pageEvidence'
-import {chapterBank} from '../engines/chapterBank'
+import {chapterBank,schoolAudit,questionMatch} from '../engines/chapterBank'
 import {evaluateAnswer} from '../engines/scoringEngine'
 import type {Question} from '../types/models'
 import type {UnitProps} from './HostDefense'
@@ -94,9 +94,12 @@ export function Library({ctx}:{ctx:UnitProps}){
  const bank=useMemo(()=>chapterBank(ctx.questions,ctx.papers),[ctx.questions,ctx.papers])
  const study=useMemo(()=>studyIndex(parts),[parts])
  const part=parts[i],old=history.find(b=>b.id===source)
+ const audit=useMemo(()=>schoolAudit(ctx.questions,ctx.papers),[ctx.questions,ctx.papers])
+ const [reviewOnly,review]=useState(false)
  const keyword=term.trim().toLowerCase()
- const matches=keyword.length>=2?bank.filter(q=>qText(q).toLowerCase().includes(keyword)):[]
+ const matches=keyword.length>=2?bank.filter(q=>questionMatch(qText(q),keyword)):reviewOnly?bank:[]
  const ranked=useMemo(()=>sprint(matches,ctx.attempts,ctx.srs,Date.now()),[matches,ctx.attempts,ctx.srs])
+ const selected=reviewOnly?ranked.filter(x=>x.overdue||x.misses>0):ranked
  const ideas=part?ctx.points.filter(p=>[p.titleZh,p.titleEn].some(t=>t?.trim().length>=2&&part.original.toLowerCase().includes(t.trim().toLowerCase()))).slice(0,12):[]
  const available=ctx.materials.filter(m=>!m.isTestFixture&&m.accessPolicy==='downloadable'&&!['campus_restricted','view_only'].includes(m.classification||''))
  async function build(){
@@ -226,13 +229,15 @@ export function Library({ctx}:{ctx:UnitProps}){
  <details><summary>私人題庫診斷 · 可練習 {bank.length} 題</summary>
  <p>目前載入 {ctx.questions.length} 題，保留已核對、考次一致且有配分答案的原題。排除測試題、保留卷、缺圖、未核對、變化題與重複紀錄。</p>
  <p>校內 {bank.filter(q=>q.sourceCategory==='school_past').length} · 考選部 {bank.filter(q=>q.sourceCategory==='moex_official').length} · 缺知識點 {bank.filter(q=>!q.knowledgePointIds.length).length}</p>
+ <p>校內資料 · {audit}</p><p>未連結知識點的題目改用獨立題卡排程，不計入知識點精熟度。</p>
  <div className="chooser">{study.cards.slice(0,10).map(c=><button key={c.word} onClick={()=>search(c.word)}>查 {c.word}</button>)}</div></details>
  <label>比對已核原題 <input placeholder="至少兩字" value={term} onChange={e=>search(e.target.value)}/></label>
- {keyword.length>=2&&<><p>文字命中 {matches.length} / {bank.length}，關聯待核。完整考次覆蓋率資料不足。</p>
+ <label><input type="checkbox" checked={reviewOnly} onChange={e=>review(e.target.checked)}/>只練曾答錯或已到期的題目（清空關鍵字可看全部）</label>
+ {(keyword.length>=2||reviewOnly)&&<><p>{keyword.length>=2?'文字命中':'題庫範圍'} {matches.length} / {bank.length}，關聯待核。完整考次覆蓋率資料不足。</p>
  {(['school_past','moex_official'] as const).map(s=><p key={s}>{s==='school_past'?'校內':'一階'} · {matches.filter(q=>q.sourceCategory===s).length} / {bank.filter(q=>q.sourceCategory===s).length}　{[...new Set(matches.filter(q=>q.sourceCategory===s).map(q=>q.yearSessionLabel))].join('、')}</p>)}
- <h4>個人衝刺順序</h4><small>先排高信心錯答，再依到期、錯答與低信心答對次數。只讀取既有作答紀錄。二階資料不足。</small>
+ <h4>個人衝刺順序</h4><small>先排高信心錯答，再依到期、錯答與低信心答對次數。符合練習條件 {selected.length} 題。二階資料不足。</small>
  <div className="chooser">{[5,10,30,70].map(n=><button key={n} aria-pressed={limit===n} onClick={()=>cap(n)}>前 {n} 題</button>)}</div>
- {ranked.slice(0,limit).map(({q,n,misses,confident,guesses,overdue})=><article key={q.id}><small>{n?'答錯 '+misses+' / '+n+' · 高信心錯 '+confident+' · 低信心對 '+guesses:'作答資料不足'} {overdue?' · 到期':''}</small><Quiz q={q} ctx={ctx}/></article>)}</>}
+ {selected.slice(0,limit).map(({q,n,misses,confident,guesses,overdue})=><article key={q.id}><small>{n?'答錯 '+misses+' / '+n+' · 高信心錯 '+confident+' · 低信心對 '+guesses:'作答資料不足'} {overdue?' · 到期':''}</small><Quiz q={q} ctx={ctx}/></article>)}</>}
  </fieldset>}
  </article>
 }

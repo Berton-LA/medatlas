@@ -24,3 +24,14 @@ it('writes an attempt, error and FSRS once, blocks repeat credit, rolls back sta
   expect(await db.attempts.count()).toBe(2)
  }finally{await db.delete()}
 })
+it('keeps a standalone review card for unmapped questions',async()=>{
+ const db=new MedAtlasDatabase('solo-'+crypto.randomUUID())
+ const paper={id:'p',examInstanceId:'exam',category:'school',subject:'INT'} as ExamPaper
+ const q={id:'b',examInstanceId:'exam',examPaperId:'p',originalNumber:4,knowledgePointIds:[] as string[],reviewStatus:'approved',sourceCategory:'school_past',stem:'test',options:[{label:'A'},{label:'B'}],scoringRule:{type:'single',acceptedOptionLabels:['A']}} as Question
+ try{
+  await db.examPapers.put(paper);await db.questions.put(q)
+  await recordBookAnswer(db,q,'test',['B'],2,undefined,'one',Date.now())
+  expect((await db.attempts.get('one'))?.knowledgePointIds).toEqual([])
+  expect((await db.srsStates.get('book-question:b'))?.fsrsState).toBeDefined()
+ }finally{await db.delete()}
+})

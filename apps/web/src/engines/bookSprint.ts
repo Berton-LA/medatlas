@@ -13,7 +13,7 @@ export function sprint(bank:Question[],attempts:AttemptRecord[],states:SrsState[
  return bank.map(q=>{
   const rows=history.get(q.id)||[]
   const misses=rows.filter(wrong).length,confident=rows.filter(high).length,guesses=rows.filter(guess).length
-  const overdue=q.knowledgePointIds.some(k=>due.has(k))
+  const overdue=q.knowledgePointIds.length?q.knowledgePointIds.some(k=>due.has(k)):due.has('book-question:'+q.id)
   return {q,misses,confident,guesses,overdue,n:rows.length}
  }).sort((a,b)=>b.confident-a.confident||Number(b.overdue)-Number(a.overdue)||b.misses-a.misses||b.guesses-a.guesses)
 }
