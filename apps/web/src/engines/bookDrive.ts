@@ -17,7 +17,7 @@ export async function unpackBook(raw:string,account:string,digest:string):Promis
    const {draft,stage,titles,questions}=p.lesson
    if(!draft||(draft.quote!==undefined&&typeof draft.quote!=='string')||[draft.guide,draft.body,draft.term,draft.recall].some(t=>typeof t!=='string'||t.length>800)||
     (stage!==undefined&&!/^[a-zA-Z0-9_-]{3,120}$/.test(stage))||
-    [titles,questions,p.lesson.notes].some(a=>a!==undefined&&(!Array.isArray(a)||a.some(t=>typeof t!=='string'))))invalid()
+    (p.lesson.reflection!==undefined&&typeof p.lesson.reflection!=='string')||[titles,questions,p.lesson.notes,p.lesson.responses].some(a=>a!==undefined&&(!Array.isArray(a)||a.some(t=>typeof t!=='string'))))invalid()
   }
   if((p.correction!==undefined&&typeof p.correction!=='string')||typeof p.original!=='string'||typeof p.note!=='string'||typeof p.verified!=='boolean'||typeof p.id!=='string'||
    !Array.isArray(p.refs)||!p.refs.length||p.refs.some(r=>(r.context!==undefined&&(!Array.isArray(r.context)||r.context.length>3||r.context.some(s=>typeof s!=='string')))||[r.seconds,r.end].some(t=>t!==undefined&&(!Number.isFinite(t)||t<0||t>86400))||![r.material,r.at,r.title,r.version].every(x=>typeof x==='string')||(r.page!==undefined&&!Number.isSafeInteger(r.page))))invalid()

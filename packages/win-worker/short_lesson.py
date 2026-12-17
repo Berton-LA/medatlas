@@ -60,6 +60,30 @@ def scenes(stage,source,draft,ref):
     result.append(dict(id=uuid.uuid4().hex,stageId=stage,title='閉卷回想',order=2,type='quiz',content=dict(type='quiz',questions=[quiz]),actions=[]))
     return result
 
+def submitted_recall(stage, scenes):
+    """Read only submitted answers for this local stage and its current quiz questions."""
+    from urllib.parse import quote
+    prefix='/api/persistence/'
+    learner=call(3218,prefix+'learner-key')['learnerKey']
+    sessions=call(3218,prefix+'runtime/stages/'+stage+'/learners/'+quote(learner,safe='')+'/sessions')
+    answers=[]
+    for session in reversed(sessions):
+        if session.get('kind')!='quizAttempt' or session.get('stageId')!=stage:continue
+        sid=session['id']
+        if not re.fullmatch('[a-zA-Z0-9_:-]{1,180}',sid):continue
+        records=call(3218,prefix+'runtime/sessions/'+quote(sid,safe='')+'/records')
+        for record in reversed(records):
+            data=record.get('payload',{})
+            if data.get('phase') not in ('submitted','reviewed') or data.get('payloadVersion')!=1:continue
+            for scene in scenes:
+                if scene['type']!='quiz' or record.get('sceneId')!=scene['id']:continue
+                for q in scene['content']['questions']:
+                    value=data.get('answers',{}).get(q['id'])
+                    if isinstance(value,str) and value.strip():
+                        answers.append(str(q['question'])[:300]+' ｜ '+value[:1500])
+            if answers:return answers[:12]
+    return answers
+
 def lesson(root,msg):
     source=msg['source'].strip()
     ref=msg['ref'].strip()
@@ -101,5 +125,9 @@ def lesson(root,msg):
                 result['notes']=[html.unescape(re.sub('<[^>]+>', '', e.get('content','')))[:800] for scene in doc['scenes'][:10] if scene['type']=='slide' for e in scene['content']['canvas']['elements'][1:2] if e.get('type')=='text']
                 result['titles']=[str(s['title'])[:140] for s in doc['scenes'][:20]]
                 result['questions']=[str(q['question'])[:300] for s in doc['scenes'] if s['type']=='quiz' for q in s['content']['questions']][:12]
+                if msg['type']=='LESSON_READ':
+                    try:result['responses']=submitted_recall(stage,doc['scenes'])
+                    except (ValueError,KeyError,TypeError,OSError,http.client.HTTPException):
+                        result['responseUnavailable']=True
         return [result]
     finally:db.close()

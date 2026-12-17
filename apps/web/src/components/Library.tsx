@@ -1,3 +1,5 @@
+import {readExamPack,storeExamPack} from '../engines/privateExam'
+import {applyEdition} from '../engines/studyEdition'
 import {recordBookAnswer} from '../engines/bookAnswer'
 import {studyIndex} from '../engines/studyIndex'
 import {exchangeBooks} from '../engines/bookDrive'
@@ -31,11 +33,11 @@ function Quiz({q,ctx}:{q:Question;ctx:UnitProps}){
   }catch(e){tell(String(e))}finally{lock(false)}
  }
  const [labels,mark]=useState<string[]>([]),[done,check]=useState(false)
- return <details><summary>{q.yearSessionLabel} #{q.originalNumber} · 書庫練習 · 記入錯題與複習</summary>
+ return <details><summary>{q.yearSessionLabel} #{q.originalNumber} {q.studyPaths?.at(-1)} · 書庫練習 · 記入錯題與複習</summary>
  <p>{q.stem}</p>{q.imageDataUrl?.startsWith('data:image/')&&<img style={{maxWidth:'100%'}} src={q.imageDataUrl} alt="試題附圖"/>}
  <div className="chooser">{q.options.map(o=><button disabled={done||busy} key={o.optionId} aria-pressed={labels.includes(o.label)} onClick={()=>mark(labels.includes(o.label)?labels.filter(a=>a!==o.label):[...labels,o.label])}>{o.label} {o.text}</button>)}</div>
  <div className="chooser">{([1,2,3] as const).map(n=><button key={n} aria-pressed={confidence===n} disabled={done||busy} onClick={()=>rate(n)}>{['低','中','高'][n-1]}信心</button>)}</div>
- <output>{feedback}</output>
+ {q.sourceCategory==='school_past'&&q.scoringRule.sourceRef?.startsWith('https://drive.google.com/file/d/')&&<a href={q.scoringRule.sourceRef} target="_blank" rel="noreferrer">核對 Drive 原卷與答案表</a>}<output>{feedback}</output>
  {!done?<button disabled={busy||!labels.length} onClick={()=>void submit()}>送出並記錄練習</button>:<><p>{evaluateAnswer(q.scoringRule,labels).isCorrectForScore?'得分':'未得分'} · 採計 {q.scoringRule.acceptedOptionLabels.join(' / ')}</p>
  {q.options.map(o=><p key={o.optionId}>{o.label}　{o.explanation||'尚無逐項解析'}</p>)}<button onClick={()=>{mark([]);rate(null);tell('');event.current=crypto.randomUUID();start.current=Date.now();check(false)}}>遮答重練</button></>}
  </details>
@@ -97,7 +99,31 @@ export function Library({ctx}:{ctx:UnitProps}){
  const audit=useMemo(()=>schoolAudit(ctx.questions,ctx.papers),[ctx.questions,ctx.papers])
  const [reviewOnly,review]=useState(false)
  const keyword=term.trim().toLowerCase()
- const matches=keyword.length>=2?bank.filter(q=>questionMatch(qText(q),keyword)):reviewOnly?bank:[]
+ const [school,filterSchool]=useState(false)
+ const scope=school?bank.filter(q=>q.sourceCategory==='school_past'):bank
+ const matches=keyword.length>=2?scope.filter(q=>questionMatch(qText(q),keyword)||q.studyPaths?.some(t=>questionMatch(t,keyword))):reviewOnly||school?scope:[]
+ const [notice,report]=useState('')
+ async function importFile(f:File){
+  try{
+   if(f.size>4000000||job||sending)throw Error('檔案太大或正在處理其他工作')
+   const text=await f.text()
+   if(JSON.parse(text).format==='school-key-v1'){
+    const pack=await readExamPack(text)
+    if(owner()!==account||!confirm(pack.papers.map(p=>p.title).join('、')+'，共 '+pack.questions.length+' 題。僅限已核對答案的原卷。加入此瀏覽器題庫？'))return
+    const count=await storeExamPack(pack)
+    await ctx.refresh()
+    report('新增 '+count+' 題 · 檔內 '+pack.points.length+' 個知識點，重複卷已略過')
+    filterSchool(true);search('')
+   }else{
+    const next=await applyEdition(parts,text)
+    const id=await hash(JSON.stringify([account,title,next]))
+    if(owner()!==account)return
+    const b={id,title:title+' · 校訂版',account,time:Date.now(),parts:next}
+    if(!await books.get(id))await books.add(b)
+    name(b.title);set(next);base(id);go(0);report('另存校訂版 · '+next.length+' 段，保留來源與註記')
+   }
+  }catch(e){report(String(e))}
+ }
  const ranked=useMemo(()=>sprint(matches,ctx.attempts,ctx.srs,Date.now()),[matches,ctx.attempts,ctx.srs])
  const selected=reviewOnly?ranked.filter(x=>x.overdue||x.misses>0):ranked
  const ideas=part?ctx.points.filter(p=>[p.titleZh,p.titleEn].some(t=>t?.trim().length>=2&&part.original.toLowerCase().includes(t.trim().toLowerCase()))).slice(0,12):[]
@@ -143,7 +169,7 @@ export function Library({ctx}:{ctx:UnitProps}){
     const response=await request(id,undefined,{type:action,ref,source:p.original,account:accountHash})
     const lesson=(response.result as ShortLesson[])[0]
     if(!lesson?.draft||owner()!==account)throw Error('未取得此版本的課堂或草稿')
-    version[n]={...p,lesson}
+    version[n]={...p,verified:false,lesson:{...p.lesson,...lesson,draft:p.lesson?.draft||lesson.draft}}
     count++;set([...version])
    }
    say((ctrl.signal.aborted?'已停止':'本輪結束')+' · 本機完成 '+count+' 段，請核對並另存私人版本')
@@ -178,7 +204,11 @@ export function Library({ctx}:{ctx:UnitProps}){
  {available.map(m=><div key={m.id}><label><input type="checkbox" checked={ids.includes(m.id)} onChange={e=>pick(e.target.checked?[...ids,m.id]:ids.filter(k=>k!==m.id))}/>{m.title}</label></div>)}
  <button disabled={!!job||!(files.length+ids.length)} onClick={()=>void build()}>從選取來源生成</button>{job&&<button onClick={()=>job.abort()}>取消</button>}</details>
  <AutoShelf compact/>{job&&<button onClick={()=>job.abort()}>本段完成後停止</button>}<output aria-live="polite">{msg}</output>
- <details id="chapter-drive" open={restoreMode||undefined} onToggle={e=>{if(e.currentTarget.open)prepareDrive()}}><summary>私人 Drive · 跨裝置章節</summary>
+ <details open={restoreMode||undefined}><summary>匯入私人試卷或章節校訂檔</summary>
+ <p>校內題庫只保存在這個瀏覽器的題庫中。請選已核對答案的私人 JSON。校訂檔須先開啟原文章節，會另存新版本。</p>
+ <label>選取私人資料檔 <input type="file" accept=".json" disabled={!!job||sending} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void importFile(f)}}/></label>
+ <output role="status">{notice}</output></details>
+ <details id="chapter-drive"  open={restoreMode||undefined} onToggle={e=>{if(e.currentTarget.open)prepareDrive()}}><summary>私人 Drive · 跨裝置章節</summary>
  <p>僅上傳選定的已儲存版本，包含原文、來源和註記。請確認有權另存，並在另一裝置使用相同帳號接收。首次接收會以已核對的 Google 帳號連結空白裝置。還原測試只使用暫存書庫。</p>
  <div className="chooser"><button disabled={sending} onClick={()=>void transfer()}>接收私人 Drive 章節</button>
  <button disabled={sending||['local','default_account'].includes(account)} onClick={()=>void transfer(undefined,true)}>測試從雲端還原至空白書庫</button>
@@ -213,7 +243,7 @@ export function Library({ctx}:{ctx:UnitProps}){
  <button onClick={()=>void teach('LESSON_WRITE',true)}>自動編寫本章</button>
  <button disabled={part.original.trim().length<80||part.original.length>2400} onClick={()=>void teach('LESSON_WRITE')}>編寫本段</button>
  <button disabled={part.original.trim().length<80||part.original.length>2400} onClick={()=>void teach('LESSON_OPEN')}>一鍵建立 OpenMAIC 短課</button>
- <button onClick={()=>void teach('LESSON_READ')}>讀回課堂修訂與題目</button>
+ <button onClick={()=>void teach('LESSON_READ')}>讀回課堂修訂、題目與作答</button>
  <button disabled={!part.verified} onClick={exportLesson}>匯出已核對短教材</button></div>
  {part.lesson&&<article><h4>AI 草稿 · 待核對</h4><strong>{part.lesson.draft.guide}</strong><p>{part.lesson.draft.body}</p>
   {part.lesson.draft.quote&&<blockquote>原文核對 · {part.lesson.draft.quote}</blockquote>}
@@ -223,7 +253,10 @@ export function Library({ctx}:{ctx:UnitProps}){
  {part.lesson.stage&&/^[a-zA-Z0-9_-]+$/.test(part.lesson.stage)&&<a href={'http://127.0.0.1:3218/classroom/'+part.lesson.stage} target="_blank" rel="noreferrer">開啟 Windows 本機課堂</a>}
  {part.lesson.titles?.map((t,n)=><p key={n}>{n+1} · {t}</p>)}
  {part.lesson.notes?.map((t,n)=><details key={n}><summary>課堂投影片 {n+1} · 回讀內容</summary>{t}</details>)}
- {part.lesson.questions?.map((t,n)=><p key={n}>課堂練習 · {t}</p>)}</article>}
+ {part.lesson.responseUnavailable?<p>無法取得課堂作答，請檢查本機服務。</p>:part.lesson.responses?.length===0?<p>尚無已送出的課堂回想。</p>:part.lesson.responses?.map((a,n)=><p key={n}>課堂作答 · {a}</p>)}
+ {part.lesson.questions?.map((t,n)=><details key={n}><summary>課堂練習 · {t}</summary>
+ <textarea aria-label="課堂回想筆記" value={part.lesson?.reflection||''} onChange={e=>edit({lesson:{...part.lesson!,reflection:e.target.value},verified:false})}/>
+ <p>另存章節後保留回想。不計入原題分數。</p></details>)}</article>}
  </details>
  {ideas.map(p=><details key={p.id}><summary>{p.titleZh} {p.titleEn}</summary><p>{p.whyItWorks}</p><button onClick={()=>search(p.titleZh||p.titleEn)}>查相關原題</button></details>)}
  <details><summary>私人題庫診斷 · 可練習 {bank.length} 題</summary>
@@ -231,9 +264,10 @@ export function Library({ctx}:{ctx:UnitProps}){
  <p>校內 {bank.filter(q=>q.sourceCategory==='school_past').length} · 考選部 {bank.filter(q=>q.sourceCategory==='moex_official').length} · 缺知識點 {bank.filter(q=>!q.knowledgePointIds.length).length}</p>
  <p>校內資料 · {audit}</p><p>未連結知識點的題目改用獨立題卡排程，不計入知識點精熟度。</p>
  <div className="chooser">{study.cards.slice(0,10).map(c=><button key={c.word} onClick={()=>search(c.word)}>查 {c.word}</button>)}</div></details>
+ <label><input type="checkbox" checked={school} onChange={e=>filterSchool(e.target.checked)}/>只看校內原題（可搜尋知識點）</label>
  <label>比對已核原題 <input placeholder="至少兩字" value={term} onChange={e=>search(e.target.value)}/></label>
  <label><input type="checkbox" checked={reviewOnly} onChange={e=>review(e.target.checked)}/>只練曾答錯或已到期的題目（清空關鍵字可看全部）</label>
- {(keyword.length>=2||reviewOnly)&&<><p>{keyword.length>=2?'文字命中':'題庫範圍'} {matches.length} / {bank.length}，關聯待核。完整考次覆蓋率資料不足。</p>
+ {(keyword.length>=2||reviewOnly||school)&&<><p>{keyword.length>=2?'文字命中':'題庫範圍'} {matches.length} / {bank.length}，關聯待核。完整考次覆蓋率資料不足。</p>
  {(['school_past','moex_official'] as const).map(s=><p key={s}>{s==='school_past'?'校內':'一階'} · {matches.filter(q=>q.sourceCategory===s).length} / {bank.filter(q=>q.sourceCategory===s).length}　{[...new Set(matches.filter(q=>q.sourceCategory===s).map(q=>q.yearSessionLabel))].join('、')}</p>)}
  <h4>個人衝刺順序</h4><small>先排高信心錯答，再依到期、錯答與低信心答對次數。符合練習條件 {selected.length} 題。二階資料不足。</small>
  <div className="chooser">{[5,10,30,70].map(n=><button key={n} aria-pressed={limit===n} onClick={()=>cap(n)}>前 {n} 題</button>)}</div>
