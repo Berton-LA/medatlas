@@ -1,3 +1,5 @@
+import Dexie from 'dexie'
+import {digest} from '../engines/pageEvidence'
 import {textEvidence,neighbours} from './photoEvidence'
 import {db} from '../db/medatlasDb'
 import {owner} from '../engines/occlusion'
@@ -20,7 +22,11 @@ export async function getScope(){
  const [specs,points,questions]=await Promise.all([db.labSpecimens.toArray(),db.labExtendedSpotterPoints.toArray(),db.labOspeQuestions.toArray()])
  return {specs,points,questions}
 }
-export async function inspectPins(specs:Spec[],scope:Scope,signal:AbortSignal){
+// Only cache diagnostic rows for held points. Graded admission still seals current pixels.
+const diagnostics=new Dexie('MedAtlasPinDiagnostics')
+diagnostics.version(1).stores({rows:'key'})
+const reports=diagnostics.table<{key:string;result:Awaited<ReturnType<typeof diagnosePin>>},string>('rows')
+export async function inspectPins(specs:Spec[],scope:Scope,signal:AbortSignal,keys?:Map<string,string>){
  const specMap=new Map(specs.map(s=>[s.id,s]))
  const passed=new Set<string>()
  const totals=new Map<string,{original:number;pins:number;reverse:number;failed:number;marks:PinRow[]}>()
@@ -41,7 +47,12 @@ export async function inspectPins(specs:Spec[],scope:Scope,signal:AbortSignal){
  }
  for(const {no,group,p} of numberPoints(scope.points)){
   signal.throwIfAborted()
-  totals.get(p.specimenId)?.marks.push({no,group,...await diagnosePin(p,specMap.get(p.specimenId),passed.has(p.id))})
+  const field=keys?.get(p.specimenId)
+  const key=field&&!passed.has(p.id)?await digest(['audit26',field,p.id]):''
+  const row=key?await reports.get(key).catch(()=>undefined):undefined
+  const result=row?.result||await diagnosePin(p,specMap.get(p.specimenId),passed.has(p.id))
+  if(!row&&key&&!result.ready&&!/失敗|逾時/.test(result.pixels))await reports.put({key,result}).catch(()=>{})
+  totals.get(p.specimenId)?.marks.push({no,group,...result})
  }
  return totals
 }
@@ -50,7 +61,7 @@ export async function inventory(signal:AbortSignal,progress:(n:number,total:numb
  const {specs,points}=scope
  const rows=await indexFields(specs,scope,signal,list=>progress(list.length,specs.length,list.filter(r=>r.cached).length),force)
  const indexed=Math.round(performance.now()-start)
- const [materials,lib,findings,totals]=await Promise.all([db.materials.toArray(),libraries.get(partition('histology')),resultsFor(partition('histology'),specs.filter(s=>s.courseId==='histology')),inspectPins(specs,scope,signal)])
+ const [materials,lib,findings,totals]=await Promise.all([db.materials.toArray(),libraries.get(partition('histology')),resultsFor(partition('histology'),specs.filter(s=>s.courseId==='histology')),inspectPins(specs,scope,signal,new Map(rows.filter(r=>!r.a.failed&&r.a.hash===r.s.sha256).map(r=>[r.s.id,r.a.key])))])
  const bySource=new Map(materials.map(m=>[m.id,m.currentVersionId]))
  const ids=new Set(specs.map(s=>s.sourceMaterialId&&bySource.get(s.sourceMaterialId)).filter((x):x is string=>!!x))
  const versions=await db.materialVersions.bulkGet([...ids])

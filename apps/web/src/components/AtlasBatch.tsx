@@ -1,3 +1,4 @@
+import {nextBatch,failureAction,prepareInputs} from '../engines/backgroundPrep'
 import {useEffect,useRef,useState} from 'react'
 import {type Spec,type Attempt,type Target,type Item} from '../engines/atlasTargets'
 import {analysis,queue,fingerprint,jobId,scan,partition,modelVersion,type Analysis,type Queue} from '../engines/atlasScan'
@@ -10,11 +11,14 @@ import {db} from '../db/medatlasDb'
 export function Batch({integrate,jump,reload,images,course,chosen,active,filtered,results,change,attempts,formal,pending,ai,go}:{
  integrate?:()=>Promise<void>;jump:(s:Spec,id:string)=>void;reload:()=>Promise<void>;images:Spec[];course:Spec['courseId'];chosen:string[];active?:Spec;filtered:Spec[];results:Analysis[];change:(a:Analysis)=>void;attempts:Attempt[];formal:Item[];pending:Target[];ai:number;go:()=>void}){
  const scope=partition(course)
+ const pref='ma-prep-v1'+scope
+ const [auto,watch]=useState(''),[loaded,seen]=useState(''),[fallback,offer]=useState(false)
+ const started=useRef('')
  const [job,set]=useState<Queue>(),[model,pick]=useState<LocalModel>('qwen3-vl:2b'),[detail,mode]=useState(true)
  const [range,choose]=useState(chosen.length?'已勾選':'本張'),[filter,limit]=useState('尚未處理'),[night,schedule]=useState('')
  const [status,tell]=useState('尚未檢查'),[busy,run]=useState(false),[when,tick]=useState(Date.now()),[current,show]=useState('')
  const ctrl=useRef<AbortController|null>(null),pause=useRef(false),[paused,hold]=useState(false),timer=useRef(0)
- useEffect(()=>{let live=true;void queue.get(scope).then(q=>{if(live&&q){set(q);pick(q.model);mode(q.detail)}})
+ useEffect(()=>{let live=true;void queue.get(scope).then(q=>{if(live){set(q);watch(localStorage.getItem(pref)||'');seen(scope);if(q){pick(q.model);mode(q.detail)}}})
   const t=setInterval(()=>tick(Date.now()),5000)
   return()=>{live=false;ctrl.current?.abort();clearInterval(t);clearTimeout(timer.current)}
  },[scope])
@@ -30,11 +34,30 @@ export function Batch({integrate,jump,reload,images,course,chosen,active,filtere
  }).sort((a,b)=>(miss.get(b.id)||0)-(miss.get(a.id)||0)).map(s=>s.id)
  const count=job?job.ids.length-job.done.length-job.failed.length:0
  const avg=job&&job.done.length?job.seconds/job.done.length:0
- const fresh=results.filter(a=>a.complete&&a.model===model&&a.detail===detail)
+ const fresh=results.filter(a=>a.complete&&a.model===model&&a.detail===detail&&images.some(s=>s.id===a.specimenId&&fingerprint(s)===a.fingerprint))
  const pendingN=ids.filter(id=>!fresh.some(a=>a.specimenId===id)).length
+ // One bounded queue for each changed set, explicitly enabled per account and course.
+ const incoming=images.filter(s=>s.courseId===course&&!formal.some(x=>x.s.id===s.id))
+ const signature=JSON.stringify(incoming.map(s=>[s.id,s.sha256,s.updatedAt]))
+ useEffect(()=>{
+  if(!auto||loaded!==scope||!incoming.length||busy||count||job?.failed.length||started.current===signature)return
+  let live=true
+  const timer=setTimeout(async()=>{
+   try{
+    const points=await db.labExtendedSpotterPoints.toArray()
+    const prior=(await analysis.bulkGet(incoming.map(jobId))).filter((a):a is Analysis=>!!a)
+    if(!live||partition(course)!==scope||ctrl.current)return
+    started.current=signature
+    const ids=nextBatch(incoming,points,prior)
+    if(ids.length)void start({id:scope,ids,model:'qwen3-vl:2b',detail:false,seconds:0,failed:[],done:[],prep:true})
+   }catch{if(live)tell('無法讀取索引，請手動重試')}
+  },1500)
+  return()=>{live=false;clearTimeout(timer)}
+ },[auto,scope,loaded,signature,busy,count,job])
  function stop(){clearTimeout(timer.current);ctrl.current?.abort();pause.current=false;hold(false);run(false);show('');tell('本輪已停止，進度保留')}
  async function start(q:Queue){
   if(ctrl.current)return
+  offer(false)
   const abort=new AbortController(),signal=abort.signal
   ctrl.current=abort;run(true);hold(false);pause.current=false
   const persist=async()=>{signal.throwIfAborted();if(partition(course)!==scope)throw Error('帳號已切換');await queue.put(q);set({...q})}
@@ -60,6 +83,7 @@ export function Batch({integrate,jump,reload,images,course,chosen,active,filtere
     }
     const digest=await connect()
     tell('已連線 · '+q.model+' · '+digest.slice(0,10))
+    let consecutive=0
     for(const id of q.ids){
      if(q.done.includes(id)||q.failed.includes(id))continue
      while(pause.current&&!signal.aborted)await new Promise(r=>setTimeout(r,350))
@@ -69,12 +93,19 @@ export function Batch({integrate,jump,reload,images,course,chosen,active,filtere
      if(!s||s.courseId!==course||!allowedImage(s)){q.failed.push(id);q.last='缺圖或不適合分析';await persist();continue}
      show(s.sourceMaterialTitle)
      try{
+      if(q.prep)await prepareInputs(s,signal,show)
       const a=await scan(s,q.model,digest,q.detail,signal,v=>{change(v);show(s.sourceMaterialTitle+' · 視野 '+v.steps+' / '+v.total)},q.retry)
       const latest=await db.labSpecimens.get(s.id)
       if(!latest||fingerprint(latest)!==a.fingerprint)throw Error('分析期間圖版已變更')
-      change(a);q.done.push(id);q.seconds+=(Date.now()-begin)/1000
+      consecutive=0;change(a);q.done.push(id);q.seconds+=(Date.now()-begin)/1000
      }catch(e){
       signal.throwIfAborted();q.failed.push(id);q.last=String(e);const a=await analysis.get(jobId(s));if(a)change(a)
+      const action=failureAction(q.last,q.model,++consecutive)
+      if(action!=='continue'){
+       await persist()
+       if(action==='offer2b')offer(true)
+       throw Error(q.last+' · 已暫停，請檢查服務再續跑。已完成視野不重算。')
+      }
      }
      await persist()
      if(q.failed.length>=3&&!q.done.length)throw Error('連續失敗，請先檢查模型與圖片')
@@ -94,6 +125,9 @@ export function Batch({integrate,jump,reload,images,course,chosen,active,filtere
  }
  return <section className="card stack-sm">
   <h3>AI 批次分析</h3>
+  <label><input type="checkbox" disabled={busy} checked={!!auto} onChange={e=>{const on=e.target.checked?'on':'';localStorage.setItem(pref,on);started.current='';watch(on)}}/>開啟本頁或新增圖片後，自動準備本科未標記圖片</label>
+  <small>每批最多十張。先核對版本、影像特徵與教材頁，缺文字才做本機 OCR，再交給這台電腦的 2B。離開可續跑，已有定位或完整分析會略過。考試不需啟動模型。</small>
+  {fallback&&job&&!busy&&<button onClick={()=>{pick('qwen3-vl:2b');void start({id:scope,model:'qwen3-vl:2b',ids:job.ids.filter(id=>!job.done.includes(id)),detail:false,prep:true,seconds:0,done:[],failed:[]})}}>改用 2B 重新處理未完成項目</button>}
   <div className="atl-row">{['本張','已勾選','本次範圍','本科圖庫'].map(x=><button disabled={busy} aria-pressed={x===range} key={x} onClick={()=>choose(x)}>{x}</button>)}</div>
   {course==='histology'&&<TissuePanel key={scope} images={images} src={eligible} busy={busy} jump={jump} reload={reload} pending={pending}/>}
   <div className="atl-row">
