@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react'
 import {owner} from '../engines/occlusion'
-import {findFinish,openFinish,finishVerified} from '../engines/finishPins'
+import {findFinish,openFinish,finishVerified,type Strategy} from '../engines/finishPins'
 import {Crops,useUrl,recheck} from './PinReviewQueue'
 import './pinReview.css'
 
@@ -8,29 +8,36 @@ type Page=Awaited<ReturnType<typeof openFinish>>
 const message=(e:unknown)=>e instanceof Error?e.message:'請重新整理'
 export function FinishPins(){
  const [scope]=useState(owner)
+ const [saved,freeze]=useState(false)
+ const [strategy,select]=useState<Strategy>('standard')
  const [items,set]=useState<Awaited<ReturnType<typeof findFinish>>>()
  const [index,go]=useState(0),[page,load]=useState<Page>(),[error,say]=useState('')
  const [busy,lock]=useState(false)
  useEffect(()=>{
   let live=true
-  void findFinish(scope).then(a=>{if(live)set(a)}).catch(e=>{if(live)say(message(e))})
+  void findFinish(scope).then(a=>{if(live){go(Math.max(0,a.findIndex(x=>x.name===new URLSearchParams(location.search).get('group'))));set(a)}}).catch(e=>{if(live)say(message(e))})
   return()=>{live=false}
  },[scope])
  const current=items?.[index]
  useEffect(()=>{
   let live=true
-  if(current)void openFinish(scope,current).then(v=>{if(live)load(v)}).catch(e=>{if(live)say(message(e))})
+  if(current)void openFinish(scope,current,strategy).then(v=>{if(live)load(v)}).catch(e=>{if(live)say(message(e))})
   return()=>{live=false}
- },[scope,current])
+ },[scope,current,strategy])
  return <main className="main-content"><section className="card stack-md pin-desk">
  <div className="chooser"><h2>已核答案 · 最後圖面核對</h2>
  <a href="?audit=studio">構造練習與核對</a><a href="?audit=vault">含原圖備份</a><a href="?audit=gallery&quick=1">完整編輯與修框</a><a href="?audit=packet">教材候選</a><a href="?audit=library">圖庫清冊</a></div>
- {items?.map((r,i)=><button key={r.name} disabled={busy||i===index} onClick={()=>{load(undefined);say('');go(i)}}>{r.name}</button>)}
- {error?<p role="alert">{error}</p>:page&&current?<Sheet key={current.key} name={current.name} page={page} busy={busy} lock={lock}/>:items&&!items.length?
+ {items?.map((r,i)=><button key={r.name} disabled={busy||i===index} onClick={()=>{load(undefined);say('');freeze(false);select('standard');go(i)}}>{r.name}</button>)}
+ {current&&<div className="stack-sm">
+ <div className="chooser">{(['standard','split','layered'] as const).map((key,i)=><button key={key} disabled={saved||busy||strategy===key} aria-pressed={strategy===key} onClick={()=>{load(undefined);say('');select(key)}}>{['原始檢查','試算針尖分框','疊加私人遮字並分框'][i]}</button>)}
+ <a href={'?audit=gallery&quick=1&group='+encodeURIComponent(current.name)}>手動修正此圖</a></div>
+ <small>分框保留所有手繪遮罩，沿針尖拆開自動框。請比對缺口是否露字。針尖附近辨識不足時可逐點暫緩。切換預覽會清除勾選，送出後才套用。</small>
+ </div>}
+ {error?<p role="alert">{error}</p>:page&&current?<Sheet key={current.key+strategy} name={current.name} page={page} saved={()=>freeze(true)} busy={busy} lock={lock}/>:items&&!items.length?
  <p>沒有僅待舊標字與箭頭核對的圖版。<a href="?unit=OSPE">開啟智慧跑台</a>，或到完整編輯檢查其餘阻擋。</p>:<p>正在檢查已核答圖版…</p>}
  </section></main>
 }
-function Sheet({page,name,busy,lock}:{page:Page;name:string;busy:boolean;lock:(v:boolean)=>void}){
+function Sheet({page,name,busy,lock,saved}:{page:Page;saved:()=>void;name:string;busy:boolean;lock:(v:boolean)=>void}){
  const {group,view,ready}=page
  const {s,numbers,points}=group
  const raw=useUrl(s.imageBlob),masked=useUrl(view.blob)
@@ -39,17 +46,19 @@ function Sheet({page,name,busy,lock}:{page:Page;name:string;busy:boolean;lock:(v
  const [topic,unit]=useState([s.unitName,...ready.map(p=>p.topic)].find(t=>t&&t!=='未分類／待核對')||'')
  const [result,done]=useState<{n:number;ms:number;start:number;held:number}>(),[error,say]=useState('')
  const once=useRef(false)
- const manual=s.annotations.some(m=>m.kind==='answer_mask')
- const can=!!start&&!!ready.length&&(manual||empty&&!s.hasEmbeddedAnswerText)&&topic.trim()!==''&&topic.trim()!=='未分類／待核對'
- const label=ready.map(p=>numbers[points.indexOf(p)]).join('、')
+ const manual=page.draft.masks.length>0||s.annotations.some(m=>m.kind==='answer_mask')
+ const [skipped,hold]=useState<string[]>([])
+ const included=ready.filter(p=>!skipped.includes(p.id))
+ const can=!!start&&!!included.length&&(manual||empty&&!s.hasEmbeddedAnswerText)&&topic.trim()!==''&&topic.trim()!=='未分類／待核對'
+ const label=included.map(p=>numbers[points.indexOf(p)]).join('、')
  useEffect(()=>{if(a&&b&&!start)mark(Math.max(1,Math.round(performance.now())))},[a,b,start])
  async function submit(){
-  if(!agree||!can||once.current)return
+  if(!agree||!can||once.current||owner()!==group.scope)return
   once.current=true;lock(true)
   try{
-   const r=await finishVerified(page,topic,empty,agree)
+   const r=await finishVerified(page,topic,empty,agree,skipped)
    await recheck({s:r.updated,points:r.ready},group.scope)
-   done({n:r.ready.length,ms:Math.round(performance.now()-start),start,held:r.held.length})
+   saved();done({n:r.ready.length,ms:Math.round(performance.now()-start),start,held:r.held.length})
   }catch(e){say(message(e)+'。請重讀實際題池再繼續。');sign(false)}
   finally{lock(false)}
  }
@@ -71,11 +80,13 @@ function Sheet({page,name,busy,lock}:{page:Page;name:string;busy:boolean;lock:(v
  {!plain&&ready.flatMap(p=>p.points.map(t=><span className="pin-tip" key={p.id+t.id} style={{left:t.u*100+'%',top:t.v*100+'%'}}>{numbers[points.indexOf(p)]}</span>))}</div></div>
  <div><b>出題底圖 · 不應殘留答案或指示</b>{masked?<img src={masked} alt="核對遮字圖" onLoad={()=>right(true)}/>:<p>{view.problem||'無可用預覽'}</p>}</div></div>
  <div className="finish-grid">{ready.map(p=><section key={p.id}><strong>{numbers[points.indexOf(p)]} · {p.nameZh} {p.nameEn}</strong>
+ {ready.length>1&&<label><input type="checkbox" checked={skipped.includes(p.id)} onChange={e=>{hold(e.target.checked?[...skipped,p.id]:skipped.filter(id=>id!==p.id));sign(false)}}/>暫緩此點，保留原答案</label>}
  {p.points.map(t=><div key={t.id}><Crops src={raw} t={t}/><Crops src={masked} t={t}/></div>)}</section>)}</div>
+ {page.strategy!=='standard'&&<p>待核對的分框預覽 · 新增私人遮罩 {page.draft.masks.length} 框 · 未移動任何針尖</p>}
  {points.map((p,i)=>!ready.includes(p)&&<small key={p.id}>{numbers[i]} · 不轉題 · {view.errors.get(p.id)||view.problem||'尚有其他阻擋，請進完整編輯'}</small>)}
  {!manual&&(s.hasEmbeddedAnswerText?<p>請至完整編輯補遮罩</p>:<label><input type="checkbox" checked={empty} onChange={e=>{none(e.target.checked);sign(false)}}/>原圖確無答案文字</label>)}
- {ready.length>0&&<><label><input type="checkbox" checked={agree} disabled={!can} onChange={e=>sign(e.target.checked)}/>本人已逐點核對 {label} 的單元、答案與針尖，確認全圖無漏字、舊箭頭提示及目標遮擋</label>
- <button className="btn btn-primary" disabled={!agree||!can} onClick={()=>void submit()}>只轉上列 {ready.length} 筆並重驗題池</button></>}
+ {ready.length>0&&<><label><input type="checkbox" checked={agree} disabled={!can} onChange={e=>sign(e.target.checked)}/>本人已逐點核對 {label||'（尚未選擇）'} 的單元、答案與針尖，確認全圖無漏字、舊箭頭提示及目標遮擋</label>
+ <button className="btn btn-primary" disabled={!agree||!can} onClick={()=>void submit()}>只轉上列 {included.length} 筆並重驗題池</button></>}
  {error&&<p role="alert">{error}</p>}
  </fieldset>
 }

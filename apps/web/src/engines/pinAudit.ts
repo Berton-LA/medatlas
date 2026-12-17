@@ -31,7 +31,7 @@ export function pinIssues(p:Point,s?:Spec){
 }
 export function safeError(e:unknown){
  const message=e instanceof Error?e.message:''
- return [...Object.values(labels),'遮罩核對版本失效，請重新核對','排除後仍須保留有效遮罩，且不能遮蔽過多','已有智慧遮字核對，請在原編輯器更新','原圖已改版','處理逾時','缺少原圖'].includes(message)?message:'圖面檢查失敗'
+ return [...Object.values(labels),'手繪遮罩與針尖衝突，請回原編輯器調整','遮到箭尖或針點','請核對調整區域','遮罩核對版本失效，請重新核對','排除後仍須保留有效遮罩，且不能遮蔽過多','已有智慧遮字核對，請在原編輯器更新','原圖已改版','處理逾時','缺少原圖'].includes(message)?message:'圖面檢查失敗'
 }
 export function numberPoints(points:Point[]){
  const ids=new Map<string,number>()

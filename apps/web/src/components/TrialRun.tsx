@@ -1,6 +1,6 @@
 import {useState,useEffect,useRef} from 'react'
 import {Lens} from './AtlasLens'
-import {ensureFresh,renderCard,results,record,type Card,type Trial} from '../engines/studio'
+import {ensureFresh,renderCard,results,probeStation,record,type Card,type Trial} from '../engines/studio'
 import {names,type Spec,type XY} from '../engines/atlasTargets'
 import {validPin} from '../engines/ospeScope'
 import {owner} from '../engines/occlusion'
@@ -47,6 +47,7 @@ export function TrialRun({run,close}:{run:Round;close:()=>void}){
   if(!current||!start||gate.current||busy||owner()!==account)return
   gate.current=true
   const attempt=results(current,reverse,value,point,Math.round(performance.now()-start)/1000,timeout)
+  if(check)attempt.checks=probeStation(current,reverse)
   const list=[...rows,attempt]
   if(list.length===deck.length){
    lock(true)
@@ -75,18 +76,20 @@ export function TrialRun({run,close}:{run:Round;close:()=>void}){
  {frame?<Lens key={current.p.id} s={frame} raw clip={current.view?.crop} onReady={()=>{
    if(start||!seen)return
    stats.current.push(Math.round(performance.now()-seen));begin(performance.now())
- }} targets={reverse?[]:[current.p]} forceMany cursor={point?[point]:[]} onDraw={reverse?(_,t)=>{if(validPin(t))tap(t)}:undefined}/>:<p>準備遮字圖…</p>}
+ }} targets={reverse?[]:[current.p]} forceMany cursor={point?[point]:[]} onDraw={!check&&reverse?(_,t)=>{if(validPin(t))tap(t)}:undefined}/>:<p>準備遮字圖…</p>}
  {!check&&!reverse&&<input aria-label="構造名稱" placeholder="輸入名稱" autoComplete="off" value={value} onChange={e=>answer(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing)void submit()}}/>}
  {!check&&<button className="study-cta" disabled={!start||busy} onClick={()=>void submit()}>{rows.length===deck.length-1?'交卷看解析':'下一站'}</button>}
  {check&&<p>依序載入遮字實圖，每站自動計時，驗收紀錄獨立保存。</p>}
  </section>}
  {done&&<>
- <h2>{check?'驗收完成':'練習結果'} · 命中候選 {total} / {rows.length}</h2>
+ <h2>{check?'驗收完成 · 判分自檢通過 '+rows.filter(r=>r.checks&&Object.values(r.checks).every(Boolean)).length:'練習結果 · 命中候選 '+total} / {rows.length}</h2>
+ {check&&<p>每站以已載入的題目測試相符、不符及空白三種輸入。下方逾時為刻意留白。結果僅供檢查程式，不能證明醫學答案正確。</p>}
  <p>候選可能有誤。反向定位只檢查建議區域，未命中可回報。下方可對照實際圖面與來源。</p>
  {rows.map((r,i)=>{
  const c=deck[i]
  return <details key={r.id} className="card" open={i===0}>
  <summary>{i+1} · {r.reason} · {r.label} · {r.seconds} 秒</summary>
+ {r.checks&&<p>相符 {r.checks.positive?'✓':'×'}　不符 {r.checks.negative?'✓':'×'}　空白 {r.checks.blank?'✓':'×'}</p>}
  <p>作答　{r.value||(r.point?'已點選':'空白')}　{c.evidence} · {c.s.sourceMaterialTitle} p.{c.s.sourcePageOrSlideNum}</p>
  <p>{c.p.identificationClues} {c.p.differentialPoints}</p>
  <p>{c.view?.note}</p>

@@ -11,6 +11,11 @@ import {reviewPlan} from '../engines/labReview'
 import {owner} from '../engines/occlusion'
 import {selectDeck} from '../engines/smartDeck'
 
+import {probeStation} from '../engines/studio'
+import {layerFor,trimOverlap} from '../engines/finishPins'
+import {corroborate} from '../engines/smearReview'
+import type {Group} from '../engines/pinQueue'
+
 const b={u:.2,v:.3,w:.2,h:.2}
 const s={id:'im',courseId:'histology',sourceMaterialTitle:'Fixture',sourcePageOrSlideNum:1,imageBlob:new Blob(['fake']),sha256:'b'.repeat(64),annotations:[],updatedAt:'t',unitName:'l1'} as unknown as Spec
 const p={...emptyPoint(s),id:'target',nameEn:'Blue circle',identificationClues:'blue area next to orange square',lectureDraft:{region:b,masks:[]},points:[{id:'a',u:.3,v:.4}]}
@@ -105,4 +110,40 @@ it('withdraws only the exact verified revision and preserves prior work',async()
 it('permits twenty distinct stations with default controls still set to ten',()=>{
  const deck=Array.from({length:23},(_,i)=>({kind:'single' as const,items:[{rank:2,s:{...s,id:String(i),sha256:'v'+i},p:{...p,id:String(i),nameEn:'different'+i}}]}))
  expect(selectDeck(deck,'single',20,[])).toHaveLength(20)
+})
+
+it('tests hits, misses and blanks independently of learner attempts',()=>{
+ for(const reverse of [true,false])expect(probeStation(card,reverse)).toEqual({positive:true,negative:true,blank:true})
+ expect(probeStation({...card,zones:[]},true).positive).toBe(false)
+})
+it('keeps all mask coverage and removes only fully covered strips',()=>{
+ const a={u:0,v:0,w:1,h:.25}
+ expect(trimOverlap(a,[a])).toEqual([])
+ expect(trimOverlap(a,[{...a,h:.125}])).toEqual([{u:0,v:.125,w:1,h:.125}])
+ expect(trimOverlap(a,[{...a,u:.25,w:.5}])).toEqual([a])
+ expect(trimOverlap(a,[])).toEqual([a])
+ expect(trimOverlap(a,[{...a,w:.25},{...a,u:.75,w:.25}])).toEqual([{u:.25,v:0,w:.5,h:.25}])
+})
+it('does not transfer a crop, hidden, stale or unverified proposal',()=>{
+ const image={...s,verificationStatus:'mask_confirmed_exam_ready' as const,answerMaskConfirmed:true}
+ const group={s:image,points:[{...p,verificationStatus:'verified'}]} as unknown as Group
+ const layout={...plan,masks:[{u:0,v:0,w:1,h:.1}]}
+ const create=(a:Plan,hide=false)=>layerFor(group,new Map([[a.id,a]]),new Set(hide?[a.id]:[]))
+ expect(create(layout)).toHaveLength(1)
+ expect(()=>create(layout,true)).toThrow()
+ expect(()=>create({...layout,crop:b})).toThrow()
+ expect(()=>create({...layout,stamp:'old'})).toThrow()
+ expect(()=>create({...layout,masks:[b]})).toThrow()
+ group.points[0].verificationStatus='pending'
+ expect(()=>create(layout)).toThrow()
+})
+it('rejects unsupported coordinates and refuses conflicting field evidence',()=>{
+ const raw={kind:'smear',x:300,y:400}
+ expect(corroborate(raw,[]).kind).toBe('unclear')
+ expect(corroborate({...raw,kind:'other'},[b]).regions).toEqual([])
+ expect(corroborate({...raw,kind:'other'},[b]).kind).toBe('unclear')
+ expect(corroborate({...raw,x:1001},[b]).kind).toBe('unclear')
+ expect(corroborate({...raw,x:0,y:0},[b]).aligned).toBe(false)
+ expect(corroborate({...raw,x:0,y:0},[b]).regions).toEqual([b])
+ expect(corroborate(raw,[b]).aligned).toBe(true)
 })

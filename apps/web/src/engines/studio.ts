@@ -213,7 +213,17 @@ export async function renderCard(c:Card){
  })
  return {...c.s,imageBlob:blob,annotations:[]}
 }
-export type Trial={id:string;label:string;course:string;unit:string;sha:string;updated:string;value:string;point?:XY;seconds:number;reason:string;ok:boolean;reverse:boolean}
+
+// Independent software controls, never learner attempts or evidence of correctness.
+export function probeStation(c:Card,reverse:boolean){
+ const evaluate=(value='',point?:XY)=>results(c,reverse,value,point,0,false).ok
+ const t=c.p.points[0]
+ const positive=reverse?!!t&&evaluate('',t):[c.p.nameZh,c.p.nameEn].filter(Boolean).every(n=>evaluate(n))&&!!(c.p.nameZh||c.p.nameEn)
+ const outside=[.02,.98].flatMap(u=>[.02,.98].map(v=>({u,v}))).find(pt=>!c.zones.some(z=>hit(z,pt)))
+ const negative=reverse?!!outside&&!evaluate('',outside):!evaluate('⟦control:unrelated⟧')
+ return {positive,negative,blank:!evaluate()}
+}
+export type Trial={checks?:ReturnType<typeof probeStation>;id:string;label:string;course:string;unit:string;sha:string;updated:string;value:string;point?:XY;seconds:number;reason:string;ok:boolean;reverse:boolean}
 export function results(c:Card,reverse:boolean,value:string,point:XY|undefined,seconds:number,timeout:boolean):Trial{
  const ok=reverse?!!point&&c.zones.some(z=>hit(z,point)):!!value.trim()&&names(c.p).some(v=>norm(v)===norm(value))
  const reason=ok?'命中候選':timeout?'逾時':reverse?point?'未命中建議區域':'未點選':value?'名稱不符':'未作答'

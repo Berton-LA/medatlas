@@ -3,8 +3,10 @@ import {owner} from '../engines/occlusion'
 import {canonicalUnit} from '../engines/ospeScope'
 import {names} from '../engines/atlasTargets'
 import {withdraw,buildCards,ensureFresh,importViews,journal,parseLayout,record,statusLog,studyDeck,type Card,type Log,type Trial} from '../engines/studio'
+import {missingSignOff} from '../engines/finishPins'
 import {Lens} from './AtlasLens'
 import {PhotoStudy} from './PhotoStudy'
+import {SmearReview} from './SmearReview'
 import {VisionHealth} from './VisionHealth'
 import {courses,courseIds,download,getScope} from './fieldRows'
 import {TrialRun,View,pinLink,type Round} from './TrialRun'
@@ -74,6 +76,8 @@ export function Studio(){
  const filtered=selected.filter(c=>filter==='全部'||(filter==='待核'?c.issue:filter==='練習'?!c.issue&&!c.formal:c.formal))
   .sort((a,b)=>Number(!!a.issue)-Number(!!b.issue)||Number(a.p.verificationStatus!=='verified')-Number(b.p.verificationStatus!=='verified')||a.no.localeCompare(b.no))
  const current=filtered[index]
+ const awaiting=selected.filter(c=>missingSignOff(c.s,c.p))
+ const groups=Array.from(new Set(awaiting.map(c=>c.group))).sort((a,b)=>awaiting.filter(c=>c.group===b).length-awaiting.filter(c=>c.group===a).length)
  const qa=logs.filter(l=>l.kind==='驗收')
  async function launch(check=false,n=count,m=mode){
   lock(true);say('')
@@ -112,9 +116,9 @@ export function Studio(){
   download([['ID','編號','原圖','頁','SHA','答案來源','課程','單元','正式','練習','反向','原因','正式阻擋','建議區域','線索'],...(cards||[]).map(c=>[c.p.id,c.no,c.s.id,c.s.sourcePageOrSlideNum||'',c.s.sha256,c.evidence,c.s.courseId,c.s.unitName,+c.formal,+(!c.formal&&!c.issue),+!!c.zones.length,c.issue,c.block,JSON.stringify(c.zones),c.view?.note||''])],'stations-'+Date.now())
  }
  function downloadQA(){
-  download([['回合','模式','站','ID','題型','判定','秒','載入ms'],...qa.flatMap((l,i)=>{
+  download([['回合','模式','站','ID','題型','判定','秒','載入ms','相符通過','不符通過','空白通過','交卷時間UTC'],...qa.flatMap((l,i)=>{
    const r=JSON.parse(l.data)
-   return (r.list as Trial[]).map((t,j)=>[i+1,r.mode,j+1,t.id,t.reverse?'反向':'正向',t.reason,t.seconds,r.loads[j]])
+   return (r.list as Trial[]).map((t,j)=>[i+1,r.mode,j+1,t.id,t.reverse?'反向':'正向',t.reason,t.seconds,r.loads[j],...t.checks?[+t.checks.positive,+t.checks.negative,+t.checks.blank]:['','',''],new Date(l.date).toISOString()])
   })],'QA-'+Date.now())
  }
  function change(step:number){go(Math.max(0,Math.min(filtered.length-1,index+step)))}
@@ -145,6 +149,11 @@ export function Studio(){
  <small>{cards&&scanning&&(!total&&!rows.length?'本機尚無圖版或正在盤點':'已讀取 '+rows.length+' / '+total+' 張 · 本機資料')}</small>
  <section className="study-stats">{[['正式構造',formal],['輔助練習',available('single')],['可反向',available('reverse')],['需複核',held]].map(([k,n])=><div key={k}><span>{k}</span><strong>{cards?n:'…'}</strong></div>)}</section>
  {view==='practice'&&<section className="card stack-sm">
+ {awaiting.length>0&&<div className="study-drop">
+ <strong>已核答案 {awaiting.length} 筆，還需本人核對圖面</strong>
+ <p>先比對原圖、出題底圖與針尖。遮罩衝突可試算分框，儲存後才依實際重驗結果計入正式題。</p>
+ <div className="study-tools">{groups.map(g=><a key={g} href={'?audit=finish&group='+encodeURIComponent(g)}>{g} · {awaiting.filter(c=>c.group===g).map(c=>c.no).join('、')}</a>)}</div>
+ </div>}
  <h2>AI 輔助練習</h2>
  {selected.length>0&&!available('single')&&!formal&&<div className="study-drop" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)void load(f)}}>
  <b>有 {selected.length} 筆標記待檢查</b>
@@ -206,7 +215,7 @@ export function Studio(){
  })}
  </section>}
  {(view==='unit'||view==='free')&&<PhotoStudy key={view+course+unit} items={pics} unit={view==='unit'} back={()=>tab('practice')}/>}
- {view==='health'&&<VisionHealth/>}
+ {view==='health'&&<><VisionHealth/>{course==='histology'&&<SmearReview/>}</>}
  {view==='scan'&&<AnalysisDesk key={course} course={course} refresh={again}/>}
  <section className="card">
  <h3>私人練習資料</h3>
@@ -215,9 +224,10 @@ export function Studio(){
  <div className="study-tools"><button onClick={()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({schema:'ospe-local-views/1',plans:[...views.values()]})],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='MedAtlas-private-views.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)}} disabled={!views.size}>匯出本機遮字草稿</button>
  <button onClick={exportLog}>下載逐題資格</button><a href="?audit=packet">匯入教材定位</a><a href="?audit=gallery&quick=1">批次核對</a></div>
  <details><summary>本機流程驗收與轉換紀錄</summary>
- <p>使用現有合格圖片，逐站計時 1 秒，以空白作答測試交卷。只記錄驗收，不計入學習。</p>
+ <p>使用現有合格圖片，逐站計時 1 秒，以空白作答測試交卷。另測試相符、不符與空白判分。只記錄驗收，不計入學習。</p>
  <div className="study-tools">
  {(['swap','mixed'] as const).map((m,i)=><button disabled={busy||!available(m)} key={m} onClick={()=>void launch(true,(i+1)*10,m)}>驗收 {modes[m]} · 最多 {(i+1)*10} 站</button>)}
+ {(['single','reverse'] as const).map(m=><button disabled={busy||!available(m)} key={m} onClick={()=>void launch(true,selected.length,m)}>驗收全數{modes[m]} · {available(m)} 站</button>)}
  <button onClick={downloadQA}>匯出流程 CSV</button></div>
  {logs.slice().reverse().slice(0,30).map(l=><div key={l.id}>{new Date(l.date).toLocaleString()}　{l.kind} {['練習','驗收'].includes(l.kind)?JSON.parse(l.data).list.length+' 站':''}</div>)}
  </details>
