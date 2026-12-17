@@ -2,7 +2,20 @@ import type { OspeAcceptedRegion, OspeLocationSpot, OspeSubQuestion } from '../t
 
 export const HISTO_TOPICS = ['消化道','心臟','消化腺','口腔與牙齒','血管','淋巴管','上皮組織','結締組織','軟骨與骨','肌肉組織','神經組織','血液與淋巴','皮膚','呼吸系統','泌尿系統','生殖系統','內分泌器官','特殊感覺器官','細胞'];
 export function matchesTopic(selected: readonly string[], topic?: string) {
-  return !selected.length || Boolean(topic && selected.includes(topic));
+  return !selected.length || Boolean(topic && selected.some(t=>canonicalUnit(t)===canonicalUnit(topic)));
+}
+
+// The gallery's import suggestions include English translations. Preserve
+// unrelated custom units and avoid substring matches such as 骨骼肌 or 骨髓.
+export function canonicalUnit(value='') {
+  const label=value.normalize('NFKC').trim()
+  const short=label.replace(/\s*\([a-zA-Z &-]+\)$/,'').replace(/\s+/g,'')
+  if (/^(軟骨([與和及、&]骨)?(組織)?|硬骨|骨組織|cartilage(and|&)bone|bone(and|&)cartilage)$/i.test(short)) return '軟骨與骨'
+  if(short==='血液與造血')return '血液與淋巴'
+  return HISTO_TOPICS.includes(short)?short:label
+}
+export function assignedUnit(...values:(string|undefined)[]) {
+  return values.find(v=>v?.trim()&&!/^(未分類|未指定|待核對|未設定)/.test(v.trim()))?.trim()
 }
 export function validPin(p?: Pick<OspeLocationSpot,'u'|'v'>) {
   return !!p && Number.isFinite(p.u) && Number.isFinite(p.v) && p.u>=0 && p.u<=1 && p.v>=0 && p.v<=1;

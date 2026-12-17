@@ -19,10 +19,10 @@ import {letter,type Target} from '../engines/practiceTargets'
 import {canPractice,groupNumbers,usableDraft,type SessionKey} from '../engines/slidePractice'
 import {drafts} from '../engines/slidePractice'
 
-type Props={fromGallery?:boolean;points?:LabExtendedSpotterPoint[];inventory?:Inventory|null;mode:'free'|'ai';specimens:Spec[];questions:LabOspeQuestion[];answerSheet?:SessionKey;exit:()=>void}
+type Props={unitLimit?:number;fromGallery?:boolean;points?:LabExtendedSpotterPoint[];inventory?:Inventory|null;mode:'free'|'ai';specimens:Spec[];questions:LabOspeQuestion[];answerSheet?:SessionKey;exit:()=>void}
 
 const emptyPoints:LabExtendedSpotterPoint[]=[]
-export function SlidePractice({fromGallery=false,points=emptyPoints,inventory,mode,specimens,questions,answerSheet,exit}:Props){
+export function SlidePractice({unitLimit,fromGallery=false,points=emptyPoints,inventory,mode,specimens,questions,answerSheet,exit}:Props){
  const top=useRef<HTMLElement>(null)
  useEffect(()=>{if(fromGallery)top.current?.scrollIntoView?.({block:'start'})},[fromGallery])
  const pool=useMemo(()=>specimens.filter(canPractice),[specimens])
@@ -31,7 +31,7 @@ export function SlidePractice({fromGallery=false,points=emptyPoints,inventory,mo
  const cards=loading?[]:prepared.cards
  const error=loading?'':prepared.error
  const [deck,start]=useState<Card[]>(()=>fromGallery&&mode==='free'?pool.map(s=>({s})):[]),[i,go]=useState(0)
- const [limit,setLimit]=useState(30),[unit,setUnit]=useState(''),[random,shuffle]=useState(true)
+ const [limit,setLimit]=useState(unitLimit??30),[unit,setUnit]=useState(''),[random,shuffle]=useState(true)
  const [skipped,skip]=useState(0)
  const ai=mode==='ai'
  useEffect(()=>{
@@ -66,11 +66,11 @@ export function SlidePractice({fromGallery=false,points=emptyPoints,inventory,mo
   }
   go(0);skip(0);start(list)
  }
- const title=fromGallery?'圖庫遮字練習':ai?'AI 模擬 · 待核對':'全圖庫自由練習'
+ const title=unitLimit!==undefined?'單元遮字自測':fromGallery?'圖庫遮字練習':ai?'AI 模擬 · 待核對':'全圖庫自由練習'
  return <section className="card stack-md" ref={top} style={{scrollMarginTop:90}}>
   <div className="row-between" style={{flexWrap:'wrap',gap:8}}>
    <h2 className="section-title">{title}</h2>
-   <button className="btn" onClick={exit}>{fromGallery?'返回切片圖庫':'返回跑台設定'}</button>
+   <button className="btn" onClick={exit}>{fromGallery&&unitLimit===undefined?'返回切片圖庫':'返回跑台設定'}</button>
   </div>
   <small>{ai?'優先已核對答案，再用本機草稿，缺答案可自行對照。模型可能判錯，請以教材為準。':'同圖多支箭頭一起作答。沒有原始箭頭時，優先標出已核對的構造，其次標出組織觀察區。'} 按「查看對照」後仍保留遮罩，另按「顯示原圖標字」才揭露原圖。自由練習不計分。</small>
   {!!deck.length&&skipped>0&&<small role="status">已自動略過 {skipped} 張疑似大綱或空白頁。可在全圖庫遮罩檢查中對照原圖。</small>}
@@ -95,7 +95,7 @@ export function SlidePractice({fromGallery=false,points=emptyPoints,inventory,mo
    {!loading&&!filtered.length&&<p>{error||(ai?'沒有符合條件的新版草稿。可先到切片圖庫分析，或改用自由練習。':'此範圍尚無可讀的切片圖片。')}</p>}
   </div>:i>=deck.length?<div className="stack-sm">
    <strong>本輪結束 · 已走完 {deck.length-skipped} {ai?'個候選':'張圖片'}</strong>
-   <button className="btn" onClick={finish}>重新設定</button>
+   <button className="btn" onClick={unitLimit===undefined?finish:exit}>重新設定</button>
   </div>:<>
    <div className="row-between"><strong>{ai?'候選':'圖片'} {i+1} / {deck.length}</strong>
     <button className="btn btn-sm" onClick={fromGallery?exit:finish}>結束本輪</button>

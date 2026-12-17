@@ -65,18 +65,19 @@ import {MediaCenter} from './components/MediaCenter'
 import {StudioGate} from './components/OcclusionStudio'
 import {GalleryAudit} from './components/GalleryAudit'
 import {ContinueInf} from './components/InfPilot'
+import {PathLab} from './components/PathLab'
 import {PulEntry,PulCourse} from './components/PulCourse'
 import type {Session} from './engines/pulStudy'
 import {HostDefense,UnitEntry} from './components/HostDefense'
 import {UnitExam,useExamGuard} from './components/UnitExam'
 import {UnitReader} from './components/UnitReader'
 import {deck} from './engines/unitEvidence'
-type NavTab = 'pul' | 'unit' | 'media' | 'home' | 'courses' | 'lab_center' | 'reader' | 'qbank' | 'labs' | 'sync';
+type NavTab = 'path' | 'pul' | 'unit' | 'media' | 'home' | 'courses' | 'lab_center' | 'reader' | 'qbank' | 'labs' | 'sync';
 type LabCenterSubTab = 'import_drive' | 'gallery' | 'ospe' | 'compare' | 'offline_pack';
 
 export default function App() {
   useEffect(watchWindowsCatalog, []);
-  const [tab, setTab] = useState<NavTab>(new URLSearchParams(location.search).get('unit')==='BPUL'?'pul':'home')
+  const [tab, setTab] = useState<NavTab>(new URLSearchParams(location.search).get('unit')==='BPUL'?'pul':new URLSearchParams(location.search).get('unit')==='PATH'?'path':new URLSearchParams(location.search).get('unit')==='HISTO-BONE'?'lab_center':'home')
   const [pulMode,beginPul]=useState<'first'|'due'|'wrong'|'recent'>('recent')
   const resumePul=useRef<Session|undefined>(undefined)
   const enterPul=(mode:typeof pulMode)=>{resumePul.current=undefined;beginPul(mode);setTab('pul');fromUnit(false);focus('')}
@@ -96,9 +97,9 @@ export default function App() {
   },[tab])
   const [labInitialTab, setLabInitialTab] = useState<'mus' | 'int' | 'immuno'>('mus');
   const [labReturnTab, setLabReturnTab] = useState<'home' | 'courses' | 'lab_center' | 'reader' | 'qbank' | null>(null);
-  const [agendaCourse,setAgendaCourse]=useState<import('./types/labModels').LabCourseId>()
+  const [agendaCourse,setAgendaCourse]=useState<import('./types/labModels').LabCourseId|undefined>(tab==='lab_center'?'histology':undefined)
   const [agendaSearch,setAgendaSearch]=useState('')
-  const [labCenterSubTab, setLabCenterSubTab] = useState<LabCenterSubTab>('import_drive');
+  const [labCenterSubTab, setLabCenterSubTab] = useState<LabCenterSubTab>(tab==='lab_center'?'ospe':'import_drive');
   const [specificSpecimen,toSpecimen]=useState<string>()
   const [route,toBank]=useState<{page:number;status?:string;material?:string;at?:number;video?:string;slide?:string;digest?:string;cardQuestion?:string}>()
   const [qbankInitialMode, setQbankInitialMode] = useState<
@@ -603,6 +604,8 @@ export default function App() {
         {(tab==='home'||tab==='courses')&&<UnitEntry open={enterUnit}/>}
         {unitOrigin&&(tab==='reader'||tab==='media')&&<button className="btn" onClick={enterUnit}>返回 BINF · {concept} 原題</button>}
         {!lock.formal&&['home','courses','labs','qbank'].includes(tab)&&<PulEntry open={enterPul}/>}
+        {!lock.formal&&['home','lab_center','labs'].includes(tab)&&<button className="btn" onClick={()=>setTab('path')}>Stage 17 · 組織與病理雙視野</button>}
+        {tab==='path'&&<PathLab gallery={()=>{toSpecimen(undefined);setAgendaCourse('pathology');setLabCenterSubTab('gallery');setTab('lab_center')}}/>}
         {resumePul.current&&['reader','media','lab_center'].includes(tab)&&<button className="btn" onClick={()=>setTab('pul')}>返回 BPUL · 呼吸實驗</button>}
         {tab==='pul'&&<PulCourse device={settings.deviceId} materials={materials} versions={versions} questions={questions} papers={examPapers}
          attempts={attempts} srs={srsStates} points={knowledgePoints} videos={videos} refresh={loadAllFromDb} jump={readAt} play={openMedia}

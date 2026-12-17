@@ -3,7 +3,9 @@ import {VisionBenchmark} from './VisionBenchmark'
 import {practiceImage,supportsOspe} from '../engines/ospeCourses'
 import {ExplanationCard,stationLesson} from './ExplanationCard'
 import { alternatives,eligiblePoints,legacyPracticePoints,namesOf,safeForNewTarget,independentGroups, maskBlocks, recordIfLearning } from '../engines/labReview'
-import { allowedSub, validBox, HISTO_TOPICS, matchesTopic, validPin, validRegion } from '../engines/ospeScope';
+import {PairQuiz} from './PathPairs'
+import {unitImages,chooseRound} from '../engines/unitPractice'
+import { assignedUnit, canonicalUnit, allowedSub, validBox, HISTO_TOPICS, matchesTopic, validPin, validRegion } from '../engines/ospeScope';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
@@ -275,7 +277,7 @@ export function stationPool({questions,extendedPoints,specMap,courseConfig,drill
         if (selectedTopics||single) {
           const reverse=q.questionType==='click_target_structure';
           for(const sub of q.subQuestions) {
-            if(!allowedSub(sub,selectedTopics||[],reverse)||(!reverse&&sub.locationSpots?.some(p=>maskBlocks(spec,p))))continue
+            if(!allowedSub({...sub,topic:assignedUnit(sub.topic,q.unitName,spec.unitName)},selectedTopics||[],reverse)||(!reverse&&sub.locationSpots?.some(p=>maskBlocks(spec,p))))continue
             const sq={...sub,arrowLabel:undefined,acceptedRegions:sub.acceptedRegions?.filter(validRegion),
               promptZh:reverse?sub.promptZh:'請辨認圓心所指的構造（中英文皆可）'};
             ok.push({question:{...q,subQuestions:[sq]},specimen:spec,stationOrigin:'teacher_original',
@@ -299,7 +301,7 @@ export function stationPool({questions,extendedPoints,specMap,courseConfig,drill
     if (includeAltStructure || includeReverse) {
       for (const pt of extendedPoints) {
         if (pt.courseId !== courseConfig.id) continue;
-        if (selectedTopics && !matchesTopic(selectedTopics,pt.topic)) continue;
+        if (selectedTopics && !matchesTopic(selectedTopics,assignedUnit(pt.topic,specMap.get(pt.specimenId)?.unitName))) continue;
         if (pt.verificationStatus !== 'verified') {
           blocked.push(`延伸考點「${pt.nameZh || pt.nameEn}」尚未核對通過`);
           continue;
@@ -385,10 +387,10 @@ export const LabOspeSimulator: React.FC<Props> = ({
   const [customSeconds, setCustomSeconds] = useState<string>('30');
   const [stationCount, setStationCount] = useState<number>(10);
   const [customStations, setCustomStations] = useState<string>('10');
-  const [selectedTopics,setSelectedTopics]=useState<string[]|null>(null);
+  const [selectedTopics,setSelectedTopics]=useState<string[]|null>(()=>courseConfig.id==='histology'&&new URLSearchParams(location.search).get('unit')==='HISTO-BONE'?['軟骨與骨']:null);
   const topics=[...new Set([...(courseConfig.id==='histology'?HISTO_TOPICS:[]),
     ...questions.flatMap(q=>q.subQuestions.map(s=>s.topic)),...extendedPoints.filter(p=>p.courseId===courseConfig.id).map(p=>p.topic)
-  ].filter((s):s is string=>!!s))];
+  ].filter((s):s is string=>!!assignedUnit(s)).map(canonicalUnit))];
   const [selectedScopeId, setSelectedScopeId] = useState<string>('all');
   const [practiceFocus, setPracticeFocus] = useState<
     'all' | 'unseen_only' | 'wrong_only' | 'confusable_only'
@@ -397,6 +399,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
 
   // Live exam session state
+  const [unitRound,startUnit]=useState<LabSlideSpecimen[]>([])
   const [practice,setPractice]=useState<'free'|'ai'|'formal'>('formal')
   const [phase, setPhase] = useState<'setup' | 'running' | 'summary'>('setup');
   const [stations, setStations] = useState<ActiveStationItem[]>([]);
@@ -449,7 +452,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
     const spec=specMap.get(pt.specimenId)
     if(!spec||spec.courseId!==courseConfig.id||!legacyPracticePoints(spec,[pt]).length||
        (selectedScopeId!=='all'&&spec.examScopeId!==selectedScopeId)||
-       (selectedTopics&&(!selectedTopics.length||!matchesTopic(selectedTopics,pt.topic))))return []
+       (selectedTopics&&(!selectedTopics.length||!matchesTopic(selectedTopics,assignedUnit(pt.topic,spec.unitName)))))return []
     if(practiceFocus==='unseen_only'&&!isUnseenTransferSpecimen(spec,priorAttempts))return []
     if(practiceFocus==='wrong_only'&&!priorAttempts.some(a=>a.specimenId===spec.id&&a.outcome!=='correct'))return []
     if(practiceFocus==='confusable_only'&&!spec.differentialPoints?.trim()&&!pt.differentialPoints?.trim())return []
@@ -462,6 +465,19 @@ export const LabOspeSimulator: React.FC<Props> = ({
   const groups=useMemo(()=>independentGroups(basePool.filter(item=>!item.isReverseLocate)),[basePool])
   const target=groups.has(structure)?structure:[...groups.keys()][0]||''
   const eligiblePool=cross?groups.get(target)||[]:basePool
+  const unitPool=useMemo(()=>selectedTopics?.length?unitImages(specimens,courseConfig.id,selectedScopeId,selectedTopics,questions,extendedPoints)
+    .filter(({s})=>{
+      if(practiceFocus==='unseen_only')return isUnseenTransferSpecimen(s,priorAttempts)
+      if(practiceFocus==='wrong_only')return priorAttempts.some(a=>a.specimenId===s.id&&a.outcome!=='correct')
+      if(practiceFocus==='confusable_only')return !!s.differentialPoints?.trim()||extendedPoints.some(p=>p.specimenId===s.id&&p.differentialPoints?.trim())
+      return true
+    }):[],[specimens,courseConfig.id,selectedScopeId,selectedTopics,questions,extendedPoints,practiceFocus,priorAttempts])
+  const pinCount=useMemo(()=>selectedTopics?.length&&!eligiblePool.length&&drillMode!=='verified_pins'?stationPool({
+    questions,extendedPoints,specMap,courseConfig:{id:courseConfig.id},drillMode:'verified_pins',selectedScopeId,selectedTopics,single,cross:false,practiceFocus,priorAttempts
+  }).eligiblePool.length:0,[eligiblePool.length,questions,extendedPoints,specMap,courseConfig.id,selectedScopeId,selectedTopics,single,practiceFocus,priorAttempts,drillMode])
+  const alternateCount=useMemo(()=>selectedTopics?.length&&!eligiblePool.length?stationPool({
+    questions,extendedPoints,specMap,courseConfig:{id:courseConfig.id},drillMode:'mixed_bidirectional',selectedScopeId,selectedTopics,single,cross:false,practiceFocus,priorAttempts
+  }).eligiblePool.length:0,[eligiblePool.length,questions,extendedPoints,specMap,courseConfig.id,selectedScopeId,selectedTopics,single,practiceFocus,priorAttempts])
   const activeStation = stations[currentIdx];
 
   // Ensure activeSubQuestionId always points to a valid sub-question on station change
@@ -666,6 +682,8 @@ export const LabOspeSimulator: React.FC<Props> = ({
   useEffect(()=>{
     if(phase==='running'&&!paused&&remainingSec===0&&secondsPerStation>0)latest.current()
   },[phase,paused,remainingSec,secondsPerStation,currentIdx])
+  if(phase==='setup'&&unitRound.length)return <SlidePractice fromGallery unitLimit={secondsPerStation} mode="free"
+    specimens={unitRound} questions={questions} points={extendedPoints} inventory={inventory} answerSheet={practiceKey} exit={()=>startUnit([])}/>
   if(phase==='setup'&&supportsOspe(courseConfig.id)&&practice!=='formal'){
     return <SlidePractice points={extendedPoints} inventory={inventory} mode={practice} specimens={specimens} questions={questions} answerSheet={practiceKey} exit={()=>setPractice('formal')}/>
   }
@@ -856,8 +874,18 @@ export const LabOspeSimulator: React.FC<Props> = ({
                   onChange={e=>setSelectedTopics(e.currentTarget.checked?[...(selectedTopics??[]),t]:(selectedTopics??[]).filter(x=>x!==t))}/> {t}</label>)}
               </div>
               <small aria-live="polite">{selectedTopics===null?'不限單元，沿用原始題庫。':!selectedTopics.length?'請勾選至少一個單元或按不限單元。':
-                '只考 '+selectedTopics.join('、')+'。符合 '+eligiblePool.length+' 站。未指定單元、未核對或缺少有效針點的題目已排除。'}</small>
-              {!!selectedTopics?.length && !eligiblePool.length ? <small>請在圖庫核對原圖、遮罩和考點，再選「同圖換構造」或混合模式。</small>:null}
+                selectedTopics.join('、')+' · 圖片自測候選 '+unitPool.length+' 張 · '+DRILL_MODE_LABELS[drillMode]+'可計分 '+eligiblePool.length+' 站'}</small>
+              {!!selectedTopics?.length&&<div className="stack-sm">
+                {!!pinCount&&<button className="btn" onClick={()=>{setCross(false);setDrillMode('verified_pins')}}>改用已核對針點 · 可計分 {pinCount} 站</button>}
+                {!!alternateCount&&<button className="btn" onClick={()=>{setCross(false);setDrillMode('mixed_bidirectional')}}>改用混合練習 · 可計分 {alternateCount} 站</button>}
+                {courseConfig.id==='histology'&&selectedTopics.includes('軟骨與骨')&&<details><summary>軟骨與骨 · 立即看圖辨認（教學示意題）</summary><PairQuiz/></details>}
+                {!!unitPool.length?<><button className="btn btn-primary" id="unit-practice" onClick={()=>startUnit(chooseRound(unitPool.map(x=>x.s),stationCount,randomizeOrder))}>
+                  開始單元遮字自測 · 最多 {Math.min(stationCount,unitPool.length)} 張（不計分）</button>
+                  <small>其中 {unitPool.filter(x=>x.inferred).length} 張依檔名、資料夾或匯入建議配對。按圖片練習，不限針點題型。開圖時檢查遮罩，可能略過不適用的圖片。</small>
+                  {reviewSlide&&<button className="btn btn-sm" onClick={()=>reviewSlide(unitPool[0].s.id)}>到圖庫核對首張圖片</button>}</>:
+                  <small>目前的單元、範圍與練習條件下找不到相符圖片。可清除篩選，或到切片圖庫批次指定單元。</small>}
+                {!eligiblePool.length&&!alternateCount&&!pinCount&&<small>正式計分須有符合範圍的已核對考點、有效座標及安全圖面。自測不會變更核對狀態。</small>}
+              </div>}
             </fieldset>
             <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
               <select
