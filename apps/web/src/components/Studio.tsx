@@ -1,0 +1,202 @@
+import {useEffect,useState,useRef} from 'react'
+import {owner} from '../engines/occlusion'
+import {canonicalUnit} from '../engines/ospeScope'
+import {names} from '../engines/atlasTargets'
+import {buildCards,ensureFresh,importViews,journal,parseLayout,record,statusLog,studyDeck,type Card,type Log,type Trial} from '../engines/studio'
+import {Lens} from './AtlasLens'
+import {PhotoStudy} from './PhotoStudy'
+import {VisionHealth} from './VisionHealth'
+import {courses,courseIds,download,getScope} from './fieldRows'
+import {TrialRun,View,pinLink,type Round} from './TrialRun'
+import {ospeCourses} from '../engines/ospeCourses'
+import {indexFields,type Indexed} from './fieldIndex'
+import {distinctUnits,unitChoices} from '../engines/unitExam'
+import {AnalysisDesk} from './AnalysisDesk'
+import './atlasDesk.css'
+import './field.css'
+import './studio.css'
+
+const modes={single:'正向辨識',swap:'同圖換構造',reverse:'反向定位',mixed:'雙向交替',weak:'考前弱點',wrong:'練習錯題'}
+const notice=(e:unknown)=>e instanceof Error?e.message:'請重試'
+const params=new URLSearchParams(location.search)
+export function Studio(){
+ const [account]=useState(owner),[version,refresh]=useState(0)
+ const [course,setCourse]=useState(courseIds.find(c=>c===params.get('course'))||'histology')
+ const [unit,focus]=useState(params.get('scope')==='bone'?'軟骨與骨':'')
+ const [mode,type]=useState(Object.hasOwn(modes,params.get('drill')||'')?params.get('drill')!:'single')
+ const [count,take]=useState(10),[time,seconds]=useState(30)
+ const [cards,set]=useState<Card[]>(),[logs,update]=useState<Log[]>([]),[msg,say]=useState(''),[rows,collect]=useState<Indexed[]>([])
+ const [round,open]=useState<Round>(),[busy,lock]=useState(false),[view,tab]=useState(params.get('desk')||'practice')
+ const [index,go]=useState(0),[filter,choose]=useState('全部'),[total,all]=useState(0)
+ const work=useRef<AbortController|null>(null)
+ const again=()=>{refresh(x=>x+1);go(0)}
+ useEffect(()=>{
+  const c=new AbortController()
+  work.current=c
+  void (async()=>{
+   const l=await journal(account)
+   const list=await buildCards(account,l,c.signal)
+   if(c.signal.aborted)return
+   update(l);set(list)
+   const state=list.map(x=>[x.p.id,x.formal?'正式':x.issue||'練習'])
+   if(!l.some(e=>e.kind==='分級')||l.filter(e=>e.kind==='分級').at(-1)?.data!==JSON.stringify(state))await record('分級',state,account)
+   const data=await getScope()
+   if(c.signal.aborted)return
+   all(data.specs.length)
+   await indexFields(data.specs,data,c.signal,r=>{if(!c.signal.aborted)collect(r)})
+  })().catch(e=>{if(!c.signal.aborted)say(notice(e))})
+  return()=>c.abort()
+ },[account,version])
+ const inScope=(s:Card['s'])=>s.courseId===course&&(!unit||canonicalUnit(s.unitName)===unit)
+ const units=[...new Set([...rows.map(r=>r.s),...(cards||[]).map(x=>x.s)].filter(s=>s.courseId===course).map(s=>canonicalUnit(s.unitName)).filter(Boolean).concat(unit?[unit]:[]))]
+ const selected=(cards||[]).filter(c=>inScope(c.s))
+ const pics=rows.filter(r=>inScope(r.s)),free=pics.filter(r=>r.a.ready).length
+ const unitPool=distinctUnits(pics.filter(r=>r.a.grade).map(r=>r.s))
+ const unitN=unitChoices(unitPool).length>=2?unitPool.length:0
+ const {hidden,views}=statusLog(logs)
+ const attempts=logs.filter(l=>l.kind==='練習').flatMap(l=>(JSON.parse(l.data).list as Trial[]).map(t=>({...t,date:l.date})))
+  .filter(t=>selected.some(c=>t.id===c.p.id&&t.updated===c.p.updatedAt&&t.sha===c.s.sha256))
+ const wrong=new Set<string>(),due=new Set<string>()
+ for(const a of attempts){
+  if(a.ok)wrong.delete(a.id);else wrong.add(a.id)
+  if(Date.now()-a.date>86400000*(a.ok?3:1))due.add(a.id);else due.delete(a.id)
+ }
+ const formal=selected.filter(c=>c.formal).length,held=selected.filter(c=>c.issue).length
+ const available=(m:string)=>studyDeck(selected,m,selected.length,wrong).length
+ const filtered=selected.filter(c=>filter==='全部'||(filter==='待核'?c.issue:filter==='練習'?!c.issue&&!c.formal:c.formal))
+  .sort((a,b)=>Number(!!a.issue)-Number(!!b.issue)||Number(a.p.verificationStatus!=='verified')-Number(b.p.verificationStatus!=='verified')||a.no.localeCompare(b.no))
+ const current=filtered[index]
+ const qa=logs.filter(l=>l.kind==='驗收')
+ async function launch(check=false,n=count,m=mode){
+  lock(true);say('')
+  try{
+   const deck=studyDeck(selected,m,n,m==='weak'?new Set([...wrong,...due]):wrong)
+   if(!deck.length)throw Error('此模式無可用題目，請查看逐題原因')
+   await ensureFresh(deck,account)
+   open({deck,account,seconds:check?1:time,mode:m,check})
+   window.scrollTo(0,0)
+  }catch(e){say(notice(e))}finally{lock(false)}
+ }
+ async function load(file:File){
+  lock(true)
+  try{
+   if(file.size>5000000)throw Error('檔案太大')
+   const a=parseLayout(await file.text())
+   await importViews(a,account)
+   say('已比對 '+a.plans.length+' 筆圖版與針尖。相同草稿不重複加入，未變更正式題庫。');again()
+  }catch(e){say(notice(e))}finally{lock(false)}
+ }
+ async function flag(c:Card){
+  await record(hidden.has(c.p.id)?'復原':'拒絕',{id:c.p.id},account)
+  again()
+ }
+ function exportLog(){
+  download([['ID','編號','原圖','頁','SHA','答案來源','課程','單元','正式','練習','反向','原因','正式阻擋','建議區域','線索'],...(cards||[]).map(c=>[c.p.id,c.no,c.s.id,c.s.sourcePageOrSlideNum||'',c.s.sha256,c.evidence,c.s.courseId,c.s.unitName,+c.formal,+(!c.formal&&!c.issue),+!!c.zones.length,c.issue,c.block,JSON.stringify(c.zones),c.view?.note||''])],'stations-'+Date.now())
+ }
+ function downloadQA(){
+  download([['回合','模式','站','ID','題型','判定','秒','載入ms'],...qa.flatMap((l,i)=>{
+   const r=JSON.parse(l.data)
+   return (r.list as Trial[]).map((t,j)=>[i+1,r.mode,j+1,t.id,t.reverse?'反向':'正向',t.reason,t.seconds,r.loads[j]])
+  })],'QA-'+Date.now())
+ }
+ function change(step:number){go(Math.max(0,Math.min(filtered.length-1,index+step)))}
+ useEffect(()=>{
+  const key=(e:KeyboardEvent)=>{
+   if(view!=='review'||round||e.altKey||e.ctrlKey||e.metaKey||/INPUT|SELECT|TEXTAREA/.test((e.target as HTMLElement).tagName))return
+   if(e.key==='ArrowRight'||e.key==='j')change(1)
+   if(e.key==='ArrowLeft'||e.key==='k')change(-1)
+  }
+  window.addEventListener('keydown',key)
+  return()=>window.removeEventListener('keydown',key)
+ })
+ if(owner()!==account)return <p>帳號已切換，請重新開啟</p>
+ if(round)return <TrialRun run={round} close={()=>{open(undefined);again()}}/>
+ const chooseTab=(v:string)=>{tab(v);go(0)}
+ const scope='&course='+course+(unit==='軟骨與骨'?'&scope=bone':'')
+ return <main className="field atl study">
+ <header><div><small>MEDATLAS　/　OSPE</small><h1>實驗跑台</h1></div>
+ <nav><a href="?">首頁</a><a href="?audit=vault">含原圖備份</a><a href="?audit=library">圖庫清冊</a><a href="?unit=OSPE">正式模擬考</a></nav></header>
+ <div className="study-tools">
+ <label>實驗課<select value={course} onChange={e=>{setCourse(courseIds.find(c=>c===e.target.value)!);focus('');go(0)}}>
+ {courseIds.map(id=><option key={id} value={id}>{courses[id]}</option>)}</select></label>
+ <label>教材單元<select value={unit} onChange={e=>{focus(e.target.value);go(0)}}><option value="">所有單元</option>{units.map(u=><option key={u}>{u}</option>)}</select></label>
+ <span>{ospeCourses[course].task}</span>
+ </div>
+ <nav>{Object.entries({practice:'練習',review:'待核與轉題',weak:'錯題與複習',scan:'分析進度',health:'模型健康度'}).map(([k,v])=><button key={k} aria-pressed={view===k} onClick={()=>chooseTab(k)}>{v}</button>)}</nav>
+ <p role="status">{msg||(!cards?'正在核對圖版與來源…':'已讀取 '+rows.length+' / '+total+' 張 · 本機資料')}</p>
+ <section className="study-stats">{[['正式構造',formal],['輔助練習',available('single')],['可反向',available('reverse')],['需複核',held]].map(([k,n])=><div key={k}><span>{k}</span><strong>{cards?n:'…'}</strong></div>)}</section>
+ {view==='practice'&&<section className="card stack-sm">
+ <h2>AI 輔助練習</h2>
+ <p>未經人工核准。以教材或本機模型候選比對，獨立記錄，不影響正式成績及錯題。</p>
+ <div className="study-tools">
+ <label>模式<select value={mode} onChange={e=>type(e.target.value)}>{Object.entries(modes).map(([m,v])=><option key={m} value={m}>{v} · {available(m)}</option>)}</select></label>
+ <label>站數<select value={count} onChange={e=>take(+e.target.value)}>{[1,2,3,5,10,15,20,30,50].map(x=><option key={x}>{x}</option>)}</select></label>
+ <label>每站秒數<select value={time} onChange={e=>seconds(+e.target.value)}>{[5,10,20,30,45,60,90,120].map(x=><option key={x}>{x}</option>)}</select></label>
+ </div>
+ <button className="study-cta" disabled={!available(mode)||busy||mode==='swap'&&count<2} onClick={()=>void launch()}>開始 AI 輔助練習 · 最多 {Math.min(count,available(mode))} 站</button>
+ {cards&&!available(mode)&&<p>{!selected.length?'此範圍尚無定位候選，請先匯入或分析圖片。':mode==='wrong'?'未有本機練習錯題。':mode==='reverse'?'須有安全且不碰遮罩的定位範圍。':mode==='swap'?'同圖須有兩個不同位置與名稱。':selected.find(c=>c.issue)?.issue||'請切換至正式模擬考。'}</p>}
+ <div className="study-tools">
+ <a href={'?unit=OSPE'+scope}>正式模擬考 · {formal}</a>
+ <a href="?audit=finish">核對後加入正式題庫</a>
+ <button onClick={()=>chooseTab('review')}>逐筆檢查 · {selected.length}</button>
+ </div>
+ <p>正式轉題須由本人確認答案、定位、舊箭頭與遮字。未核實的單點不推算反向範圍。</p>
+ <div className="study-tools">
+ <button disabled={busy||!free} onClick={()=>chooseTab('free')}>開始遮字自測 · {free}</button>
+ <button disabled={busy||!unitN} onClick={()=>chooseTab('unit')}>開始單元辨識 · {unitN}</button>
+ </div>
+ </section>}
+ {view==='review'&&<section className="card stack-sm">
+ <div className="study-tools">
+ <select aria-label="分級" value={filter} onChange={e=>{choose(e.target.value);go(0)}}>{['全部','待核','練習','正式'].map(x=><option key={x}>{x}</option>)}</select>
+ <button disabled={!index} onClick={()=>change(-1)}>← 上一筆</button>
+ <select aria-label="標記" value={index} onChange={e=>go(+e.target.value)}>{filtered.map((c,i)=><option value={i} key={c.p.id}>{c.no}　{c.p.nameZh||c.p.nameEn}</option>)}</select>
+ <button disabled={index>=filtered.length-1} onClick={()=>change(1)}>跳過 →</button>
+ <button onClick={again}>重新分析</button>
+ </div>
+ {current?<div key={current.p.id}>
+ <h2>{current.no}　{names(current.p).join(' / ')}</h2>
+ <p>{current.evidence} · {current.p.sourceRef}　p.{current.p.sourcePageNum} · {current.issue||'練習遮字通過'} · {current.zones.length} 個定位區域</p>
+ <p>{current.p.identificationClues} {current.view?.note} {current.p.atlas?.note}</p>
+ <strong>{current.formal?'已入正式題庫':current.block||'請重新檢查圖版'}</strong>
+ <div className="study-tools">
+ <a href={pinLink(current)}>修改答案、定位與遮罩 · 核對轉題</a>
+ {!current.formal&&<button onClick={()=>void flag(current)}>{hidden.has(current.p.id)?'撤銷隔離':'拒絕練習候選'}</button>}
+ </div>
+ {!current.issue&&!current.formal?<View c={current} initial/>:<Lens s={current.s} raw targets={[current.p]} forceMany/>}
+ </div>:<p>目前範圍沒有這一類的標記。</p>}
+ <small>← / → 或 K / J 切換。核對頁可補畫、拖曳或修改建議。隔離可撤銷，不變更既有核准。</small>
+ </section>}
+ {view==='weak'&&<section className="card">
+ <h2>練習弱點 · 獨立紀錄</h2>
+ <p>{attempts.length} 次練習 · {wrong.size} 個未修正 · {due.size} 個到期。未命中隔日再練，命中三日後再練。</p>
+ <div className="study-tools">
+ <button disabled={!wrong.size||busy} onClick={()=>void launch(false,10,'wrong')}>練習錯題重測</button>
+ <button disabled={!due.size||busy} onClick={()=>void launch(false,10,'weak')}>優先複習到期構造</button>
+ <a href={'?unit=OSPE&drill=weak'+scope}>正式弱點</a><a href={'?unit=OSPE&drill=transfer'+scope}>同構造換圖</a><a href={'?unit=OSPE&drill=contrast'+scope}>相似組織鑑別</a>
+ </div>
+ <p>未練習單元　{units.filter(u=>!attempts.some(t=>canonicalUnit(t.unit)===u)).join('、')||'無'}</p>
+ {Array.from(new Set(attempts.map(t=>t.label))).map(label=>{
+ const group=attempts.filter(t=>t.label===label)
+ return <p key={label}>{label} · 未命中 {group.filter(t=>!t.ok).length} / {group.length} · 平均 {(group.reduce((s,t)=>s+t.seconds,0)/group.length).toFixed(1)} 秒 · 曾填 {group.filter(t=>!t.ok&&t.value).map(t=>t.value).slice(-3).join('、')||'—'}</p>
+ })}
+ </section>}
+ {(view==='unit'||view==='free')&&<PhotoStudy key={view+course+unit} items={pics} unit={view==='unit'} back={()=>tab('practice')}/>}
+ {view==='health'&&<VisionHealth/>}
+ {view==='scan'&&<AnalysisDesk key={course} course={course} refresh={again}/>}
+ <section className="card">
+ <h3>私人練習資料</h3>
+ <label>匯入定位與遮字草稿 <input type="file" disabled={busy} accept=".json" onChange={e=>{const f=e.target.files?.[0];if(f)void load(f);e.target.value=''}}/></label>
+ <p>已載入 {views.size} 個方案 · 僅限本人來源，原圖與正式資料不變。</p>
+ <div className="study-tools"><button onClick={()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({schema:'ospe-local-views/1',plans:[...views.values()]})],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='MedAtlas-private-views.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)}} disabled={!views.size}>匯出本機遮字草稿</button>
+ <button onClick={exportLog}>下載逐題資格</button><a href="?audit=packet">匯入教材定位</a><a href="?audit=gallery&quick=1">批次核對</a></div>
+ <details><summary>本機流程驗收與轉換紀錄</summary>
+ <p>使用現有合格圖片，逐站計時 1 秒，以空白作答測試交卷。只記錄驗收，不計入學習。</p>
+ <div className="study-tools">
+ {(['swap','mixed'] as const).map((m,i)=><button disabled={busy||!available(m)} key={m} onClick={()=>void launch(true,(i+1)*10,m)}>驗收 {modes[m]} · 最多 {(i+1)*10} 站</button>)}
+ <button onClick={downloadQA}>匯出流程 CSV</button></div>
+ {logs.slice().reverse().slice(0,30).map(l=><div key={l.id}>{new Date(l.date).toLocaleString()}　{l.kind} {['練習','驗收'].includes(l.kind)?JSON.parse(l.data).list.length+' 站':''}</div>)}
+ </details>
+ </section>
+ </main>
+}

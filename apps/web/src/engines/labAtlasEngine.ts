@@ -441,6 +441,10 @@ export async function importRealImageSpecimen(params: {
   database?: MedAtlasDatabase;
 }): Promise<SpecimenImportOutcome> {
   const database = params.database ?? db;
+  const indexLater = (s: LabSlideSpecimen) => {
+    if(database===db && !params.previewOnly && typeof window!=='undefined' && !import.meta.env?.MODE?.includes('test'))
+      void import('../components/importScan').then(m=>m.queueImage(s)).catch(()=>{})
+  };
   const sha256 = await computeBytesSha256(params.bytes);
   const blob = new Blob([new Uint8Array(params.bytes)], { type: params.mimeType });
   const dhash64 = await computeImageDHash64(blob);
@@ -452,7 +456,7 @@ export async function importRealImageSpecimen(params: {
     // If blob was evicted by Safari, restore blob silently without duplicating record!
     if (!exactMatch.imageBlob) {
       const restored = { ...exactMatch, imageBlob: blob, sizeBytes: params.bytes.byteLength, updatedAt: now };
-      await database.labSpecimens.put(restored);
+      await database.labSpecimens.put(restored);indexLater(restored);
       return { status: 'updated_version', specimen: restored, similarCandidateIds: [] };
     }
     return { status: 'duplicate_skipped', specimen: exactMatch, similarCandidateIds: [] };
@@ -479,7 +483,7 @@ export async function importRealImageSpecimen(params: {
         sizeBytes: params.bytes.byteLength,
         updatedAt: now,
       };
-      await database.labSpecimens.put(updated);
+      await database.labSpecimens.put(updated);indexLater(updated);
       return { status: 'updated_version', specimen: updated, similarCandidateIds: [] };
     }
   }
@@ -551,7 +555,7 @@ export async function importRealImageSpecimen(params: {
   };
 
   if(params.previewOnly)specimen.id='device_'+params.courseId+'_'+sha256
-  else await database.labSpecimens.put(specimen);
+  else {await database.labSpecimens.put(specimen);indexLater(specimen)}
   return { status: 'created', specimen, similarCandidateIds };
 }
 

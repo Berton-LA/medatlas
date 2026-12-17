@@ -70,7 +70,7 @@ export function PinReviewQueue({rows,finish,identities,lecture}:{lecture?:Record
  const [scope]=useState(owner)
  const groups=[...new Set(rows.filter(r=>(!lecture||lecture[r.group])&&!r.ready&&r.status!=='已撤銷').sort((a,b)=>score(b)-score(a)).map(r=>r.group))]
  function score(r:PinRow){return (r.pixels==='通過'?2:0)+(r.status==='已核'?1:0)}
- const [index,go]=useState(0),[log,record]=useState<Report[]>([]),[group,open]=useState<Group>(),[error,tell]=useState('')
+ const [index,go]=useState(()=>Math.max(0,groups.indexOf(new URLSearchParams(location.search).get("group")||""))),[log,record]=useState<Report[]>([]),[group,open]=useState<Group>(),[error,tell]=useState('')
  const [busy,lock]=useState(false),[repeat,retry]=useState(0)
  const [round,play]=useState<Awaited<ReturnType<typeof recheck>>>()
  const name=groups[index]
@@ -82,6 +82,15 @@ export function PinReviewQueue({rows,finish,identities,lecture}:{lecture?:Record
   return()=>{live=false}
  },[name,scope,repeat])
  function move(i:number){open(undefined);go(i);retry(x=>x+1);window.scrollTo(0,0)}
+ useEffect(()=>{
+  function keys(e:KeyboardEvent){
+   if(busy||round||e.repeat||!e.altKey||/INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement).tagName))return
+   if(e.key==='ArrowDown'&&index<groups.length){e.preventDefault();move(index+1)}
+   if(e.key==='ArrowUp'&&index>0){e.preventDefault();move(index-1)}
+  }
+  window.addEventListener('keydown',keys)
+  return()=>window.removeEventListener('keydown',keys)
+ })
  const last=log.at(-1)
  if(round){
   const {course,s,points}=round
@@ -109,7 +118,7 @@ export function PinReviewQueue({rows,finish,identities,lecture}:{lecture?:Record
  {error&&<p role="alert">{error}</p>}
  {!name?<p>{lecture&&<a href="?audit=gallery&quick=1">查看全部標記</a>} 本輪結束。請重算題數，回到實驗跑台選「已核對針點」。已有其他分頁時請重新整理圖庫。</p>:
  group?<Review refresh={finish} key={name+repeat} group={group} busy={busy} lock={lock} saved={r=>{record([...log,{...r,group:name}]);move(index+1)}}/>:!error&&<p>讀取 {name}…</p>}
- {name&&<button disabled={busy} onClick={()=>move(index+1)}>暫跳此圖，不儲存</button>}
+ {name&&<button disabled={busy} onClick={()=>move(index+1)}>暫跳此圖，不儲存 · Alt ↓ / ↑</button>}
  </section></main>
 }
 export function useUrl(blob?:Blob){
@@ -238,6 +247,7 @@ function Review({group,busy,lock,saved,refresh}:{refresh:()=>void;group:Group;bu
   const on=picked.includes(p.id)
   return <div className="pin-record" key={p.id}>
   <strong>{numbers[i]} · {stageNames[p.verificationStatus]} · {[p.nameZh,p.nameEn].filter(Boolean).join(' / ')}</strong>
+  <small>{p.identificationClues} {p.differentialPoints} {(p as import('../engines/atlasTargets').Target).atlas?.note}</small>
   <small>依據　{p.sourceRef||'待補'} {p.sourcePageNum?'p.'+p.sourcePageNum:''} · 圖版 {p.imageVersionHash?.slice(0,10)} · {p.updatedAt}</small>
   {p.verificationStatus!=='verified'&&<EditDraft s={s} p={group.points[i]} scope={group.scope} done={refresh}/>}
   {compatible(s,p)&&p.points.map(t=><div key={t.id}><Crops src={raw} t={t}/><Crops src={raster} t={t}/></div>)}

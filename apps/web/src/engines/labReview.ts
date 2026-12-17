@@ -78,7 +78,11 @@ export function reviewPlan(r:Review,s:Spec,pts:Point[],questions:LabOspeQuestion
   if(!p||p.specimenId!==s.id||p.courseId!==s.courseId||p.imageVersionHash!==s.sha256||
      p.verificationStatus!=='pending'||!(isStructure(p.nameEn)||isStructure(p.nameZh))||!p.points.length||!p.points.every(validPin))
     throw Error('無法核對此筆，請先確認名稱、針點與版本')
-  changed.push({...p,topic:p.topic&&p.topic!=='未分類／待核對'?p.topic:topic,verificationStatus:'verified',updatedAt:now})
+  const a=(p as import('./atlasTargets').Target).atlas
+  // A previously pending model tier must follow a genuine, explicit human decision.
+  // Preserve the originating model, evidence and all other version checks.
+  if(a?.theoryOnly||a?.imageVersion&&a.imageVersion!==(s.driveVersion||s.sha256))throw Error('請核對原始版本與考點類型')
+  changed.push({...p,...(a?.tier===3&&a.pixelProof?{atlas:{...a,tier:2}}:{}),topic:p.topic&&p.topic!=='未分類／待核對'?p.topic:topic,verificationStatus:'verified',updatedAt:now})
  }
  for(const h of r.added){
   const name=h.name.trim()

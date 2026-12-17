@@ -15,8 +15,8 @@ export function overlay(r:Region,i:number){
  const b=regionBounds(r)
  return r.kind==='box'?<rect key={i} x={b.u*1000} y={b.v*1000} width={b.w*1000} height={b.h*1000}/>:<polygon key={i} points={r.polygon!.map(t=>t.u*1000+','+t.v*1000).join(' ')}/>
 }
-export function Lens({s,targets=[],masks=[],cursor=[],onDraw,areas=false,raw=false,clip,forceMany=false,compact=false,locked=false,shape='point'}:{
- s:Spec;targets?:Target[];masks?:Rect[];cursor?:XY[];onDraw?:(start:XY,end:XY)=>void;areas?:boolean;raw?:boolean;clip?:Rect;forceMany?:boolean;compact?:boolean;locked?:boolean;shape?:string}){
+export function Lens({s,targets=[],masks=[],cursor=[],onDraw,areas=false,raw=false,clip,forceMany=false,compact=false,locked=false,suggestions=[],onReady,shape='point'}:{
+ s:Spec;targets?:Target[];masks?:Rect[];cursor?:XY[];onDraw?:(start:XY,end:XY)=>void;areas?:boolean;raw?:boolean;clip?:Rect;forceMany?:boolean;compact?:boolean;locked?:boolean;shape?:string;onReady?:()=>void;suggestions?:import('../engines/studio').Zone[]}){
  const [ratio,measure]=useState((s.width||1)/(s.height||1))
  const aspect=clip?ratio*clip.w/clip.h:ratio
  const [view,set]=useState<{src:Blob;raw:boolean;url:string}>(),[scale,zoom]=useState(1),[turn,rotate]=useState(0),[pan,move]=useState({u:0,v:0}),[drag,dragging]=useState(false),[visible,toggle]=useState(true)
@@ -39,8 +39,9 @@ export function Lens({s,targets=[],masks=[],cursor=[],onDraw,areas=false,raw=fal
  const marks=preview.length?preview:cursor
  const box=marks.length>1?selection(marks[0],marks.at(-1)!):undefined
  const inner=<div className="atl-original" ref={layer} style={clip?{width:100/clip.w+'%',transform:'translate('+(-clip.u*100)+'%,'+(-clip.v*100)+'%)'}:{}}>
-  {url&&<img onLoad={e=>measure(e.currentTarget.naturalWidth/e.currentTarget.naturalHeight)} draggable={false} src={url} alt="作答影像" style={{width:'100%',display:'block'}}/>}
+  {url&&<img onLoad={e=>{measure(e.currentTarget.naturalWidth/e.currentTarget.naturalHeight);onReady?.()}} draggable={false} src={url} alt="作答影像" style={{width:'100%',display:'block'}}/>}
   <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" className="atl-over">
+   {visible&&<g fill="#0cb89136" stroke="#5afad3" strokeWidth={3}>{suggestions.map((z,i)=>z.box?<rect key={i} x={z.box.u*1000} y={z.box.v*1000} width={z.box.w*1000} height={z.box.h*1000}/>:<polygon key={i} points={z.path?.map(t=>[t.u*1000,t.v*1000].join(',')).join(' ')}/>)}</g>}
    {areas&&visible&&targets.map(t=>{const b=t.atlas?.suggestion?.rect
     return b&&t.verificationStatus==='pending'?<g key={'guide'+t.id}>
     {t.atlas?.suggestion?.source==='focus'&&<path transform={'translate('+((b.u+b.w/2)*1000)+' '+((b.v+b.h/2)*1000)+')'} stroke="#fef08a" strokeWidth={2} d="M-18 0H-3M3 0H18M0 -18V-3M0 3V18"/>}

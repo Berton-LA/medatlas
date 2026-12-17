@@ -1,0 +1,192 @@
+import {db} from '../db/medatlasDb'
+import {owner} from './occlusion'
+import {type Target as Point,type Spec,type XY,type Rect,intersects,names,validCandidate,usable} from './atlasTargets'
+import {isPointInsidePolygon} from './spotterExtensionEngine'
+import {validPin,validBox,validRegion} from './ospeScope'
+import {allowedImage,maskBlocks,maskVersion,norm,covers} from './labReview'
+import {decoded,raster,reviewedMasks,seal} from './examPixels'
+import {numberPoints,pinIssues,safeError} from './pinAudit'
+import {sha} from './atlasScan'
+import {isStructure} from './slideMarks'
+import {ledger} from '../components/fieldIndex'
+
+// A projection is a private, version-bound mask proposal. It is never a sign-off.
+export type Zone={box?:Rect;path?:XY[]}
+export type Plan={spec:string;hash:string;stamp:string;id:string;updated:string;tip:XY;title:string;source:string;page:number;
+ masks:Rect[];zones:Zone[];reason:string;note:string;crop?:Rect}
+export type Layout={schema:'ospe-local-views/1';plans:Plan[]}
+export type Card={s:Spec;p:Point;no:string;group:string;formal:boolean;issue:string;block:string;view?:Plan;zones:Zone[];evidence:string}
+export type Log={id:string;date:number;owner:string;kind:'練習'|'驗收'|'回報'|'拒絕'|'復原'|'清單'|'分級'|'核對'|'復習';data:string}
+export const record=(kind:Log['kind'],v:unknown,account=owner(),id=crypto.randomUUID() as string)=>{
+ if(owner()!==account)throw Error('帳號已切換')
+ return ledger.put({id,date:Date.now(),owner:account,kind,data:JSON.stringify(v)})
+}
+export async function journal(account:string){
+ const a=await ledger.where('owner').equals(account).sortBy('date')
+ if(account!==owner())throw Error('帳號已切換')
+ return a as Log[]
+}
+export function parseLayout(json:string){
+ const a:Layout=JSON.parse(json)
+ const bad=()=>Error('請選取本人匯出的定位草稿，檢查圖版、遮罩與範圍')
+ if(json.length>5000000||a?.schema!=='ospe-local-views/1'||!Array.isArray(a.plans)||!a.plans.length||a.plans.length>5000)throw bad()
+ const ids=new Set<string>()
+ for(const b of a.plans){
+  if(!b||!b.id||ids.has(b.id)||!/^[a-f0-9]{64}$/.test(b.hash)||!validPin(b.tip)||!b.note?.trim()||
+   !Array.isArray(b.masks)||b.masks.length>120||!b.masks.every(m=>m&&validBox(m))||b.crop&&!validBox(b.crop)||
+   !Array.isArray(b.zones)||b.zones.length>30||!b.zones.every(validZone)||typeof b.reason!=='string')throw bad()
+  ids.add(b.id)
+ }
+ return a
+}
+export function validZone(z:Zone){
+ if(z.box)return !z.path&&validBox(z.box)&&z.box.w*z.box.h<=.15
+ const pts=z.path
+ if(!pts||pts.length<3||pts.length>150||!pts.every(validPin))return false
+ const area=Math.abs(pts.reduce((sum,a,i)=>{const b=pts[(i+1)%pts.length];return sum+a.u*b.v-b.u*a.v},0))/2
+ return area>1e-9&&area<=.15
+}
+export function hit(z:Zone,t:XY){
+ return validPin(t)&&validZone(z)&&(z.box?covers(z.box,t):isPointInsidePolygon(t.u,t.v,z.path!))
+}
+export function bounds(z:Zone){
+ if(z.box)return z.box
+ const x=z.path!.map(p=>p.u),y=z.path!.map(p=>p.v),u=Math.min(...x),v=Math.min(...y)
+ return {u,v,w:Math.max(...x)-u,h:Math.max(...y)-v}
+}
+export function fits(r:Rect,b:Rect,pad=0){
+ return r.u+pad<=b.u&&r.v+pad<=b.v&&r.u+r.w-pad>=b.u+b.w&&r.v+r.h-pad>=b.v+b.h
+}
+export const hand=(s:Spec)=>s.annotations.filter(a=>a.kind==='answer_mask').map(a=>({u:a.u,v:a.v,w:a.w!,h:a.h!}))
+export function guards(s:Spec,b:Plan){
+ const masks=[...hand(s),...b.masks.map(({u,v,w,h})=>({u,v,w,h}))]
+ const c=b.crop
+ if(c)masks.push(...[{u:0,v:0,w:c.u,h:1},{u:c.u+c.w,v:0,w:1-c.u-c.w,h:1},
+ {u:0,v:0,w:1,h:c.v},{u:0,v:c.v+c.h,w:1,h:1-c.v-c.h}].filter(r=>r.w>0&&r.h>0))
+ return masks
+}
+export function matches(s:Spec,p:Point,b:Plan){
+ return b.spec===s.id&&b.hash===s.sha256&&b.stamp===s.updatedAt&&b.id===p.id&&b.updated===p.updatedAt&&
+ b.source===s.sourceMaterialTitle&&b.page===(s.sourcePageOrSlideNum||0)&&b.title===p.nameEn+'|'+p.nameZh&&p.points.length===1&&
+ b.tip.u===p.points[0].u&&b.tip.v===p.points[0].v
+}
+export function preflight(s:Spec,p:Point,b?:Plan){
+ if(!allowedImage(s)||!s.imageBlob?.size||s.id!==p.specimenId||s.courseId!==p.courseId||s.sha256!==p.imageVersionHash||
+   !/^[a-f0-9]{64}$/.test(s.sha256)||!['verified','pending'].includes(p.verificationStatus)||s.spotterSafety?.held?.includes(p.id)||
+   s.spotterSafety&&!s.spotterSafety.safe||p.needsHigherMagOriginal)return '已隔離、圖版或倍率不符'
+ if(!p.points.length||p.points.some(t=>!validPin(t)||maskBlocks(s,t)))return '手繪遮罩碰尖或位置不明'
+ if(!isStructure(p.nameEn||p.nameZh)||!s.sourceMaterialTitle?.trim()||!p.sourceRef?.trim()||
+   (p.sourcePageNum&&p.sourcePageNum!==s.sourcePageOrSlideNum))return '缺構造名稱或可追溯來源'
+ if(p.verificationStatus!=='verified'&&!validCandidate(s,p)&&!(p.origin==='textbook_extension'&&p.lectureDraft&&p.sourceRef===s.sourceMaterialTitle&&p.identificationClues?.trim()&&p.sourcePageNum))return '缺圖像與教材交叉證據'
+ if(s.courseId==='physiology'&&names(p).some(n=>/\d/.test(n)))return '數值須另核對校準'
+ if(!b)return '尚未排除原標字或舊箭頭'
+ if(!matches(s,p,b))return '遮字方案已過期'
+ if(b.reason)return b.reason
+ const ms=guards(s,b)
+ if(!ms.every(validBox)||ms.some(m=>covers(m,b.tip,.006)))return '遮罩超界或碰尖'
+ if(b.crop&&(b.crop.w<.12||b.crop.h<.12||b.crop.w*b.crop.h<.04))return '視野不足'
+ if(s.hasEmbeddedAnswerText&&!ms.length)return '原圖標字未處理'
+ return ''
+}
+export function safeZones(s:Spec,b:Plan){
+ const ms=guards(s,b)
+ const a=b.zones.filter(z=>validZone(z)&&!ms.some(m=>intersects(m,bounds(z))))
+ return a.some(z=>hit(z,b.tip))?a:[]
+}
+export function statusLog(log:Log[]){
+ const views=new Map<string,Plan>(),hidden=new Set<string>()
+ for(const e of log){
+  if(e.kind==='清單')for(const b of parseLayout(e.data).plans)views.set(b.id,b)
+  if(e.kind==='回報'||e.kind==='拒絕')hidden.add(JSON.parse(e.data).id)
+  if(e.kind==='復原')hidden.delete(JSON.parse(e.data).id)
+ }
+ return {views,hidden}
+}
+export async function buildCards(account:string,log:Log[],signal:AbortSignal){
+ const {views,hidden}=statusLog(log)
+ const rows=numberPoints(await db.labExtendedSpotterPoints.toArray())
+ const ids=[...new Set(rows.map(x=>x.p.specimenId))]
+ const specs=await db.labSpecimens.bulkGet(ids)
+ const out:Card[]=[],hashes=new Map<string,string>()
+ for(const {p,no,group} of rows){
+  signal.throwIfAborted()
+  const s=specs[ids.indexOf(p.specimenId)]
+  if(!s)continue
+  const view=views.get(p.id)
+  let issue=preflight(s,p,view),formal=false,block=pinIssues(p,s).join('、')
+  if(!block&&usable(s,p)){
+   try{await seal(s,p.points);formal=true;issue=''}catch(e){block=safeError(e)}
+  }
+  if(!formal){
+   if(hidden.has(p.id))issue='本人隔離，可復原'
+   else if(!issue){
+    try{
+     if(!hashes.has(s.id))hashes.set(s.id,await sha(s.imageBlob!))
+     if(hashes.get(s.id)!==s.sha256)issue='原圖已改版'
+     else if((await reviewedMasks(s)).revision)issue='請另核對智慧遮罩'
+    }catch{issue='請重查圖片或智慧遮罩'}
+   }
+  }
+  const zones:Zone[]=formal?p.acceptedRegions.filter(validRegion).map(r=>({path:r.polygon,box:r.box})):!issue&&view?safeZones(s,view):[]
+  const evidence=p.origin==='ai_suggested'?'本機模型建議':p.origin==='textbook_extension'?'教材延伸':'原題'
+  out.push({p,s,no,group,formal,block,issue,view,zones,evidence})
+ }
+ if(account!==owner())throw Error('帳號已切換')
+ signal.throwIfAborted()
+ return out
+}
+export async function importViews(a:Layout,scope:string){
+ const pins=await db.labExtendedSpotterPoints.bulkGet(a.plans.map(b=>b.id))
+ const specs=await db.labSpecimens.bulkGet(a.plans.map(b=>b.spec))
+ if(a.plans.some((b,i)=>!specs[i]||!pins[i]||!matches(specs[i]!,pins[i]!,b)))throw Error('草稿與目前圖庫不符，未寫入')
+ const key=await sha(new Blob([scope,JSON.stringify(a)]))
+ if(!await ledger.get(key))await record('清單',a,scope,key)
+}
+export function studyDeck(cards:Card[],mode:string,limit:number,errors=new Set<string>()){
+ const list=cards.filter(c=>!c.issue&&!c.formal&&(mode!=='reverse'||c.zones.length)&&(mode!=='wrong'||errors.has(c.p.id)))
+ const groups=new Map<string,Card[]>()
+ for(const c of list){
+  const id=c.s.originImageGroupId||c.s.sha256
+  const a=groups.get(id)||[]
+  if(!a.some(x=>names(x.p).some(n=>names(c.p).map(norm).includes(norm(n)))||
+   Math.hypot(x.p.points[0].u-c.p.points[0].u,x.p.points[0].v-c.p.points[0].v)<.009))a.push(c)
+  groups.set(id,a)
+ }
+ const shuffle=<T,>(a:T[])=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+ const a=shuffle([...groups.values()].filter(g=>mode!=='swap'||g.length>1)).map(shuffle)
+ const out:Card[]=[]
+ if(mode==='swap'){
+  for(const g of a){const k=Math.min(limit-out.length,g.length);if(k>=2)out.push(...g.slice(0,k))}
+ }else{
+  while(a.some(g=>g.length))for(const g of a)if(g.length)out.push(g.shift()!)
+ }
+ if(mode==='weak')out.sort((a,b)=>Number(errors.has(b.p.id))-Number(errors.has(a.p.id)))
+ return out.slice(0,limit)
+}
+export async function ensureFresh(cards:Card[],account:string){
+ const pins=await db.labExtendedSpotterPoints.bulkGet(cards.map(x=>x.p.id))
+ const specs=await db.labSpecimens.bulkGet(cards.map(x=>x.s.id))
+ const {views,hidden}=statusLog(await journal(account))
+ for(const [i,c] of cards.entries()){
+  const s=specs[i],p=pins[i]
+  if(!s||!p||c.formal||c.issue||!c.view||hidden.has(p.id)||JSON.stringify(c.view)!==JSON.stringify(views.get(p.id))||
+    JSON.stringify(c.p)!==JSON.stringify(p)||maskVersion(c.s)!==maskVersion(s)||preflight(s,p,c.view)||
+    (await reviewedMasks(s)).revision||await sha(s.imageBlob!)!==s.sha256)throw Error('圖庫、遮罩或答案已更新，請重新盤點')
+ }
+ if(account!==owner())throw Error('帳號已切換')
+}
+export async function renderCard(c:Card){
+ if(!c.view||c.formal||c.issue||preflight(c.s,c.p,c.view))throw Error('此題已隔離')
+ const ms=guards(c.s,c.view)
+ const blob=await decoded(c.s.imageBlob!,async im=>{
+  if((c.s.width&&im.naturalWidth!==c.s.width)||(c.s.height&&im.naturalHeight!==c.s.height))throw Error('圖片尺寸不符')
+  return raster(im,ms)
+ })
+ return {...c.s,imageBlob:blob,annotations:[]}
+}
+export type Trial={id:string;label:string;course:string;unit:string;sha:string;updated:string;value:string;point?:XY;seconds:number;reason:string;ok:boolean;reverse:boolean}
+export function results(c:Card,reverse:boolean,value:string,point:XY|undefined,seconds:number,timeout:boolean):Trial{
+ const ok=reverse?!!point&&c.zones.some(z=>hit(z,point)):!!value.trim()&&names(c.p).some(v=>norm(v)===norm(value))
+ const reason=ok?'命中候選':timeout?'逾時':reverse?point?'未命中建議區域':'未點選':value?'名稱不符':'未作答'
+ return {id:c.p.id,label:names(c.p).join(' / '),course:c.p.courseId,unit:c.s.unitName,sha:c.s.sha256,updated:c.p.updatedAt,value,point,seconds,reason,ok,reverse}
+}

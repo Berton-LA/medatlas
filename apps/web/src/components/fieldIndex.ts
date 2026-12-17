@@ -18,6 +18,8 @@ const cache=new Dexie('MedAtlasFieldCache')
 cache.version(1).stores({entries:'key',views:'key,parent',history:'key,owner'})
 type Audit=ReturnType<typeof texture>&{key:string;hash:string;width:number;height:number;tips:XY[];before:string;after:string;oldCount:number;oldArea:number;oldHits:number;hits:number;masks:Rect[];area:number;ready:boolean;grade:boolean;rescued:boolean;oldReady:boolean;targets:number;failed?:boolean;time:number}
 export type Indexed={s:Spec;a:Audit;cached:boolean}
+cache.version(2).stores({ledger:'id,owner,kind'})
+export const ledger=cache.table<import('../engines/studio').Log,string>('ledger')
 const entries=cache.table<Audit,string>('entries')
 type Change={id:string;before:string;after:string;sha:string;date:string}
 const history=cache.table<{key:string;owner:string;changes:Change[]},string>('history')

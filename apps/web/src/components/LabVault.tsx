@@ -4,11 +4,15 @@ import {archiveLab,unpackLab,rehearse,restoreLab} from '../engines/labVault'
 
 export function LabVault(){
  const [busy,lock]=useState(false),[msg,report]=useState(''),[file,choose]=useState<File>(),[read,count]=useState(0)
- async function run(mode:'archive'|'verify'|'restore'){
+ async function run(mode:'archive'|'verify'|'restore'|'self'){
   lock(true);count(0);report('處理中，請保持開啟')
   try{
    const update=(i:number)=>{if(i%10===0)count(i)}
-   if(mode==='archive'){
+   if(mode==='self'){
+    const {blob}=await archiveLab(db,update)
+    const n=await rehearse(await unpackLab(blob,update))
+    report('自動隔離還原通過 · 七表 '+n.join(' / '))
+   }else if(mode==='archive'){
     const {blob,counts,images}=await archiveLab(db,update)
     const a=document.createElement('a')
     a.href=URL.createObjectURL(blob);a.download='MedAtlas-private-lab-'+Date.now()+'.zip'
@@ -26,9 +30,10 @@ export function LabVault(){
   }catch(e){report(e instanceof Error?e.message:'操作失敗')}finally{lock(false)}
  }
  return <main className="main-content"><section className="card stack-md pin-desk">
- <div className="chooser"><h2>私人跑台備份</h2><a href="?audit=finish">已核答案快轉</a><a href="?audit=library">圖庫清冊</a></div>
+ <div className="chooser"><h2>私人跑台備份</h2><a href="?audit=studio">構造練習與核對</a><a href="?audit=finish">已核答案快轉</a><a href="?audit=library">圖庫清冊</a></div>
  <p>包含原圖、圖上標註、延伸標記、跑台原題、成績、複習、課程及離線包清單。另存的智慧遮字工作區與一般題庫請用原備份功能。檔案未加密，請存放於本人私人裝置，切勿公開。</p>
  <button disabled={busy} onClick={()=>void run('archive')}>下載含原圖的私人 ZIP</button>
+ <button disabled={busy} onClick={()=>void run('self')}>重新打包並隔離驗證七表</button>
  <label>選取本人跑台備份 <input type="file" disabled={busy} accept=".zip" onChange={e=>choose(e.target.files?.[0])}/></label>
  <button disabled={busy||!file} onClick={()=>void run('verify')}>隔離還原測試，不更動日用圖庫</button>
  <p role="status">{msg} {busy&&read>0?read:''}</p>

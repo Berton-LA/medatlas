@@ -69,6 +69,7 @@ import {write as keepSheet} from './engines/coach'
 import {SmartExam} from './components/SmartExam'
 import {BlindDesk} from './components/BlindDesk'
 import {launchPage,takeJump} from './engines/returnPage'
+import {Studio} from './components/Studio'
 import {LabVault} from './components/LabVault'
 import {FinishPins} from './components/FinishPins'
 import {LecturePacket} from './components/LecturePacket'
@@ -538,6 +539,7 @@ export default function App() {
   if(!lock.formal&&!lock.error&&new URLSearchParams(location.search).get('unit')==='TODAY')return <Today {...learning}/>
   if(!lock.formal&&!lock.error&&new URLSearchParams(location.search).get('unit')==='OSPE')return <SmartExam device={settings.deviceId} go={launchPage}/>
   if(!lock.formal&&!lock.error&&new URLSearchParams(location.search).get('audit')==='blind')return <main className="field"><a href="?unit=OSPE">智慧跑台</a><BlindDesk/></main>
+  if(!lock.formal&&!lock.error&&new URLSearchParams(location.search).get('audit')==='studio')return <Studio/>
   if(!lock.formal&&!lock.error&&new URLSearchParams(location.search).get('audit')==='vault')return <LabVault/>
   if(!lock.formal&&!lock.error&&new URLSearchParams(location.search).get('audit')==='finish')return <FinishPins/>
   if(!lock.formal&&!lock.error&&new URLSearchParams(location.search).get('audit')==='packet')return <LecturePacket/>
@@ -629,7 +631,7 @@ export default function App() {
          device={settings.deviceId} jump={readAt} play={openMedia} question={q=>{toBank({page:2,cardQuestion:q.id});setTab('qbank')}}/>}
         {lock.error||lock.formal&&!['qbank','sync'].includes(tab)?<section className="card">測驗尚未結束或無法確認狀態，暫停閱讀教材與解析。<button onClick={()=>setTab('qbank')}>回到題庫</button></section>:<>
         {tab==='home'&&!lock.formal&&<TodayEntry {...learning}/>}
-        {(tab==='home'||tab==='lab_center')&&<><a href="?unit=OSPE">智慧跑台</a> · <a href="?audit=finish">已核答案快轉</a>　<a href="?audit=packet">教材定位候選</a>　<a href="?audit=library">圖庫清冊</a> · <a href="?audit=gallery&quick=1" target="_blank" rel="noreferrer">優先核對</a> · <a href="?audit=gallery" target="_blank" rel="noreferrer">查本機圖庫可計分題數</a></>}
+        {(tab==='home'||tab==='lab_center')&&<><a href="?audit=studio">構造練習與核對</a> · <a href="?unit=OSPE">智慧跑台</a> · <a href="?audit=finish">已核答案快轉</a>　<a href="?audit=packet">教材定位候選</a>　<a href="?audit=library">圖庫清冊</a> · <a href="?audit=gallery&quick=1" target="_blank" rel="noreferrer">優先核對</a> · <a href="?audit=gallery" target="_blank" rel="noreferrer">查本機圖庫可計分題數</a></>}
         {tab==='qbank'&&!lock.formal&&<ContinueInf open={enterUnit}/>}
         {(tab==='home'||tab==='courses')&&<UnitEntry open={enterUnit}/>}
         {unitOrigin&&(tab==='reader'||tab==='media')&&<button className="btn" onClick={enterUnit}>返回 BINF · {concept} 原題</button>}

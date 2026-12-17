@@ -24,7 +24,7 @@ export function FinishPins(){
  },[scope,current])
  return <main className="main-content"><section className="card stack-md pin-desk">
  <div className="chooser"><h2>已核答案 · 最後圖面核對</h2>
- <a href="?audit=vault">含原圖備份</a><a href="?audit=gallery&quick=1">完整編輯與修框</a><a href="?audit=packet">教材候選</a><a href="?audit=library">圖庫清冊</a></div>
+ <a href="?audit=studio">構造練習與核對</a><a href="?audit=vault">含原圖備份</a><a href="?audit=gallery&quick=1">完整編輯與修框</a><a href="?audit=packet">教材候選</a><a href="?audit=library">圖庫清冊</a></div>
  {items?.map((r,i)=><button key={r.name} disabled={busy||i===index} onClick={()=>{load(undefined);say('');go(i)}}>{r.name}</button>)}
  {error?<p role="alert">{error}</p>:page&&current?<Sheet key={current.key} name={current.name} page={page} busy={busy} lock={lock}/>:items&&!items.length?
  <p>沒有僅待舊標字與箭頭核對的圖版。<a href="?unit=OSPE">開啟智慧跑台</a>，或到完整編輯檢查其餘阻擋。</p>:<p>正在檢查已核答圖版…</p>}

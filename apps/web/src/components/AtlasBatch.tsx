@@ -7,8 +7,8 @@ import {TissuePanel} from './TissuePanel'
 import {Audit} from './AtlasAudit'
 import {db} from '../db/medatlasDb'
 
-export function Batch({jump,reload,images,course,chosen,active,filtered,results,change,attempts,formal,pending,ai,go}:{
- jump:(s:Spec,id:string)=>void;reload:()=>Promise<void>;images:Spec[];course:Spec['courseId'];chosen:string[];active?:Spec;filtered:Spec[];results:Analysis[];change:(a:Analysis)=>void;attempts:Attempt[];formal:Item[];pending:Target[];ai:number;go:()=>void}){
+export function Batch({integrate,jump,reload,images,course,chosen,active,filtered,results,change,attempts,formal,pending,ai,go}:{
+ integrate?:()=>Promise<void>;jump:(s:Spec,id:string)=>void;reload:()=>Promise<void>;images:Spec[];course:Spec['courseId'];chosen:string[];active?:Spec;filtered:Spec[];results:Analysis[];change:(a:Analysis)=>void;attempts:Attempt[];formal:Item[];pending:Target[];ai:number;go:()=>void}){
  const scope=partition(course)
  const [job,set]=useState<Queue>(),[model,pick]=useState<LocalModel>('qwen3-vl:2b'),[detail,mode]=useState(true)
  const [range,choose]=useState(chosen.length?'已勾選':'本張'),[filter,limit]=useState('尚未處理'),[night,schedule]=useState('')
@@ -47,7 +47,18 @@ export function Batch({jump,reload,images,course,chosen,active,filtered,results,
    }
     q.at=undefined
     tell('檢查本機 11435…')
-    const digest=await modelVersion(q.model,signal)
+    const connect=async()=>{
+     for(let i=0;;i++){
+      try{return await modelVersion(q.model,AbortSignal.any([signal,AbortSignal.timeout(15000)]))}
+      catch(e){
+       if(signal.aborted||i>=2||/版本|視覺|權限|拒絕|中止/.test(String(e)))throw e
+       tell('暫時離線，準備重連 '+(i+1)+' / 2')
+       await new Promise(r=>setTimeout(r,(i+1)*1800))
+       signal.throwIfAborted()
+      }
+     }
+    }
+    const digest=await connect()
     tell('已連線 · '+q.model+' · '+digest.slice(0,10))
     for(const id of q.ids){
      if(q.done.includes(id)||q.failed.includes(id))continue
@@ -68,6 +79,7 @@ export function Batch({jump,reload,images,course,chosen,active,filtered,results,
      await persist()
      if(q.failed.length>=3&&!q.done.length)throw Error('連續失敗，請先檢查模型與圖片')
     }
+    if(integrate&&!signal.aborted)await integrate()
     tell('本輪完成 · '+q.model+' · '+q.done.length+' 張完成，'+q.failed.length+' 張失敗')
    }
    if(navigator.locks)await navigator.locks.request('medatlas-local-scan',{ifAvailable:true},async l=>{if(!l)throw Error('其他分頁正在分析');await work()})
@@ -104,7 +116,7 @@ export function Batch({jump,reload,images,course,chosen,active,filtered,results,
   <output>{status} {current}</output>
   {job&&<><progress value={job.done.length+job.failed.length} max={job.ids.length||1}/><div>{job.model} · 總計 {job.ids.length} · 完成 {job.done.length} · 失敗 {job.failed.length} · 執行中 {Number(!!current)} · 等待 {Math.max(0,count-Number(!!current))} · 平均 {avg?Math.round(avg)+' 秒':'—'} · 預估剩餘 {avg?Math.ceil(avg*count/60)+' 分鐘':'—'} {job.at&&job.at>when?'預約 '+new Date(job.at).toLocaleString():''}</div>
    {job.last&&<p>{job.last}。確認本機服務、影像版本與記憶體後重試。</p>}</>}
-  <div>本科已完成 {results.filter(a=>a.complete).length} 張 · 原始候選 {results.reduce((n,a)=>n+a.targets.length,0)} 點 · 待核 {pending.length} · AI 可練 {ai} · 正式圖像考點 {formal.length}</div>
+  <div>本科已完成 {results.filter(a=>a.complete).length} 張 · 原始候選 {results.reduce((n,a)=>n+a.targets.length,0)} 點 · 待核 {pending.length} · 同模型候選 {ai} · 正式圖像考點 {formal.length}</div>
   {results.filter(a=>a.error).map(a=><small key={a.id}>{images.find(s=>s.id===a.specimenId)?.sourceMaterialTitle}　{a.error}</small>)}
  </section>
 }

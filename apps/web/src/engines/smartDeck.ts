@@ -60,7 +60,7 @@ export function smartPool(pool:Item[],course:Course,unit:string,mode:Mode,attemp
  return set
 }
 export function selectDeck(input:Station[],mode:Mode,count:number,attempts:Attempt[],ratio=0){
- const n=Math.min(input.length,Math.min(10,Math.max(1,Math.floor(count)||1)))
+ const n=Math.min(input.length,Math.min(20,Math.max(1,Math.floor(count)||1)))
  const priority=mode==='weak'||mode==='wrong'?'weak':'random'
  const order=choose(input,Math.min(input.length,Math.max(n*4,48)),priority,attempts.filter(a=>stratify(a)!=='單元分類'),[])
  if(mode==='all'){
