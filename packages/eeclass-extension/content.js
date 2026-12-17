@@ -92,6 +92,8 @@ function trackedPage(){
  if(isLoginOrAuthExpiredPage())return {status:'auth_required'}
  if(isForbiddenModulePage()||location.origin!=='https://eclass.ndmutsgh.edu.tw')return {status:'excluded'}
  const shown=a=>a.getClientRects().length&&!a.closest('[hidden],[aria-hidden=true],.disabled,[aria-disabled=true]')&&getComputedStyle(a).visibility!=='hidden'
+ const nav=performance.getEntriesByType('navigation')[0]
+ if(nav?.responseStatus!==200||/too many requests|rate limit|access denied|429|403|請求過於頻繁|存取遭拒|驗證碼/i.test(document.title+' '+(document.querySelector('h1')?.innerText||''))||document.querySelector('iframe[src*="captcha"]'))return {status:'blocked'}
  const clean=t=>/https?:|token=|bearer |signature=/i.test(t||'')?'':(t||'').trim().slice(0,150)
  const links=[...document.querySelectorAll('a[href]')].filter(a=>shown(a)&&a.origin===location.origin&&!a.username&&!a.password)
  if(/^\/dashboard\/?$/.test(location.pathname)){
@@ -110,7 +112,7 @@ function trackedPage(){
    const el=a.closest('tr,li,[data-lesson]')||a
    const title=clean(a.innerText||a.title)
    if(!title||/作業|測驗|成績|問卷|名單|繳交/.test(title))continue
-   list.set(a.pathname,{safePageUrl:a.origin+a.pathname,title,updated:clean(el.dataset.updated||el.querySelector('time')?.dateTime),teacher:clean(el.dataset.teacher)})
+   list.set(a.pathname,{safePageUrl:a.origin+a.pathname,title,documentHint:!!el.querySelector('img[src*="pdf"],[class*="pdf"]')||/簡報|講義|pdf/i.test(title),updated:clean(el.dataset.updated||el.querySelector('time')?.dateTime),teacher:clean(el.dataset.teacher)})
   }
   return {status:'list',items:[...list.values()]}
  }
@@ -129,6 +131,7 @@ function trackedPage(){
   const id='doc_'+doc+'_'+ext+'_'+(a.pathname.match(/\/(\d+)\/?$/)?.[1]||'main')
   if(!items.some(x=>x.itemId===id))items.push({itemId:id,fileName:clean(a.download)||'document.'+ext,ext,downloadUrl:a.href})
  }
+ if(!items.length&&!video&&!document.querySelector('iframe,embed,object,.view-only,[data-downloadable=false]'))return {status:'unknown'}
  return {status:'detail',items,duration:Number.isFinite(video?.duration)?video.duration:undefined}
 }
 chrome.runtime.onMessage.addListener((msg,sender,reply)=>{

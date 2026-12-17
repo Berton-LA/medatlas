@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MedAtlas ee-class 教材同步助手（個人專用）",
-  "version": "35.5.0",
+  "version": "35.5.1",
   "minimum_chrome_version": "116",
   "optional_permissions": [
     "tabCapture"

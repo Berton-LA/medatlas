@@ -63,7 +63,8 @@
   <p class="sub">僅限已勾選課程之可見教材；不觸碰帳密、Cookie 或成績。</p>
 
   <div class="card">
-    <div><strong>目前排程：</strong> <select id="frequency"><option value="daily_07_19">台灣 07:00、19:00</option><option value="2">每 2 小時</option><option value="4">每 4 小時</option><option value="6">每 6 小時</option><option value="startup">僅 Chrome 啟動</option><option value="weekly">每週</option><option value="off">暫停背景同步</option></select>
+    <div><strong>目前排程：</strong> <select id="frequency"><option value="low">低頻 · 每日 07:00（台灣）</option><option value="daily_07_19">台灣 07:00、19:00</option><option value="6">每 6 小時</option><option value="startup">僅 Chrome 啟動</option><option value="weekly">每週</option><option value="off">暫停背景同步</option></select><p>每輪一門課、一項教材，至少間隔 6 小時。異常自動暫停。</p>
+<input id="materialUrl" placeholder="貼上 ee-class 上課教材網址"><input id="courseLabel" placeholder="課程名稱"><button id="trackUrl">追蹤此教材頁</button>
 <p id="health"></p><p id="next"></p><a href="https://eclass.ndmutsgh.edu.tw/dashboard" target="_blank">登入並開啟我的課程</a>
 <button id="discover">辨識目前學期的可見課程</button><div id="choices"></div></div>
     <button id="btnAddCurrentCourse">將目前開啟的課程頁加入勾選清單</button>

@@ -100,9 +100,10 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms))
 async function scheduleDefaultAlarms(){
  for(const n of [ALARM_MORNING,ALARM_EVENING])await chrome.alarms.clear(n)
  await chrome.alarms.clear('continue')
- const {scheduleMode:m='daily_07_19'}=await store.get('scheduleMode')
+ const {scheduleMode:m='low'}=await store.get('scheduleMode')
+ if(m==='low')return chrome.alarms.create(ALARM_MORNING,{when:nextTaipeiTimeMs(7),periodInMinutes:1440})
  if(m==='off'||m==='startup')return
- if(['2','4','6'].includes(m))return chrome.alarms.create(ALARM_MORNING,{periodInMinutes:Number(m)*60})
+ if(m==='6')return chrome.alarms.create(ALARM_MORNING,{periodInMinutes:360})
  await chrome.alarms.create(ALARM_MORNING,{when:nextTaipeiTimeMs(7),periodInMinutes:m==='weekly'?10080:1440})
  if(m!=='weekly')await chrome.alarms.create(ALARM_EVENING,{when:nextTaipeiTimeMs(19),periodInMinutes:1440})
 }
@@ -169,19 +170,34 @@ async function collect(course,item){
  }
  return finish(job)
 }
+async function halt(){
+ await store.set({scheduleMode:'off',halted:true})
+ await scheduleDefaultAlarms()
+}
+function unchanged(prev,entry){
+ return !!prev&&prev.title===entry.title&&prev.updated===entry.updated
+}
+async function pace(c,mode){
+ await delay(12000)
+ const s=await store.get(['selectedCourses','scheduleMode','halted'])
+ if(s.halted||s.scheduleMode!==mode||!s.selectedCourses.some(x=>x.id===c.id))throw Error('paused')
+}
 let busy=false
 async function sync(reason){
  if(busy)return {ok:false,message:'已有工作執行中'}
  busy=true
  try{
-  const {selectedCourses=[],pendingJob,scheduleMode,history=[]}=await store.get(['selectedCourses','pendingJob','scheduleMode','history'])
+  const {selectedCourses=[],pendingJob,scheduleMode,history=[],halted,lastAttempt=0,cursor=0}=await store.get(['selectedCourses','pendingJob','scheduleMode','history','halted','lastAttempt','cursor'])
+  if(halted)return {ok:false,message:'異常已停止。核對後請重新選擇排程'}
+  if(reason==='startup'&&scheduleMode!=='startup')return {ok:true}
   if(scheduleMode==='off'&&reason!=='manual')return {ok:false,message:'已暫停'}
   if(pendingJob){
    if(!selectedCourses.some(c=>c.id===pendingJob.course.id)){await store.remove('pendingJob');return {ok:false,message:'已停止追蹤'}}
    try{
-    if(!await finish(pendingJob))return {ok:false,message:'下載尚未完成'}
+    if(!await finish(pendingJob))throw Error('timeout')
     if(pendingJob.last)await store.set({['seen:'+pendingJob.course.id+':'+pendingJob.item.safePageUrl]:{at:Date.now(),title:pendingJob.item.title,updated:pendingJob.item.updated}})
    }catch{
+    await halt()
     await updateCourseState(pendingJob.course.id,{status:'failed',lastError:'下載或匯入未確認'})
     const [d]=await chrome.downloads.search({id:pendingJob.id})
     if(!validDownload(d)||pendingJob.retry)await store.remove('pendingJob')
@@ -189,53 +205,66 @@ async function sync(reason){
     return {ok:false,message:'請確認本機助手及檔案'}
    }
   }
-  if(reason==='resume'&&pendingJob)await chrome.alarms.create('continue',{delayInMinutes:5})
+  if(pendingJob)return {ok:true,message:'本機驗證完成'}
   if(reason==='resume'||!selectedCourses.length)return {ok:true,message:'無待恢復項目'}
+  if(Date.now()-lastAttempt<6*3600000)return {ok:false,message:'兩次同步至少相隔 6 小時'}
   await worker({type:'HEALTH'})
+  await store.set({lastAttempt:Date.now(),cursor:(cursor+1)%selectedCourses.length})
   const summary=[]
-  for(const c of selectedCourses){
+  for(const c of [selectedCourses[cursor%selectedCourses.length]]){
    const counts={new:0,updated:0,unchanged:0,viewOnly:0}
    let current=''
    try{
     if(!/^[a-zA-Z0-9_-]{1,96}$/.test(c.id))throw Error('invalid')
     const list=await scan(c.materialsPageUrl)
+    if(list?.status==='blocked')throw Error('blocked')
     if(list?.status==='auth_required')throw Error('auth')
     if(list?.status!=='list'||!list.items.length)throw Error('empty')
     await updateCourseState(c.id,{status:'discovered',lastScanAt:stamp(),itemCount:list.items.length,lastError:null})
     let left=0,used=0
-    for(const entry of list.items){
+    for(const entry of list.items.sort((a,b)=>Number(b.documentHint)-Number(a.documentHint))){
      const cache='seen:'+c.id+':'+entry.safePageUrl
      const prev=(await store.get(cache))[cache]
-     if(prev&&prev.title===entry.title&&prev.updated===entry.updated&&Date.now()-prev.at<(reason==='manual'?300000:86400000))continue
-     if(used++>=8){left++;continue}
+     if(unchanged(prev,entry))continue
+     if(used++>=1){left++;continue}
      if(!(await store.get('selectedCourses')).selectedCourses.some(x=>x.id===c.id))break
      current=entry.title
+     await pace(c,scheduleMode)
      const detail=await scan(entry.safePageUrl)
+     if(detail?.status==='blocked')throw Error('blocked')
      if(detail?.status==='auth_required')throw Error('auth')
      if(detail?.status!=='detail')throw Error('excluded')
      const tasks=detail.items.length?detail.items:[{viewOnly:true,itemId:'doc_'+entry.safePageUrl.split('/').pop()+'_view'}]
-     for(const t of tasks){
-      const r=await collect(c,{...entry,...t,last:t===tasks.at(-1),duration:detail.duration,semester:c.semester})
-      if(!r){await chrome.alarms.create('continue',{delayInMinutes:5});return {ok:false,message:'下載中，完成後自動驗證'}}
+     const doneKey='parts:'+c.id+':'+entry.safePageUrl
+     const parts=(await store.get(doneKey))[doneKey]
+     const done=unchanged(parts,entry)?parts.ids:[]
+     const remaining=tasks.filter(t=>!done.includes(t.itemId))
+     for(const t of remaining.slice(0,1)){
+      if(!t.viewOnly)await pace(c,scheduleMode)
+      const r=await collect(c,{...entry,...t,last:remaining.length===1,duration:detail.duration,semester:c.semester})
+      if(!r)throw Error('timeout')
+      await store.set({[doneKey]:{title:entry.title,updated:entry.updated,ids:[...done,t.itemId]}})
       if(t.viewOnly)counts.viewOnly++
       counts[r.change]++
      }
+     if(remaining.length>1){left++;continue}
      await store.set({[cache]:{at:Date.now(),title:entry.title,updated:entry.updated}})
     }
     const status=left?'queued':'ready'
     await updateCourseState(c.id,{status,counts,left,lastRunAt:stamp()})
-    if(left&&scheduleMode!=='off')await chrome.alarms.create('continue',{delayInMinutes:5})
+
     summary.push({id:c.id,status,counts,left})
    }catch(e){
+    await halt()
     const status=e.message==='auth'?'auth_required':'failed'
-    await updateCourseState(c.id,{status,counts,lastRunAt:stamp(),lastError:status==='auth_required'?'請重新登入':current+' · 未完成，請核對下載及助手'})
+    await updateCourseState(c.id,{status,counts,lastRunAt:stamp(),lastError:e.message==='blocked'?'平台異常或限流，已停排程':status==='auth_required'?'請重新登入':current+' · 未完成，請核對下載及助手'})
     summary.push({id:c.id,status})
     break
    }
   }
   await store.set({history:[{time:stamp(),reason,summary},...history].slice(0,30)})
-  return {ok:summary.every(s=>s.status==='ready'),summary}
- }catch{return {ok:false,message:'本機助手未回應或未完成驗證'}}
+  return {ok:summary.every(s=>['ready','queued'].includes(s.status)),summary}
+ }catch{await halt();return {ok:false,message:'本機助手未回應或未完成驗證'}}
  finally{busy=false}
 }
 chrome.runtime.onInstalled.addListener(()=>scheduleDefaultAlarms())
@@ -249,7 +278,7 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
  if(s.id!==chrome.runtime.id||s.url!==chrome.runtime.getURL('popup.html'))return
  if(m.type==='RUN_SYNC_NOW'){sync('manual').then(reply);return true}
  if(m.type==='UPDATE_SCHEDULE'){
-  store.set({scheduleMode:m.scheduleMode}).then(scheduleDefaultAlarms).then(()=>reply({ok:true}))
+  store.set({scheduleMode:m.scheduleMode,halted:false}).then(scheduleDefaultAlarms).then(()=>reply({ok:true}))
   return true
  }
 })

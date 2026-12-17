@@ -9,7 +9,7 @@ function setup(){
  alarms:{onAlarm:events},downloads:{onChanged:events},storage:{local:{
  get:async()=>state,set:async data=>Object.assign(state,data),remove:async k=>delete state[k]
  }}}
- const api=vm.runInNewContext(source+';({finish,validDownload,nextTaipeiTimeMs})',{chrome,URL,setTimeout})
+ const api=vm.runInNewContext(source+';({finish,validDownload,nextTaipeiTimeMs,sync,unchanged})',{chrome,URL,setTimeout:fn=>fn()})
  return {api,state,chrome}
 }
 const d={state:'complete',exists:true,fileSize:16,bytesReceived:16,filename:'a.pdf'}
@@ -36,4 +36,32 @@ test('native reject or wrong receipt never advances import time or cross-device 
 test('Taipei alarms cross UTC midnight',()=>{
  const {api}=setup()
  assert.equal(new Date(api.nextTaipeiTimeMs(7,0,Date.parse('2026-12-17T22:59:00Z'))).toISOString(),'2026-12-17T23:00:00.000Z')
+})
+test('skip identical metadata regardless of age, accept changed versions',()=>{
+ const {api}=setup(),item={title:'slide',updated:'1'}
+ assert.equal(api.unchanged({...item,at:1},item),true)
+ assert.equal(api.unchanged(item,{...item,updated:'2'}),false)
+ assert.equal(api.unchanged(undefined,item),false)
+})
+test('blocked response stops all courses and persists across alarms',async()=>{
+ const {api,state,chrome}=setup()
+ const url='https://eclass.ndmutsgh.edu.tw/course/material/1'
+ state.selectedCourses=['a','b'].map(id=>({id,materialsPageUrl:url}))
+ state.scheduleMode='low'
+ let calls=0
+ chrome.runtime.sendNativeMessage=(_h,_m,cb)=>cb({ok:true,version:'35.5.0'})
+ chrome.alarms.clear=async()=>true
+ chrome.tabs={create:async()=>({id:++calls}),get:async()=>({status:'complete',url}),remove:async()=>{},sendMessage:async()=>({status:'blocked'})}
+ await Promise.all([api.sync('manual'),api.sync('manual')])
+ assert.equal(state.scheduleMode,'off')
+ assert.equal(state.halted,true)
+ state.lastAttempt=0
+ await api.sync('alarm')
+ assert.equal(calls,1)
+})
+test('manual runs respect the global six-hour minimum',async()=>{
+ const {api,state}=setup()
+ state.lastAttempt=Date.now()
+ state.selectedCourses=[{id:'a'}]
+ assert.match((await api.sync('manual')).message,/6/)
 })

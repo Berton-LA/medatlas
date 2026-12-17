@@ -1,3 +1,4 @@
+import {exchangeBooks} from '../engines/bookDrive'
 import {sprint} from '../engines/bookSprint'
 import {useEffect,useMemo,useState} from 'react'
 import Dexie from 'dexie'
@@ -27,6 +28,22 @@ export function Library({ctx}:{ctx:UnitProps}){
  const [history,load]=useState<Book[]>([]),[files,select]=useState<File[]>([]),[ids,pick]=useState<string[]>([])
  const [title,name]=useState(''),[parts,set]=useState<Passage[]>([]),[i,go]=useState(0),[msg,say]=useState('')
  const [job,run]=useState<AbortController>(),[mode,read]=useState(0),[term,search]=useState('')
+ const [phrase,findText]=useState('')
+ const [sending,send]=useState(false)
+ async function transfer(book?:Book){
+  if(sending)return
+  send(true);say('正在核對私人 Drive…')
+  try{
+   say(await exchangeBooks(account,async b=>{
+    if(owner()!==account)throw Error('帳號已切換')
+    await shelf.transaction('rw',books,async()=>{
+     const prior=await books.get(b.id)
+     if(!prior)await books.add(b)
+     else if(JSON.stringify(prior)!==JSON.stringify(b))throw Error('版本衝突，保留兩端資料，未覆寫')
+    })
+   },book))
+  }catch(e){say(String(e))}finally{send(false)}
+ }
  const [limit,cap]=useState(10)
  const [source,base]=useState('')
  useEffect(()=>{let live=true;const sub=Dexie.liveQuery(()=>books.where('account').equals(account).reverse().sortBy('time')).subscribe({next:v=>{if(live)load(v)},error:()=>say('私人書庫無法開啟')});return()=>{live=false;sub.unsubscribe()}},[account])
@@ -85,7 +102,7 @@ export function Library({ctx}:{ctx:UnitProps}){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));a.download='私人章節.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
  }
  return <article id="library" className="card stack-sm" style={{overflowWrap:'anywhere',lineHeight:1.8}}>
- <h2>私人電子書庫</h2><small>僅存在這台裝置的目前瀏覽器。請只使用可另存的授權教材。原文摘錄不經雲端或模型。</small>
+ <h2>私人電子書庫</h2><small>預設存在這台裝置的目前瀏覽器。請只使用可另存的授權教材。原文摘錄在本機產生。</small>
  <details open={history.length===0}><summary>從教材建立或更新章節</summary>
  <p>重新整理將用本次選取的完整來源取代草稿，保留相同段落註記。請先儲存未完成的版本。</p>
  <input style={{maxWidth:'100%'}} type="file" multiple accept=".txt,.md,.markdown,.docx,.vtt,.srt" onChange={e=>select(Array.from(e.target.files||[]))}/>
@@ -93,12 +110,18 @@ export function Library({ctx}:{ctx:UnitProps}){
  {available.map(m=><div key={m.id}><label><input type="checkbox" checked={ids.includes(m.id)} onChange={e=>pick(e.target.checked?[...ids,m.id]:ids.filter(k=>k!==m.id))}/>{m.title}</label></div>)}
  <button disabled={!!job||!(files.length+ids.length)} onClick={()=>void build()}>從選取來源生成</button>{job&&<button onClick={()=>job.abort()}>取消</button>}</details>
  <AutoShelf compact/><output aria-live="polite">{msg}</output>
+ <details><summary>私人 Drive · 跨裝置章節</summary>
+ <p>僅上傳選定的已儲存版本，包含原文、來源和註記。請確認有權另存，並在另一裝置使用相同帳號接收。</p>
+ <div className="chooser"><button disabled={sending} onClick={()=>void transfer()}>接收私人 Drive 章節</button>
+ {old&&<button disabled={sending} onClick={()=>void transfer(old)}>上傳已儲存版本「{old.title}」</button>}</div></details>
  {history.length>0&&<details><summary>離線章節與版本紀錄 · {history.length}</summary>{history.map(b=><div key={b.id}><button disabled={!!job} onClick={()=>open(b)}>{b.title} · {new Date(b.time).toLocaleString()} · {b.parts.length} 段</button></div>)}</details>}
  {part&&<fieldset disabled={!!job} style={{minWidth:0,border:0,padding:0}}>
  <label>章名 <input value={title} onChange={e=>name(e.target.value)}/></label>
  <div className="chooser"><button disabled={!title.trim()} onClick={()=>void publish()}>儲存私人版本</button><button onClick={download}>下載離線文字</button></div>
  {old&&<small>相對載入版本，新增 {parts.filter(p=>!old.parts.some(x=>x.id===p.id)).length} 段，移除 {old.parts.filter(p=>!parts.some(x=>x.id===p.id)).length} 段</small>}
  <div className="chooser">{['詳細原文','核心首句','衝刺註記','極速回憶'].map((m,n)=><button key={m} aria-pressed={n===mode} onClick={()=>read(n)}>{m}</button>)}</div>
+ <label>搜尋本章原文、字幕或筆記 <input type="search" value={phrase} onChange={e=>findText(e.target.value)}/></label>
+ {phrase.trim()&&<div className="chooser">{parts.map((p,n)=>({p,n})).filter(({p})=>(p.original+' '+p.note).toLowerCase().includes(phrase.trim().toLowerCase())).map(({p,n})=><button key={p.id} onClick={()=>{go(n);read(0);search('')}}>{n+1} · {p.refs[0]?.at} · {p.original.slice(0,32)}</button>)}</div>}
  <select aria-label="段落目錄" style={{maxWidth:'100%'}} value={i} onChange={e=>{go(+e.target.value);search('')}}>{parts.map((p,n)=><option key={p.id} value={n}>{n+1} · {p.original.slice(0,36)}</option>)}</select>
  <section key={part.id+mode}>
  {mode===3?<details><summary>試著接續「{part.original.slice(0,8)}…」</summary><p>{part.original}</p></details>:<p style={{whiteSpace:'pre-wrap'}}>{mode===0?part.original:mode===1?part.original.split(/(?<=[。！？.])\s*|\n/)[0]:part.note||'此段尚無衝刺註記'}</p>}
@@ -157,7 +180,8 @@ export function AutoShelf({compact=false}:{compact?:boolean}){
      if(!await books.get(bid)){
       const pages=(await request(id,row.entry)).result as Extract[]
       if(pages.some(p=>p.text.trim())){
-       const parts=await compose(pages.map((p,n)=>({text:p.text,ref:{material,title:row.title,version:row.sha!,at:p.page?'頁 '+p.page:p.cue?'字幕 '+p.cue+' · '+p.seconds+' 秒 '+(p.candidate?' · '+p.candidate+'（待核對）':''):'段落 '+(n+1)}})))
+       const previous=(await books.where('account').equals(account).reverse().sortBy('time')).find(b=>b.parts.some(p=>p.refs.some(r=>r.material===material)))
+       const parts=await compose(pages.map((p,n)=>({text:p.text,ref:{material,title:row.title,version:row.sha!,at:p.page?'頁 '+p.page:p.cue?'字幕 '+p.cue+' · '+p.seconds+' 秒 '+(p.candidate?' · '+p.candidate+'（待核對）':''):'段落 '+(n+1)}})),previous?.parts)
        if(!alive||owner()!==account)return
 
        if(!await books.get(bid))await books.add({id:bid,account,time:Date.parse(row.created),title:row.courseName+' · '+row.title+' v'+row.version,parts})

@@ -16,3 +16,16 @@ it('rejects empty or cancelled drafts',async()=>{
  await expect(compose([])).rejects.toThrow()
  await expect(compose([{ref,text:'abc'}],[],AbortSignal.abort())).rejects.toThrow()
 })
+import {unpackBook} from '../engines/bookDrive'
+import {hash} from '../engines/privateBook'
+it('validates private chapter integrity, owner, notes and sources',async()=>{
+ const parts=await compose([{ref,text:'sample'}])
+ parts[0].note='remember'
+ const raw=JSON.stringify({id:'chapter',account:'one',title:'x',time:1,parts})
+ const sha=await hash(raw)
+ expect((await unpackBook(raw,'one',sha)).parts[0].note).toBe('remember')
+ await expect(unpackBook(raw,'two',sha)).rejects.toThrow()
+ await expect(unpackBook(raw+' ','one',sha)).rejects.toThrow()
+ const broken=raw.replace('"refs":','"missing":')
+ await expect(unpackBook(broken,'one',await hash(broken))).rejects.toThrow()
+})

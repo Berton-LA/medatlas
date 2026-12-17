@@ -1,0 +1,69 @@
+import {fetchDriveAccountIdentity} from './driveMaterialLibrary'
+import {getExpectedMaterialAccountKey} from './driveAction'
+import {googleAuthManager} from './googleAuthManager'
+import {hash,type Book} from './privateBook'
+
+const limit=8*1024*1024
+const prefix='medatlas-private-book-v1-'
+const api='https://www.googleapis.com/drive/v3/files'
+export async function unpackBook(raw:string,account:string,digest:string):Promise<Book>{
+ const invalid=()=>{throw Error('私人章節驗證失敗')}
+ if(raw.length>limit||await hash(raw)!==digest)invalid()
+ const b=JSON.parse(raw) as Book
+ if(!b||b.account!==account||typeof b.id!=='string'||!b.id||b.id.length>512||typeof b.title!=='string'||!Number.isFinite(b.time)||
+ !Array.isArray(b.parts)||!b.parts.length||b.parts.length>20000)invalid()
+ for(const p of b.parts){
+  if(typeof p.original!=='string'||typeof p.note!=='string'||typeof p.verified!=='boolean'||typeof p.id!=='string'||
+   !Array.isArray(p.refs)||!p.refs.length||p.refs.some(r=>![r.material,r.at,r.title,r.version].every(x=>typeof x==='string')||(r.page!==undefined&&!Number.isSafeInteger(r.page))))invalid()
+ }
+ return b
+}
+
+// Immutable appData files, separate from the progress backup. Never overwrite either copy.
+export async function exchangeBooks(account:string,save:(book:Book)=>Promise<void>,upload?:Book){
+ const session=googleAuthManager.getValidToken('appdata')
+ if(!session||!account||['local','default_account'].includes(account)||getExpectedMaterialAccountKey()!==account)throw Error('請先連線私人 Drive 與教材帳號')
+ const who=await fetchDriveAccountIdentity({accessToken:session})
+ function check(){
+  if(who.accountKey!==account||getExpectedMaterialAccountKey()!==account||googleAuthManager.getValidToken('appdata')!==session)throw Error('請核對同步帳號')
+ }
+ async function send(url:string,body?:FormData){
+  check()
+  const res=await fetch(url,{method:body?'POST':'GET',body,redirect:'error',credentials:'omit',headers:{Authorization:'Bearer '+session}})
+  check()
+  if(!res.ok||Number(res.headers.get('content-length'))>limit)throw Error('Drive 無法完成，請核對連線與容量')
+  return res
+ }
+ const payload=upload?JSON.stringify(upload):''
+ const digest=await hash(payload)
+ if(upload){
+  if(new Blob([payload]).size>limit)throw Error('單章上限 8 MiB')
+  await unpackBook(payload,account,digest)
+ }
+ const query=upload?"name = '"+prefix+digest+".json'":"name contains '"+prefix+"'"
+ let page='',count=0
+ do{
+  const params=new URLSearchParams({spaces:'appDataFolder',q:'trashed = false and '+query,fields:'nextPageToken,files(id,name,size)',pageSize:'100'})
+  if(page)params.set('pageToken',page)
+  const list=await (await send(api+'?'+params)).json()
+  if(!Array.isArray(list.files))throw Error('清單不完整')
+  for(const f of list.files){
+   const sha=String(f.name).slice(prefix.length,-5)
+   if(!/^[a-f0-9]{64}$/.test(sha)||f.name!==prefix+sha+'.json'||!/^[\w-]+$/.test(f.id)||!(+f.size>0&&+f.size<=limit))throw Error('書庫檔案異常')
+   const book=await unpackBook(await (await send(api+'/'+f.id+'?alt=media')).text(),account,sha)
+   check()
+   if(upload){if(sha!==digest)throw Error('版本不符');return '雲端已有相同章節，已核對'}
+   await save(book);count++
+  }
+  page=list.nextPageToken||''
+ }while(page)
+ if(!upload)return '已核對私人 Drive 章節 '+count+' 筆，保留本機版本'
+ const body=new FormData()
+ body.append('metadata',new Blob([JSON.stringify({name:prefix+digest+'.json',parents:['appDataFolder']})],{type:'application/json'}))
+ body.append('file',new Blob([payload],{type:'application/json'}))
+ const {id}=await (await send('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',body)).json()
+ if(!id||!/^[\w-]+$/.test(id))throw Error('Drive 未確認檔案')
+ await unpackBook(await (await send(api+'/'+id+'?alt=media')).text(),account,digest)
+ check()
+ return '已上傳此版本並回讀核對，尚未確認第二裝置'
+}

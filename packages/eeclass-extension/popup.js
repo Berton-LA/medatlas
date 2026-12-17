@@ -64,13 +64,13 @@ document.getElementById('btnSyncNow').addEventListener('click', async () => {
   const output = document.getElementById('output');
   output.textContent = '同步中...';
   const result = await chrome.runtime.sendMessage({ type: 'RUN_SYNC_NOW' });
-  output.textContent = JSON.stringify(result, null, 2);
-  await renderCourses();
+  output.textContent = result.message||(result.ok?'本輪完成':'異常暫停，請核對課程狀態');
+  await settings();await renderCourses();
 });
 
 renderCourses();
 async function settings(){
- const {scheduleMode='daily_07_19',history=[]}=await chrome.storage.local.get(['scheduleMode','history'])
+ const {scheduleMode='low',history=[]}=await chrome.storage.local.get(['scheduleMode','history'])
  $('frequency').value=scheduleMode
  const next=(await chrome.alarms.getAll()).filter(a=>a.name.startsWith('medatlas-')||a.name==='continue').sort((a,b)=>a.scheduledTime-b.scheduledTime)[0]
  $('next').textContent='下次排程 '+(next?new Date(next.scheduledTime).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'}):'無定時工作')
@@ -114,3 +114,15 @@ void settings()
 chrome.storage.local.get('share').then(r=>$('share').checked=r.share===true)
 $('share').onchange=e=>chrome.storage.local.set({share:e.target.checked})
 $('libraryLink').onclick=()=>chrome.tabs.create({url:'https://berton-la.github.io/medatlas/?unit=BINF#eeclass-'+chrome.runtime.id})
+
+$('trackUrl').onclick=async()=>{
+ const url=$('materialUrl').value.trim(),name=$('courseLabel').value.trim()
+ if(!url.startsWith(ECLASS_ORIGIN+'/course/material/')||!/^\d+$/.test(url.slice((ECLASS_ORIGIN+'/course/material/').length))||!name||name.length>60){$('output').textContent='請貼上完整教材頁網址及課程名稱';return}
+ const {selectedCourses=[]}=await chrome.storage.local.get('selectedCourses')
+ if(!selectedCourses.some(x=>x.materialsPageUrl===url)){
+  selectedCourses.push({id:'course_material_'+url.split('/').pop(),materialsPageUrl:url,name})
+  await chrome.storage.local.set({selectedCourses})
+ }
+ $('materialUrl').value='';$('courseLabel').value=''
+ await renderCourses()
+}
