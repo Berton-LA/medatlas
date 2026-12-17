@@ -1,0 +1,100 @@
+import {useEffect,useMemo,useState} from 'react'
+import Dexie from 'dexie'
+import {owner} from '../engines/occlusion'
+import {compose,extract,type Book,type Passage,type Origin} from '../engines/privateBook'
+import {db} from '../db/medatlasDb'
+import {pagesOf,qText} from '../engines/pageEvidence'
+import {chapterBank} from '../engines/chapterBank'
+import {evaluateAnswer} from '../engines/scoringEngine'
+import type {Question} from '../types/models'
+import type {UnitProps} from './HostDefense'
+
+const shelf=new Dexie('MedAtlasPrivateChapters')
+shelf.version(1).stores({books:'id,account'})
+const books=shelf.table<Book,string>('books')
+function Quiz({q}:{q:Question}){
+ const [labels,mark]=useState<string[]>([]),[done,check]=useState(false)
+ return <details><summary>{q.yearSessionLabel} #{q.originalNumber} · 自測，不寫入正式成績</summary>
+ <p>{q.stem}</p>{q.imageDataUrl?.startsWith('data:image/')&&<img style={{maxWidth:'100%'}} src={q.imageDataUrl} alt="試題附圖"/>}
+ <div className="chooser">{q.options.map(o=><button disabled={done} key={o.optionId} aria-pressed={labels.includes(o.label)} onClick={()=>mark(labels.includes(o.label)?labels.filter(a=>a!==o.label):[...labels,o.label])}>{o.label} {o.text}</button>)}</div>
+ {!done?<button disabled={!labels.length} onClick={()=>check(true)}>核對答案</button>:<><p>{evaluateAnswer(q.scoringRule,labels).isCorrectForScore?'得分':'未得分'} · 採計 {q.scoringRule.acceptedOptionLabels.join(' / ')}</p>
+ {q.options.map(o=><p key={o.optionId}>{o.label}　{o.explanation||'尚無逐項解析'}</p>)}<button onClick={()=>{mark([]);check(false)}}>遮答重練</button></>}
+ </details>
+}
+export function Library({ctx}:{ctx:UnitProps}){
+ const account=owner()
+ const [history,load]=useState<Book[]>([]),[files,select]=useState<File[]>([]),[ids,pick]=useState<string[]>([])
+ const [title,name]=useState(''),[parts,set]=useState<Passage[]>([]),[i,go]=useState(0),[msg,say]=useState('')
+ const [job,run]=useState<AbortController>(),[mode,read]=useState(0),[term,search]=useState('')
+ const [source,base]=useState('')
+ useEffect(()=>{let live=true;const sub=Dexie.liveQuery(()=>books.where('account').equals(account).reverse().sortBy('time')).subscribe({next:v=>{if(live)load(v)},error:()=>say('私人書庫無法開啟')});return()=>{live=false;sub.unsubscribe()}},[account])
+ const bank=useMemo(()=>chapterBank(ctx.questions,ctx.papers),[ctx.questions,ctx.papers])
+ const part=parts[i],old=history.find(b=>b.id===source)
+ const keyword=term.trim().toLowerCase()
+ const matches=keyword.length>=2?bank.filter(q=>qText(q).toLowerCase().includes(keyword)):[]
+ const available=ctx.materials.filter(m=>!m.isTestFixture&&m.accessPolicy==='downloadable'&&!['campus_restricted','view_only'].includes(m.classification||''))
+ async function build(){
+  const ctrl=new AbortController();run(ctrl)
+  try{
+   const input:{text:string;ref:Origin}[]=[]
+   for(const f of files){
+    say('讀取 '+f.name);ctrl.signal.throwIfAborted()
+    const rows=await extract(f)
+    if(!rows.some(r=>r.text.trim()))throw Error(f.name+' 無可用文字')
+    input.push(...rows)
+   }
+   for(const m of available.filter(m=>ids.includes(m.id))){
+    const idx=await db.materialKnowledgeIndices.where('materialId').equals(m.id).first()
+    const pages=pagesOf(m,ctx.versions.find(v=>v.versionId===m.currentVersionId),idx)
+    if(!pages.length)throw Error(m.title+' 缺少可用的目前版本索引')
+    for(const p of pages)input.push({text:p.text,ref:{material:p.material,title:p.title,version:p.version,page:p.page,at:'頁 '+p.page+(p.ocr?' · OCR':'')}})
+   }
+   const next=await compose(input,parts,ctrl.signal,n=>say('整理 '+n+' / '+input.length))
+   ctrl.signal.throwIfAborted()
+   set(next);go(0);search('');if(!title.trim())name(input[0].ref.title)
+   say('草稿已建立 · '+next.length+' 段，原文摘錄待人工核對')
+  }catch(e){say(ctrl.signal.aborted?'已取消，保留原稿':String(e))}finally{run(undefined)}
+ }
+ function edit(change:Partial<Passage>){set(parts.map((p,n)=>n===i?{...p,...change}:p))}
+ async function publish(){
+  if(account!==owner())return say('帳號已切換，請重新開啟')
+  const id=crypto.randomUUID()
+  try{await books.add({id,title:title.trim(),account,time:Date.now(),parts});base(id);say('已儲存在此裝置，可離線開啟')}catch{say('儲存失敗，請檢查空間')}
+ }
+ function open(b:Book){
+  if(parts.length&&JSON.stringify(parts)!==JSON.stringify(old?.parts)&&!confirm('捨棄未儲存的草稿？'))return
+  name(b.title);set(b.parts);base(b.id);go(0);search('');say('已載入舊版，可另存新版本')
+ }
+ function download(){
+  const text=parts.map(p=>[p.original,p.note?'個人註記：'+p.note:'',p.verified?'已核對':'待核對',...p.refs.map(r=>[r.title,r.at,r.version].join(' '))].join('\n')).join('\n\n')
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));a.download='私人章節.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+ }
+ return <article id="library" className="card stack-sm" style={{overflowWrap:'anywhere',lineHeight:1.8}}>
+ <h2>私人電子書庫</h2><small>僅存在這台裝置的目前瀏覽器。請只使用可另存的授權教材。原文摘錄不經雲端或模型。</small>
+ <details open={history.length===0}><summary>從教材建立或更新章節</summary>
+ <p>重新整理將用本次選取的完整來源取代草稿，保留相同段落註記。請先儲存未完成的版本。</p>
+ <input style={{maxWidth:'100%'}} type="file" multiple accept=".txt,.md,.markdown,.docx,.vtt,.srt" onChange={e=>select(Array.from(e.target.files||[]))}/>
+ <p>文字、Markdown、DOCX、VTT、SRT。PDF、PPTX 與 OCR 請選取已有逐頁索引的教材。</p>
+ {available.map(m=><div key={m.id}><label><input type="checkbox" checked={ids.includes(m.id)} onChange={e=>pick(e.target.checked?[...ids,m.id]:ids.filter(k=>k!==m.id))}/>{m.title}</label></div>)}
+ <button disabled={!!job||!(files.length+ids.length)} onClick={()=>void build()}>從選取來源生成</button>{job&&<button onClick={()=>job.abort()}>取消</button>}</details>
+ <output aria-live="polite">{msg}</output>
+ {history.length>0&&<details><summary>離線章節與版本紀錄 · {history.length}</summary>{history.map(b=><div key={b.id}><button disabled={!!job} onClick={()=>open(b)}>{b.title} · {new Date(b.time).toLocaleString()} · {b.parts.length} 段</button></div>)}</details>}
+ {part&&<fieldset disabled={!!job} style={{minWidth:0,border:0,padding:0}}>
+ <label>章名 <input value={title} onChange={e=>name(e.target.value)}/></label>
+ <div className="chooser"><button disabled={!title.trim()} onClick={()=>void publish()}>儲存私人版本</button><button onClick={download}>下載離線文字</button></div>
+ {old&&<small>相對載入版本，新增 {parts.filter(p=>!old.parts.some(x=>x.id===p.id)).length} 段，移除 {old.parts.filter(p=>!parts.some(x=>x.id===p.id)).length} 段</small>}
+ <div className="chooser">{['詳細原文','核心首句','衝刺註記','極速回憶'].map((m,n)=><button key={m} aria-pressed={n===mode} onClick={()=>read(n)}>{m}</button>)}</div>
+ <select aria-label="段落目錄" style={{maxWidth:'100%'}} value={i} onChange={e=>{go(+e.target.value);search('')}}>{parts.map((p,n)=><option key={p.id} value={n}>{n+1} · {p.original.slice(0,36)}</option>)}</select>
+ <section key={part.id+mode}>
+ {mode===3?<details><summary>試著接續「{part.original.slice(0,8)}…」</summary><p>{part.original}</p></details>:<p style={{whiteSpace:'pre-wrap'}}>{mode===0?part.original:mode===1?part.original.split(/(?<=[。！？.])\s*|\n/)[0]:part.note||'此段尚無衝刺註記'}</p>}
+ {part.refs.map((r,n)=><p key={n}>{r.title} · {r.at} · 版本 {r.version.slice(0,10)} {r.page&&ctx.materials.some(m=>m.id===r.material&&m.currentVersionId===r.version)&&<button onClick={()=>ctx.jump(r.material,r.page!)}>回原頁</button>}</p>)}
+ </section>
+ <textarea style={{width:'100%'}} aria-label="個人註記" placeholder="個人註記，與來源原文分開保存" value={part.note} onChange={e=>edit({note:e.target.value,verified:false})}/>
+ <label><input type="checkbox" checked={part.verified} onChange={e=>edit({verified:e.target.checked})}/>已人工核對</label>
+ <div className="chooser"><button disabled={!i} onClick={()=>{go(i-1);search('')}}>上一段</button><span>{i+1} / {parts.length}</span><button disabled={i===parts.length-1} onClick={()=>{go(i+1);search('')}}>下一段</button></div>
+ <label>比對已核原題 <input placeholder="至少兩字" value={term} onChange={e=>search(e.target.value)}/></label>
+ {keyword.length>=2&&<><p>文字命中 {matches.length} / {bank.length}，關聯待核。完整考次覆蓋率資料不足。</p>
+ {matches.map(q=><Quiz key={q.id} q={q}/>)}</>}
+ </fieldset>}
+ </article>
+}

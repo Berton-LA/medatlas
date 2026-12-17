@@ -1,3 +1,5 @@
+import {Library} from './Library'
+import {owner} from '../engines/occlusion'
 import {MhcBook} from './MhcBook'
 import {useState,useEffect,useMemo} from 'react'
 import {liveQuery} from 'dexie'
@@ -154,7 +156,7 @@ export function HostDefense(props:Props){
  return <section className="unit155 stack-md">
  <header><small>M125 · {course.id} / {course.alias} · 課表區段 {classes.length} 個時段，講次待核 · 測驗 {exam?.choices[0]?.date||'日期待核'}</small>
  <h1>{course.title}</h1><p>選知識點比對字幕與教材，再核對題源、作答、查看錯題和複習排程。微免資料保留原課程，未自動歸入本單元。</p></header>
- <MhcBook ctx={props}/><InfPilot props={props} anchors={list}/>
+ <a href="#library">私人電子書庫</a><MhcBook ctx={props}/><Library key={owner()} ctx={props}/><InfPilot props={props} anchors={list}/>
  <Guide/>
  <nav className="chooser" aria-label="單元知識點">{supported.map(x=><button key={x} aria-pressed={x===concept} onClick={()=>{props.select(x);choose('');more(8)}}>{x}</button>)}</nav>
  {points.filter(p=>locate(p.titleZh+' '+p.titleEn,concept)).map(p=><details key={p.id}><summary>{p.titleZh} · {p.titleEn}</summary>{p.whyItWorks}</details>)}
@@ -182,4 +184,3 @@ export function HostDefense(props:Props){
  {list.filter(r=>r.concept===concept).map((r,i)=><p key={i}>{r.kind==='cue'?'字幕 '+label(r.at):r.kind==='page'?'教材頁 '+r.at:'題目'} · {r.version.slice(0,16)} · {r.checked?'當時已核對':'撤回'} · 以現版重新校驗為準</p>)}</details>
  </section>
 }
-
