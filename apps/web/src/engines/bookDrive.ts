@@ -21,8 +21,17 @@ export async function unpackBook(raw:string,account:string,digest:string):Promis
 
 // Immutable appData files, separate from the progress backup. Never overwrite either copy.
 export async function exchangeBooks(account:string,save:(book:Book)=>Promise<void>,upload?:Book){
+ if(!account||['local','default_account'].includes(account)||getExpectedMaterialAccountKey()!==account)throw Error('請先連線私人 Drive 與教材帳號')
+ if(!googleAuthManager.getValidToken('appdata')){
+  const {getConfiguredGoogleClientId,ensureGisLoaded}=await import('./googleDriveSync')
+  const clientId=getConfiguredGoogleClientId().trim()
+  if(!clientId)throw Error('請先在同步設定連線私人 Drive')
+  await ensureGisLoaded()
+  try{await googleAuthManager.acquireAccessToken({channel:'appdata',clientId,forceConsent:false,forceRefresh:false})}
+  catch{throw Error('無法連線私人 Drive，請確認 Google 授權')}
+ }
  const session=googleAuthManager.getValidToken('appdata')
- if(!session||!account||['local','default_account'].includes(account)||getExpectedMaterialAccountKey()!==account)throw Error('請先連線私人 Drive 與教材帳號')
+ if(!session||getExpectedMaterialAccountKey()!==account)throw Error('請確認私人 Drive 連線和帳號')
  const who=await fetchDriveAccountIdentity({accessToken:session})
  function check(){
   if(who.accountKey!==account||getExpectedMaterialAccountKey()!==account||googleAuthManager.getValidToken('appdata')!==session)throw Error('請核對同步帳號')
