@@ -7,9 +7,9 @@ import {getExpectedMaterialAccountKey} from '../engines/driveAction'
 import {useActivities} from './LectureStudy'
 import {officePages} from '../engines/prepared'
 
-export function ImportLesson({refresh}:{refresh:()=>Promise<void>}){
+export function ImportLesson({refresh,initialCourse='BINF'}:{initialCourse?:string;refresh:()=>Promise<void>}){
  const [ok,allow]=useState(false),[msg,tell]=useState(''),[busy,wait]=useState(false)
- const [kind,as]=useState('教授簡報'),[course,assign]=useState('BINF')
+ const [kind,as]=useState('教授簡報'),[course,assign]=useState(initialCourse)
  async function add(f:File){
   if(!ok||busy)return
   const account=getExpectedMaterialAccountKey()
@@ -29,7 +29,7 @@ export function ImportLesson({refresh}:{refresh:()=>Promise<void>}){
   finally{wait(false)}
  }
  return <details className="guide145"><summary>新增授權共筆或教授簡報</summary>
- <div className="chooser"><select aria-label="教材所屬課程" value={course} onChange={e=>assign(e.target.value)}><option value="BINF">BINF 宿主防禦 I</option><option value="MICRO">MICRO 微免 · 跨課參考</option></select>
+ <div className="chooser"><select aria-label="教材所屬課程" value={course} onChange={e=>assign(e.target.value)}><option value="BPUL">BPUL 呼吸系統 I</option><option value="BINF">BINF 宿主防禦 I</option><option value="MICRO">MICRO 微免 · 跨課參考</option></select>
  <select aria-label="單元教材種類" value={kind} onChange={e=>as(e.target.value)}><option>教授簡報</option><option>共筆</option></select></div>
  <p>按原始檔案順序索引文字。同名、同類、同格式檔案可建立新版，先前的核對紀錄保留。校內受限或僅限瀏覽的檔案請勿加入。</p>
  <label><input type="checkbox" checked={ok} onChange={e=>allow(e.target.checked)}/>我有權下載並在 MedAtlas 使用這份教材</label>

@@ -137,7 +137,7 @@ export const InteractiveLabs: React.FC<Props> = ({
             <ShieldCheck size={15} /> 微免｜MHC I / II 互動預測機轉
           </button>
         </div>
-        <span className="badge">後續擴充預留：INF · PUL · 病理</span>
+        <span className="badge">延伸練習 · 病理</span>
       </div>
 
       {/* ================= REAL 3D MUS LAB ================= */}

@@ -42,7 +42,7 @@ function Guide(){
  <button onClick={()=>{answer('');reveal(false)}}>遮答重練</button></div>}
  <small>自編觀念示例，不列入校內成績、國考統計或複習排程。</small></article>
 }
-function Check({base,proof,list,device,disabled,onReady,verify}:{base:Omit<Anchor,'proof'|'checked'>;proof:()=>Promise<string>;verify?:()=>Promise<unknown>;list:Anchor[];device:string;disabled?:boolean;onReady?:()=>void}){
+export function Check({base,proof,list,device,disabled,onReady,verify}:{base:Omit<Anchor,'proof'|'checked'>;proof:()=>Promise<string>;verify?:()=>Promise<unknown>;list:Anchor[];device:string;disabled?:boolean;onReady?:()=>void}){
  const [hash,set]=useState(''),[err,say]=useState('')
  useEffect(()=>{let live=true;void proof().then(x=>{if(live)set(x)}).catch(()=>say('無法校驗'));return ()=>{live=false}},[base.version,base.id,base.at,base.concept])
  const a={...base,proof:hash,checked:true}
@@ -57,14 +57,16 @@ function Check({base,proof,list,device,disabled,onReady,verify}:{base:Omit<Ancho
  <button disabled={disabled||!hash} onClick={()=>void check().catch(e=>say(String(e)))}>{status==='已核對'?'撤回關聯':'核對關聯'}</button>
  {onReady&&<button disabled={disabled||status!=='已核對'} onClick={onReady}>作答這一題</button>}<output>{err}</output></div>
 }
-function Evidence(props:Props&{list:Anchor[]}){
- const {materials,versions,concept,play,jump,device,list}=props
+export function Evidence(props:Props&{list:Anchor[];pulKey?:string}){
+ const {materials,versions,concept,play,jump,device,list,pulKey}=props
+ const term=pulKey||concept
+ const labelFor=(block:string,title:string)=>pulKey?'BPUL · 講次關聯待本人核對':inUnit(block,title)?'BINF':block+' · 跨課參考'
  const {rows}=useActivities()
  const [limit,more]=useState(8),[error,say]=useState('')
  const pages=useMemo(()=>materials.flatMap(m=>pagesOf(m,versions.find(v=>v.versionId===m.currentVersionId)))
- .flatMap(p=>{const h=locate(p.text,concept);return h?[{p,quote:h.quote}]:[]}),[materials,versions,concept])
+ .flatMap(p=>{const h=locate(p.text,term);return h?[{p,quote:h.quote}]:[]}),[materials,versions,term])
  const video=props.videos.filter((v):v is Lecture=>!!v.lecture&&v.id.startsWith('lecture-')).flatMap(v=>{
-  const hits=searchCues(v,concept)
+  const hits=searchCues(v,term)
   const tags=hits.length?signals(v):[]
   return hits.map(h=>({v,...h,tags:tags.filter(t=>t.segment===h.s.id)}))
  }).sort((a,b)=>Number(inUnit(b.v.lecture.block))-Number(inUnit(a.v.lecture.block)))
@@ -77,7 +79,7 @@ function Evidence(props:Props&{list:Anchor[]}){
   const hints=rows.filter(x=>x.videoId===v.id&&x.version===info.version).flatMap(x=>x.items||[]).filter(x=>x.segment===s.id&&valid(v,x)&&x.verification!=='rejected')
   return <div className="unit-proof" key={JSON.stringify([v.id,s,info.chapters,info.version])}>
    <b>{v.title} · {label(s.startSec)}–{label(s.endSec)}</b>
-   <small>{inUnit(info.block,info.course)?'BINF':(info.block||info.course||'來源課程待核')+' · 跨課參考'} · {version} · 版本 {info.version.slice(0,12)} · {s.needsReview?'字幕待核':'字幕已核'}</small>
+   <small>{labelFor(info.block,info.course)} · {version} · 版本 {info.version.slice(0,12)} · {s.needsReview?'字幕待核':'字幕已核'}</small>
    <p>{snippet}</p><button onClick={()=>play(v.id,s.startSec)}>回到這段影音</button>
    {[...new Set(tags.map(t=>kinds[t.category]))].map(t=><small key={t}>原文線索 · {t}（待核）</small>)}
    {hints.map((t,i)=><small key={i}>AI 整理 · {kinds[t.category]} · {t.note}（{t.verification==='verified'?'已核對':'待核'}）</small>)}
@@ -86,8 +88,8 @@ function Evidence(props:Props&{list:Anchor[]}){
  })}
  </article>
  <article className="card stack-sm"><h2>共筆與教授簡報 · {pages.length} 頁</h2>
- <ImportLesson refresh={props.refresh}/>
- <UnitShelf concept={concept}/>
+ <ImportLesson refresh={props.refresh} initialCourse={pulKey?'BPUL':'BINF'}/>
+ {pulKey&&<small>私人書架顯示所有課程的字詞線索，未歸入本講。</small>}<UnitShelf concept={term}/>
  {(['共筆','教授簡報','待分類'] as const).map(kind=>{
  const visible=pages.filter(x=>x.p.kind===kind)
  return <div key={kind}>{!visible.length&&kind!=='待分類'&&<small>缺少可驗證的{kind}原頁</small>}
@@ -95,7 +97,7 @@ function Evidence(props:Props&{list:Anchor[]}){
   const m=materials.find(t=>t.id===p.material)!
   const verify=()=>checkPage(p.material,p.version,p.page)
   return <div className="unit-proof" key={p.version+'-'+p.page}>
-  <b>{p.title} · {name(p)}</b><small>{inUnit(m.courseId,m.title)?'BINF':m.courseId+' · 跨課參考，範圍待核'} · 版本 {p.sha.slice(0,12)} · {p.ocr?'OCR 候選':'原文'}</small>
+  <b>{p.title} · {name(p)}</b><small>{labelFor(m.courseId,m.title)} · 版本 {p.sha.slice(0,12)} · {p.ocr?'OCR 候選':'原文'}</small>
   <p>{quote}</p><button onClick={()=>void verify().then(()=>jump(p.material,p.page)).catch(e=>say(String(e)))}>開啟{name(p)}</button>
   <Check device={device} list={list} base={{concept,id:p.material,at:p.page,kind:'page',version:p.version}} verify={verify} proof={()=>digest([p.sha,p.text])}/>
   </div>
@@ -107,7 +109,7 @@ function Evidence(props:Props&{list:Anchor[]}){
  </>
 }
 
-function ReturnToCue({concept,videos,list,play}:Props&{list:Anchor[]}){
+export function ReturnToCue({concept,videos,list,play}:Props&{list:Anchor[]}){
  const [targets,set]=useState<Anchor[]>([])
  useEffect(()=>{
   let live=true

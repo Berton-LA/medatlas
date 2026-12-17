@@ -1,10 +1,11 @@
+import {m125Code} from '../engines/m125'
 import {useM125} from './M125'
 import {useEffect,useState} from 'react'
 import {dayName,delta,forGroup,groupKey,isExam,labFor,parsePlan,planKey,shift,studyTasks,taipeiDay,type Group,type Lesson,type Plan} from '../engines/studyPlan'
 import type {LabCourseId} from '../types/labModels'
 import './studyPlan.css'
 
-export type GoStudy = (query:string,lab?:LabCourseId)=>void
+export type GoStudy = (query:string,lab?:LabCourseId,pul?:boolean)=>void
 type Preferences={groups:Record<string,Group>;done:string[]}
 const blank=():Preferences=>({groups:{},done:[]})
 function load(){
@@ -19,7 +20,7 @@ function actionFor(e:Lesson,go?:GoStudy){
   if(!go||e.kind==='info')return null
   const lab=labFor(e)
   const q=e.title.replace(/^(\S+學(?:實驗)?|[A-Z]{3})\s+/,'').replace(/區段考.*$/,'').trim()
-  return <button className="btn btn-sm" onClick={()=>go(e.kind==='pbl'?e.block:q||e.title,lab)}>{lab?'切片練習':'搜尋教材'}</button>
+  return <>{m125Code(e.block,e.title)==='BPUL'&&<button className="btn btn-sm" onClick={()=>go('BPUL',undefined,true)}>呼吸實驗</button>}<button className="btn btn-sm" onClick={()=>go(e.kind==='pbl'?e.block:q||e.title,lab)}>{lab?'切片練習':'搜尋教材'}</button></>
 }
 const labels={lab:'實驗',exam:'考試',class:'課程',other:'其他測驗',info:'行程',pbl:'PBL'}
 export function StudyPlan({go,minutes}:{go?:GoStudy;minutes:number}){

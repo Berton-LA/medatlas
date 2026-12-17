@@ -66,11 +66,11 @@ export function anchorState(a:Anchor,items:Anchor[]){
  if(!old&&items.some(r=>r.kind===a.kind&&r.id===a.id&&r.concept===a.concept&&r.version!==a.version))return '已改版，請重核'
  return !old?'候選':old.proof!==a.proof||old.version!==a.version?'已改版，請重核':old.checked?'已核對':'已撤回'
 }
-export async function startUnit(q:Question,concept:string,device:string){
+export async function startUnit(q:Question,concept:string,device:string,course:'BPUL'|'BINF'='BINF'){
  const proof=await revision(q)
- const scope='BINF/'+concept
- const linked={...q,knowledgePointIds:q.knowledgePointIds.length?q.knowledgePointIds:['BINF-'+concept]}
- const run=begin(unitName+' · '+concept,true,[linked],[[unitName,concept]],0,scope)
+ const scope=course+'/'+concept
+ const linked={...q,knowledgePointIds:q.knowledgePointIds.length?q.knowledgePointIds:[course+'-'+concept]}
+ const run=begin((course==='BINF'?unitName:'BPUL · 呼吸系統 I')+' · '+concept,true,[linked],[[course==='BINF'?unitName:'BPUL',concept]],0,scope)
  return db.transaction('rw',db.questions,db.examPapers,db.syncEvents,async()=>{
   const now=await db.questions.get(q.id)
   if(!now||!usable(now,await db.examPapers.get(q.examPaperId))||JSON.stringify(now)!==JSON.stringify(q))throw Error('試題內容已變更或未核對')
@@ -83,7 +83,7 @@ export async function startUnit(q:Question,concept:string,device:string){
  })
 }
 export async function finishUnit(run:Sheet,selected:string[],device:string){
- if(!run.scope.startsWith('BINF/')||run.finished||run.questions.length!==1||!selected.length)return false
+ if(!/^(BPUL|BINF)\//.test(run.scope)||run.finished||run.questions.length!==1||!selected.length)return false
  const q=run.questions[0]
  if(selected.some(s=>!q.options.some(o=>o.label===s)))throw Error('選項異常')
  const now=Date.now(),next={...run,finished:now,answers:[{...run.answers[0],selected,ms:Math.max(0,now-run.start)}]}

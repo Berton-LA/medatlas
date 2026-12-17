@@ -233,12 +233,12 @@ function formatMb(bytes: number): string {
 
 // A keyed station uses the same renderer and licensed assets as the atlas.
 type StationProps={region:string; target:string; onReady:()=>void; onUnavailable:()=>void}
-export const RealAnatomy3DAtlas: React.FC<{station?:StationProps}> = ({station}) => {
+export const RealAnatomy3DAtlas: React.FC<{station?:StationProps;initialRegion?:string}> = ({station,initialRegion}) => {
   const targetId=station?.target
   const [context,setContext]=useState(true)
   // Thin catalog + active region manifest (loaded on demand)
   const [catalog, setCatalog] = useState<AtlasCatalog | null>(null);
-  const [activeRegionId, setActiveRegionId] = useState<string>(station?.region ?? 'upper_limb');
+  const [activeRegionId, setActiveRegionId] = useState<string>(station?.region ?? initialRegion ?? 'upper_limb');
   const [regionManifest, setRegionManifest] = useState<RegionManifest | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadingRegion, setLoadingRegion] = useState(false);

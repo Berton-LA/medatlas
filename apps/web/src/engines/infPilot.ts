@@ -22,7 +22,7 @@ export const lessons:Exercise[]=[
  {id:'transport',concept:'TAP1',kind:'回想',question:'典型 MHC I 呈現中，哪個轉運複合體將細胞質胜肽送入內質網？請寫英文縮寫。',answer:['TAP','TAP1/2','TAP1/TAP2'],explain:'TAP 負責跨膜轉運。將它與 MHC II 路徑中負責胜肽交換的 HLA-DM 分開記。'}
 ]
 export const lessonId=(x:Lesson)=>JSON.stringify([x.date,x.start,x.end,x.group,x.title,x.block])
-export function timetable(){
+export function timetable(pul=false){
  let saved=false,personal:Lesson[]=[],prefs:{groups?:Record<string,''|'A'|'B'>}={}
  let preset:{enabled?:boolean;groups?:Record<string,''|'A'|'B'>;adopt?:Record<string,string>}={}
  try{
@@ -34,7 +34,7 @@ export function timetable(){
  const demo=!preset.enabled&&!saved
  const entries=preset.enabled||demo?mergeM125(personal,preset.adopt||{}).rows:personal
  const schedule=forGroup(entries,(preset.enabled?preset:prefs).groups||{}).filter(e=>
-  ['class','lab','pbl'].includes(e.kind)&&['BINF','MICRO'].includes(m125Code(e.block,e.title)))
+  ['class','lab','pbl'].includes(e.kind)&&(pul?['BPUL']:['BINF','MICRO']).includes(m125Code(e.block,e.title)))
  return {schedule,label:demo?'M125 預設預覽，尚未採用':preset.enabled?'已採用 M125 與個人課表':'個人課表'}
 }
 export function cloze(text:string,concept:string){

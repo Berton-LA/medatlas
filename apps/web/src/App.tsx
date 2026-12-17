@@ -65,16 +65,21 @@ import {MediaCenter} from './components/MediaCenter'
 import {StudioGate} from './components/OcclusionStudio'
 import {GalleryAudit} from './components/GalleryAudit'
 import {ContinueInf} from './components/InfPilot'
+import {PulEntry,PulCourse} from './components/PulCourse'
+import type {Session} from './engines/pulStudy'
 import {HostDefense,UnitEntry} from './components/HostDefense'
 import {UnitExam,useExamGuard} from './components/UnitExam'
 import {UnitReader} from './components/UnitReader'
 import {deck} from './engines/unitEvidence'
-type NavTab = 'unit' | 'media' | 'home' | 'courses' | 'lab_center' | 'reader' | 'qbank' | 'labs' | 'sync';
+type NavTab = 'pul' | 'unit' | 'media' | 'home' | 'courses' | 'lab_center' | 'reader' | 'qbank' | 'labs' | 'sync';
 type LabCenterSubTab = 'import_drive' | 'gallery' | 'ospe' | 'compare' | 'offline_pack';
 
 export default function App() {
   useEffect(watchWindowsCatalog, []);
-  const [tab, setTab] = useState<NavTab>('home');
+  const [tab, setTab] = useState<NavTab>(new URLSearchParams(location.search).get('unit')==='BPUL'?'pul':'home')
+  const [pulMode,beginPul]=useState<'first'|'due'|'wrong'|'recent'>('recent')
+  const resumePul=useRef<Session|undefined>(undefined)
+  const enterPul=(mode:typeof pulMode)=>{resumePul.current=undefined;beginPul(mode);setTab('pul');fromUnit(false);focus('')}
   const lock=useExamGuard()
   const [concept,chooseConcept]=useState('MHC'),[focusQuestion,focus]=useState('')
   const [unitOrigin,fromUnit]=useState(false)
@@ -495,6 +500,7 @@ export default function App() {
   if(lock?.active&&ready){
    const exam=lock.active
    return <UnitExam key={exam.id} run={exam} device={settings.deviceId} done={()=>{
+    if(exam.scope.startsWith('BPUL/')){setTab('pul');focus(exam.questions[0].id);void loadAllFromDb();return}
     chooseConcept(exam.scope.slice(5));focus(exam.questions[0].id);enterUnit();void loadAllFromDb()
    }}/>
   }
@@ -596,6 +602,12 @@ export default function App() {
         {tab==='qbank'&&!lock.formal&&<ContinueInf open={enterUnit}/>}
         {(tab==='home'||tab==='courses')&&<UnitEntry open={enterUnit}/>}
         {unitOrigin&&(tab==='reader'||tab==='media')&&<button className="btn" onClick={enterUnit}>返回 BINF · {concept} 原題</button>}
+        {!lock.formal&&['home','courses','labs','qbank'].includes(tab)&&<PulEntry open={enterPul}/>}
+        {resumePul.current&&['reader','media','lab_center'].includes(tab)&&<button className="btn" onClick={()=>setTab('pul')}>返回 BPUL · 呼吸實驗</button>}
+        {tab==='pul'&&<PulCourse device={settings.deviceId} materials={materials} versions={versions} questions={questions} papers={examPapers}
+         attempts={attempts} srs={srsStates} points={knowledgePoints} videos={videos} refresh={loadAllFromDb} jump={readAt} play={openMedia}
+         mode={pulMode} resume={resumePul.current} remember={s=>{resumePul.current=s}} active={focusQuestion} choose={focus}
+         station={()=>{toSpecimen(undefined);setAgendaCourse('histology');setLabCenterSubTab('gallery');setTab('lab_center')}}/>}
         {tab==='unit'&&<HostDefense device={settings.deviceId} materials={materials} versions={versions} questions={questions} papers={examPapers}
          attempts={attempts} srs={srsStates} points={knowledgePoints} videos={videos} refresh={loadAllFromDb} jump={readAt} play={openMedia}
          concept={concept} select={chooseConcept} active={focusQuestion} choose={focus}/>}
@@ -608,7 +620,8 @@ export default function App() {
         {tab === 'home' && (
           <><DashboardLaunch props={{questions,examPapers,knowledgePoints,attempts,srsStates}} open={(page,status)=>{toBank({page,status});setTab('qbank')}}/>
           <HomeDashboard
-            goStudy={(query,lab)=>{
+            goStudy={(query,lab,pul)=>{
+              if(pul){enterPul('recent');return}
               toSpecimen(undefined);setAgendaCourse(lab)
               if(lab){setLabCenterSubTab('gallery');setTab('lab_center')}
               else {setAgendaSearch(query);setTab('courses')}
