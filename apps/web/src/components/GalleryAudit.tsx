@@ -1,3 +1,4 @@
+import {PinReviewQueue} from './PinReviewQueue'
 import {useEffect,useState} from 'react'
 import {db} from '../db/medatlasDb'
 import type {Material,MaterialVersion} from '../types/models'
@@ -78,6 +79,7 @@ export async function inspectGallery({materials,versions}:Inputs,stop:AbortSigna
 }
 type Result=Awaited<ReturnType<typeof inspectGallery>>
 export function GalleryAudit({materials,versions}:Inputs){
+ const [review,begin]=useState(false)
  const [data,done]=useState<Result>(),[error,tell]=useState(''),[n,tick]=useState(0),[run,start]=useState(0)
  useEffect(()=>{
   const c=new AbortController()
@@ -92,11 +94,16 @@ export function GalleryAudit({materials,versions}:Inputs){
   const a=document.createElement('a');a.download='MedAtlas-gallery-counts.json';a.href=url;a.click()
   setTimeout(()=>URL.revokeObjectURL(url),1000)
  }
+ if(data&&review)return <PinReviewQueue rows={data.details} finish={()=>{begin(false);done(undefined);start(run+1)}}/>
  return <main className="main-content"><section className="card stack-md unit155">
  <h1>本機圖庫可計分題數</h1>
  <small>全部範圍與單元 · 只讀取這個瀏覽器 · 不寫入作答紀錄，不送出圖片或答案</small>
  {error?<p role="alert">{error}</p>:!data?<p role="status">檢查原圖、版本與遮罩中，已查驗 {n} 項</p>:<>
  <p role="status">圖庫 {sum('images')} 筆 · 有原圖 {sum('blobs')} 筆 · 可計分原題 {sum('original')} 站 · 已核對針點 {sum('pins')} 站 · 反向定位 {sum('reverse')} 站</p>
+ {data.details.some(r=>!r.ready&&r.status!=='已撤銷')&&<div className="chooser">
+ <button className="btn btn-primary" onClick={()=>begin(true)}>逐圖核對與轉題 · {new Set(data.details.filter(r=>!r.ready&&r.status!=='已撤銷').map(r=>r.group)).size} 張</button>
+ <span>優先處理已核答案且通過圖面檢查的 {data.details.filter(r=>!r.ready&&r.status==='已核'&&r.pixels==='通過').length} 筆。未確認不會寫入。</span>
+ </div>}
  {data.rows.map(r=><div key={r.name} className="unit-proof">
  <b>{r.name}　圖庫 {r.images} 筆 · 有圖 {r.blobs} 筆 · 原題 {r.original} 站 · 針點 {r.pins} 站 · 反向 {r.reverse} 站</b>
  <small>原題紀錄 {r.raw} · 延伸標記 {r.marks} · 入選後圖面檢查未通過 {r.failed} 次</small>

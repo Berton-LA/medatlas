@@ -140,10 +140,11 @@ export function LabReview(props:Props){
   <summary style={{cursor:'pointer',minHeight:44,display:'flex',alignItems:'center',flexWrap:'wrap',gap:8}}>
     <strong>一站式核對 · 自動遮罩與延伸針點</strong>
     <span className={`badge ${examReady ? 'badge-ok' : 'badge-warn'}`}>
-      {examReady ? `正式跑台可用 ${usable.length} 點` : '待核對 · 可先試用圖庫練習'}
+      {examReady ? `已核 ${usable.length} 點，待開卷檢查` : '待核對 · 可先試用圖庫練習'}
     </span>
     <span className="small muted">原有待核對 {pending.length} · 新候選 {pins.length} · 已選 {queue.length} 張</span>
   </summary>
+  {!!points.length&&<p><a href="?audit=gallery" target="_blank" rel="noreferrer">逐圖核對與轉題</a> · 可檢查正式遮字圖、隔離被遮住的針點，再接續下一張。</p>}
   <div
     className="small"
     style={{
@@ -201,7 +202,7 @@ export function LabReview(props:Props){
   {current&&!pins.length&&<small>沒有可新增的候選。可直接前往 OSPE 自由練習，或依原圖箭頭自行核對。</small>}
   {allowedImage(s)?<Check key={JSON.stringify([model,key,s.updatedAt,points.map(p=>[p.id,p.updatedAt]),labels,pins])}
    inventory={props.inventory} model={model} setFocusing={setFocusing} questions={props.questions} sheet={effectiveSheet} s={s} points={points} pins={pins} masks={proposeMasks(s,labels)} busy={busy}
-   save={async r=>{status('');await confirmReview(r);status('✓ 已儲存核對結果：'+s.sourceMaterialTitle+' '+(s.sourcePageOrSlideNum||'')+'（可於正式跑台出題）');await props.onRefresh()}}/>:<p>參考圖、答案表、缺檔或無版本資訊的圖不可核對。</p>}
+   save={async r=>{status('');await confirmReview(r);status('✓ 已儲存核對結果：'+s.sourceMaterialTitle+' '+(s.sourcePageOrSlideNum||'')+'（請重新盤點，確認正式遮字圖與可計分站數）');await props.onRefresh()}}/>:<p>參考圖、答案表、缺檔或無版本資訊的圖不可核對。</p>}
  </details>
 }
 

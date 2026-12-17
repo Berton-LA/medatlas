@@ -271,11 +271,11 @@ export const HomeDashboard: React.FC<Props> = ({
             <div className="row-between">
               <strong>明日實驗</strong>
               <span className="badge badge-ok">
-                {labSpecimens.filter((s) => s.verificationStatus === 'mask_confirmed_exam_ready').length} 張可考
+                {labSpecimens.filter((s) => s.verificationStatus === 'mask_confirmed_exam_ready').length} 張圖已核遮罩
               </span>
             </div>
             <div className="small muted">
-              圖庫共 {labSpecimens.length} 張（含待核與明日實驗離線包）
+              圖庫共 {labSpecimens.length} 張，正式站數請查「本機圖庫可計分題數」
             </div>
           </button>
 

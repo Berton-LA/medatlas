@@ -262,7 +262,7 @@ export const MedicalLabCenter: React.FC<Props> = ({
       if (pts.length === 0) counts.no_pins += 1;
 
       if (isVerified) {
-        reasonById.set(s.id, `已核對 ${verifiedPts.length} 針點，可進入正式跑台`);
+        reasonById.set(s.id, `已核對 ${verifiedPts.length} 針點，開卷前仍需檢查圖面`);
       } else if (legacyPracticePoints(s,pts).length) {
         reasonById.set(s.id,'舊版針點可自測。正式計分前請補核對原圖與舊箭頭。')
       } else if (pts.length === 0 && !maskReady) {

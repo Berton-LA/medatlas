@@ -1,3 +1,4 @@
+import {correctedFrame} from './pinCorrections'
 import {pages,owner,pipeline,contains,audit,type Shape} from './occlusion'
 import {digest} from './pageEvidence'
 import {inspectFrame,labels} from './practiceAudit'
@@ -46,11 +47,13 @@ export async function seal(s:Spec,tips:XY[]=[]){
  const b=s.imageBlob
  if(!b)throw Error('缺少原圖')
  const reviewed=await reviewedMasks(s)
- const key=owner()+':'+keyFor(s)+':'+reviewed.revision
+ const key=JSON.stringify([owner(),keyFor(s),reviewed.revision,s.spotterSafety,s.hasEmbeddedAnswerText,s.answerMaskConfirmed])
  if(cache.get(b)?.key!==key){
   const value=decoded(b,async im=>{
    if(/^[a-f0-9]{64}$/i.test(s.sha256)&&await computeBytesSha256(new Uint8Array(await b.arrayBuffer()))!==s.sha256.toLowerCase())throw Error('原圖已改版')
-   const {result:r}=inspectFrame(s,im)
+   const {frame,result}=inspectFrame(s,im)
+   if(s.spotterSafety?.correction&&reviewed.corrected)throw Error('已有智慧遮字核對，請在原編輯器更新')
+   const r=correctedFrame(s,frame,result)
    // Only a newly inspected, explicitly signed version may supersede the
    // automatic rectangles. Every detector hit must still be accounted for.
    const adjusted=reviewed.corrected&&!audit(reviewed.corrected,r.masks).length

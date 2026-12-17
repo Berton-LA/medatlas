@@ -142,7 +142,7 @@ export function legacyPracticePoints(s:Spec,all:Point[]){
  return !s.spotterSafety && allowedImage(s) ? checkedLocations(s,all) : []
 }
 export function eligiblePoints(s:Spec,all:Point[]){
- return safeForNewTarget(s) ? checkedLocations(s,all) : []
+ return safeForNewTarget(s) ? checkedLocations(s,all).filter(p=>!s.spotterSafety?.held?.includes(p.id)) : []
 }
 function checkedLocations(s:Spec,all:Point[]){
  if(s.verificationStatus!=='mask_confirmed_exam_ready'||!checkedMasks(s))return []

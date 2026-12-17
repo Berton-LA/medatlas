@@ -23,6 +23,7 @@ export function pinIssues(p:Point,s?:Spec){
  if(s.hasEmbeddedAnswerText&&!masks.length)issues.push('缺答案遮罩')
  if(masks.some(m=>!validBox({u:m.u,v:m.v,w:m.w||0,h:m.h||0})))issues.push('遮罩超界')
  if(p.points.some(t=>maskBlocks(s,t)))issues.push('手繪遮到針尖')
+ if(s.spotterSafety?.held?.includes(p.id))issues.push('已隔離，請重查圖面')
  if(!s.spotterSafety)issues.push('未核舊標字與箭頭')
  else if(!s.spotterSafety.safe)issues.push('圖面已停用')
  else if(s.spotterSafety.sha!==s.sha256||s.spotterSafety.masks!==maskVersion(s))issues.push('核對後換圖或改遮罩')
@@ -30,7 +31,7 @@ export function pinIssues(p:Point,s?:Spec){
 }
 export function safeError(e:unknown){
  const message=e instanceof Error?e.message:''
- return [...Object.values(labels),'原圖已改版','處理逾時','缺少原圖'].includes(message)?message:'圖面檢查失敗'
+ return [...Object.values(labels),'遮罩核對版本失效，請重新核對','排除後仍須保留有效遮罩，且不能遮蔽過多','已有智慧遮字核對，請在原編輯器更新','原圖已改版','處理逾時','缺少原圖'].includes(message)?message:'圖面檢查失敗'
 }
 export function numberPoints(points:Point[]){
  const ids=new Map<string,number>()

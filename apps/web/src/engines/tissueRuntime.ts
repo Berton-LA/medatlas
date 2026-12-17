@@ -1,3 +1,4 @@
+import {parallelViews} from './parallelViews'
 import {stableStain} from './stainConsensus'
 import {corroborated,multiReference} from './multiReference'
 import {cellReview,fieldConsensus} from './fieldConsensus'
@@ -38,23 +39,26 @@ function model(){
  if(!preparing)preparing=loadModel().finally(()=>{preparing=undefined})
  return preparing
 }
-async function loadModel(){
- if(session)return session
+async function verifiedWeights(){
  const local=await models.get(weights)
  if(!local)throw Error('請先準備模型')
  await verify(local.blob)
+ return local.blob
+}
+async function loadModel(){
+ if(session)return session
+ const blob=await verifiedWeights()
  ort.env.wasm.numThreads=1
  ort.env.wasm.wasmPaths={wasm:new URL(wasm,document.baseURI).href}
- session=await ort.InferenceSession.create(new Uint8Array(await local.blob.arrayBuffer()),{executionProviders:['wasm']})
+ session=await ort.InferenceSession.create(new Uint8Array(await blob.arrayBuffer()),{executionProviders:['wasm']})
  return session
 }
 async function describe(img:ImageBitmap,rects:Rect[],signal:AbortSignal,masks:Rect[]=[]){
- const net=await model(),n=224,size=n*n,cv=document.createElement('canvas')
+ const n=224,size=n*n,cv=document.createElement('canvas')
  cv.width=cv.height=n
  const ctx=cv.getContext('2d',{willReadFrequently:true})!
  ctx.imageSmoothingQuality='high'
- const out:View[]=[]
- for(const rect of rects){
+ const pixels=(rect:Rect)=>{
   signal.throwIfAborted()
   const {u,v,w,h}=rect
   ctx.fillStyle='#808080';ctx.fillRect(0,0,n,n)
@@ -62,7 +66,14 @@ async function describe(img:ImageBitmap,rects:Rect[],signal:AbortSignal,masks:Re
   for(const m of masks)ctx.fillRect(n*(m.u-u)/w,n*(m.v-v)/h,n*m.w/w,n*m.h/h)
   const x=ctx.getImageData(0,0,n,n).data,data=new Float32Array(3*size)
   for(let c=0;c<3;c++)for(let i=0;i<size;i++)data[c*size+i]=(x[i*4+c]/255-[.485,.456,.406][c])/[.229,.224,.225][c]
-  const t=new ort.Tensor('float32',data,[1,3,n,n])
+  return data
+ }
+ const tensors=await parallelViews(rects.length,i=>pixels(rects[i]),verifiedWeights,new URL(wasm,document.baseURI).href,signal)
+ if(tensors)return rects.map((rect,i)=>({rect,vec:vector(tensors[i])}))
+ const net=await model()
+ const out:View[]=[]
+ for(const rect of rects){
+  const t=new ort.Tensor('float32',pixels(rect),[1,3,n,n])
   try{
    const y=await net.run({pixel_values:t})
    try{signal.throwIfAborted();out.push({rect,vec:vector(y.last_hidden_state.data as Float32Array)})}
