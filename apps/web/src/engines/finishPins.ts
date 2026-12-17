@@ -6,7 +6,8 @@ import {journal,statusLog,preflight,hand,type Plan} from './studio'
 import type {Draft} from './pinQueue'
 import type {Point,Spec,Rect} from './atlasTargets'
 
-export type Strategy='standard'|'split'|'layered'
+import {splitManual,manualBoxes} from './maskVersioning'
+export type Strategy='guarded'|'standard'|'split'|'layered'
 // A full-slide proposal can only add masks, never replace a hand-drawn one.
 // Reject crops, mismatched revisions, disputed pins and different per-pin layouts.
 export function trimOverlap(a:Rect,base:Rect[]){
@@ -69,6 +70,10 @@ export async function openFinish(scope:string,item:{name:string;key:string},stra
   draft.masks=layerFor(group,views,hidden)
  }
  if(strategy!=='standard'){draft.cut='split';draft.combine=true}
+ if(strategy==='guarded'){
+  if(!manualBoxes(group.s).length)throw Error('沒有手繪遮罩，請選用原始檢查或針尖分框')
+  Object.assign(draft,splitManual(group,await inspectDraft(group,draft),draft,'split'))
+ }
  const view=await inspectDraft(group,draft)
  return {group,view,draft,strategy,ready:shortlist(group,view)}
 }

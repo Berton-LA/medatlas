@@ -2,7 +2,7 @@ import {useEffect,useState,useRef} from 'react'
 import {owner} from '../engines/occlusion'
 import {canonicalUnit} from '../engines/ospeScope'
 import {names} from '../engines/atlasTargets'
-import {withdraw,buildCards,ensureFresh,importViews,journal,parseLayout,record,statusLog,studyDeck,type Card,type Log,type Trial} from '../engines/studio'
+import {tier,trace,withdraw,buildCards,ensureFresh,importViews,journal,parseLayout,record,statusLog,studyDeck,type Card,type Log,type Trial} from '../engines/studio'
 import {missingSignOff} from '../engines/finishPins'
 import {Lens} from './AtlasLens'
 import {PhotoStudy} from './PhotoStudy'
@@ -24,7 +24,7 @@ const params=new URLSearchParams(location.search)
 export function Studio(){
  const [account]=useState(owner),[version,refresh]=useState(0)
  const [course,setCourse]=useState(courseIds.find(c=>c===params.get('course'))||'histology')
- const [unit,focus]=useState(params.get('scope')==='bone'?'軟骨與骨':'')
+ const [unit,focus]=useState(new URLSearchParams(location.hash.slice(1)).get('topic')||(params.get('scope')==='bone'?'軟骨與骨':''))
  const [mode,type]=useState(Object.hasOwn(modes,params.get('drill')||'')?params.get('drill')!:'single')
  const [count,take]=useState(10),[time,seconds]=useState(30)
  const [cards,set]=useState<Card[]>(),[logs,update]=useState<Log[]>([]),[msg,say]=useState(''),[rows,collect]=useState<Indexed[]>([])
@@ -79,10 +79,10 @@ export function Studio(){
  const awaiting=selected.filter(c=>missingSignOff(c.s,c.p))
  const groups=Array.from(new Set(awaiting.map(c=>c.group))).sort((a,b)=>awaiting.filter(c=>c.group===b).length-awaiting.filter(c=>c.group===a).length)
  const qa=logs.filter(l=>l.kind==='驗收')
- async function launch(check=false,n=count,m=mode){
+ async function launch(check=false,n=count,m=mode,band=''){
   lock(true);say('')
   try{
-   const deck=studyDeck(selected,m,n,m==='weak'?new Set([...wrong,...due]):wrong)
+   const deck=studyDeck(band?selected.filter(c=>tier(c)===band):selected,m,n,m==='weak'?new Set([...wrong,...due]):wrong)
    if(!deck.length)throw Error('此模式無可用題目，請查看逐題原因')
    await ensureFresh(deck,account)
    open({deck,account,seconds:check?1:time,mode:m,check})
@@ -113,7 +113,7 @@ export function Studio(){
   again()
  }
  function exportLog(){
-  download([['ID','編號','原圖','頁','SHA','答案來源','課程','單元','正式','練習','反向','原因','正式阻擋','建議區域','線索'],...(cards||[]).map(c=>[c.p.id,c.no,c.s.id,c.s.sourcePageOrSlideNum||'',c.s.sha256,c.evidence,c.s.courseId,c.s.unitName,+c.formal,+(!c.formal&&!c.issue),+!!c.zones.length,c.issue,c.block,JSON.stringify(c.zones),c.view?.note||''])],'stations-'+Date.now())
+  download([['ID','編號','原圖','頁','SHA','答案來源','課程','單元','正式','練習','反向','原因','正式阻擋','建議區域','線索','等級','影像雜湊','圖版','針點版本','練習方案','教材','標記頁','答案別名','座標','核答狀態','遮罩','組卷','修復方式'],...(cards||[]).map(c=>[c.p.id,c.no,c.s.id,c.s.sourcePageOrSlideNum||'',c.s.sha256,c.evidence,c.s.courseId,c.s.unitName,+c.formal,+(!c.formal&&!c.issue),+!!c.zones.length,c.issue,c.block,JSON.stringify(c.zones),c.view?.note||'',...trace(c)])],'stations-'+Date.now())
  }
  function downloadQA(){
   download([['回合','模式','站','ID','題型','判定','秒','載入ms','相符通過','不符通過','空白通過','交卷時間UTC'],...qa.flatMap((l,i)=>{
@@ -134,7 +134,7 @@ export function Studio(){
  if(owner()!==account)return <p>帳號已切換，請重新開啟</p>
  if(round)return <TrialRun run={round} close={()=>{open(undefined);again()}}/>
  const chooseTab=(v:string)=>{tab(v);go(0)}
- const scope='&course='+course+(unit==='軟骨與骨'?'&scope=bone':'')
+ const scope='&course='+course+(unit==='軟骨與骨'?'&scope=bone':unit?'#topic='+encodeURIComponent(unit):'')
  return <main className="field atl study">
  <header><div><small>MEDATLAS　/　OSPE</small><h1>實驗跑台</h1></div>
  <nav><a href="?">首頁</a><a href="?audit=vault">含原圖備份</a><a href="?audit=library">圖庫清冊</a><a href="?unit=OSPE">正式模擬考</a></nav></header>
@@ -155,6 +155,10 @@ export function Studio(){
  <div className="study-tools">{groups.map(g=><a key={g} href={'?audit=finish&group='+encodeURIComponent(g)}>{g} · {awaiting.filter(c=>c.group===g).map(c=>c.no).join('、')}</a>)}</div>
  </div>}
  <h2>AI 輔助練習</h2>
+ <aside className="study-tools"><strong>A 正式 {formal}</strong>
+ {(['B','C'] as const).map(t=>{const n=selected.filter(c=>tier(c)===t).length
+ return <button key={t} disabled={busy||!n} onClick={()=>void launch(false,count,mode,t)}>{t==='B'?'B 教材定位練習':'C 候選自測'} · {n}</button>})}
+ <span>D 待核 {held}</span><p>僅 A 計入正式成績。B 有同版教材頁、局部區域及圖像線索，答案仍待本人核准。C 顯示多項證據支持的候選，供自行訂正。</p></aside>
  {selected.length>0&&!available('single')&&!formal&&<div className="study-drop" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)void load(f)}}>
  <b>有 {selected.length} 筆標記待檢查</b>
  <p>若已有私人定位草稿，可拖入 JSON 或選取檔案。符合圖版與安全檢查的題目將開放練習。只需在此帳號匯入一次。</p>
@@ -189,7 +193,7 @@ export function Studio(){
  </div>
  {current?<div key={current.p.id}>
  <h2>{current.no}　{names(current.p).join(' / ')}</h2>
- <p>{current.evidence} · {current.p.sourceRef}　p.{current.p.sourcePageNum} · {current.issue||'練習遮字通過'} · {current.zones.length} 個定位區域</p>
+ <p>{tier(current)} · {trace(current).at(-1)}</p><p>{current.evidence} · {current.p.sourceRef}　p.{current.p.sourcePageNum} · {current.issue||'練習遮字通過'} · {current.zones.length} 個定位區域</p>
  <p>{current.p.identificationClues} {current.view?.note} {current.p.atlas?.note}</p>
  <strong>{current.formal?'已入正式題庫':current.block||'請重新檢查圖版'}</strong>
  <div className="study-tools">

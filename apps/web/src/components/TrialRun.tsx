@@ -83,6 +83,7 @@ export function TrialRun({run,close}:{run:Round;close:()=>void}){
  </section>}
  {done&&<>
  <h2>{check?'驗收完成 · 判分自檢通過 '+rows.filter(r=>r.checks&&Object.values(r.checks).every(Boolean)).length:'練習結果 · 命中候選 '+total} / {rows.length}</h2>
+ {!check&&['B','C'].map(t=>{const list=rows.filter(r=>r.tier===t);return list.length?<p key={t}>{t==='B'?'B 教材練習分數':'C 候選命中'} {list.filter(r=>r.ok).length} / {list.length} · 尚未核准，不計正式成績</p>:null})}
  {check&&<p>每站以已載入的題目測試相符、不符及空白三種輸入。下方逾時為刻意留白。結果僅供檢查程式，不能證明醫學答案正確。</p>}
  <p>候選可能有誤。反向定位只檢查建議區域，未命中可回報。下方可對照實際圖面與來源。</p>
  {rows.map((r,i)=>{

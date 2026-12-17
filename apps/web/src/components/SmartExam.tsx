@@ -18,7 +18,7 @@ type Bank=Awaited<ReturnType<typeof getScope>>&{pool:Item[];held:Item[];attempts
 export function SmartExam({device,go}:{device:string;go:(id:string,page:number)=>void}){
  const url=new URLSearchParams(location.search)
  const [course,choose]=useState<Course>(courseIds.find(c=>c===url.get('course'))||'histology')
- const [unit,focus]=useState(url.get('scope')==='bone'?'軟骨與骨':'')
+ const [unit,focus]=useState(new URLSearchParams(location.hash.slice(1)).get('topic')||(url.get('scope')==='bone'?'軟骨與骨':''))
  const [mode,type]=useState<Mode>((Object.keys(modes) as Mode[]).find(k=>k===url.get('drill'))||'single')
  const [bank,set]=useState<Bank>(),[revision,load]=useState(0)
  const [round,open]=useState<Round>(),[limit,count]=useState(Math.max(1,Math.min(20,parseInt(url.get('take')||'')||10))),[seconds,timer]=useState(30)

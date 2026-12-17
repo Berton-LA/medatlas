@@ -29,7 +29,7 @@ export function FinishPins(){
  <a href="?audit=studio">構造練習與核對</a><a href="?audit=vault">含原圖備份</a><a href="?audit=gallery&quick=1">完整編輯與修框</a><a href="?audit=packet">教材候選</a><a href="?audit=library">圖庫清冊</a></div>
  {items?.map((r,i)=><button key={r.name} disabled={busy||i===index} onClick={()=>{load(undefined);say('');freeze(false);select('standard');go(i)}}>{r.name}</button>)}
  {current&&<div className="stack-sm">
- <div className="chooser">{(['standard','split','layered'] as const).map((key,i)=><button key={key} disabled={saved||busy||strategy===key} aria-pressed={strategy===key} onClick={()=>{load(undefined);say('');select(key)}}>{['原始檢查','試算針尖分框','疊加私人遮字並分框'][i]}</button>)}
+ <div className="chooser">{(['standard','split','layered','guarded'] as const).map((key,i)=><button key={key} disabled={saved||busy||strategy===key} aria-pressed={strategy===key} onClick={()=>{load(undefined);say('');select(key)}}>{['原始檢查','試算針尖分框','疊加私人遮字並分框','修復手繪衝突'][i]}</button>)}
  <a href={'?audit=gallery&quick=1&group='+encodeURIComponent(current.name)}>手動修正此圖</a></div>
  <small>分框保留所有手繪遮罩，沿針尖拆開自動框。請比對缺口是否露字。針尖附近辨識不足時可逐點暫緩。切換預覽會清除勾選，送出後才套用。</small>
  </div>}
@@ -81,11 +81,13 @@ function Sheet({page,name,busy,lock,saved}:{page:Page;saved:()=>void;name:string
  <div><b>出題底圖 · 不應殘留答案或指示</b>{masked?<img src={masked} alt="核對遮字圖" onLoad={()=>right(true)}/>:<p>{view.problem||'無可用預覽'}</p>}</div></div>
  <div className="finish-grid">{ready.map(p=><section key={p.id}><strong>{numbers[points.indexOf(p)]} · {p.nameZh} {p.nameEn}</strong>
  {ready.length>1&&<label><input type="checkbox" checked={skipped.includes(p.id)} onChange={e=>{hold(e.target.checked?[...skipped,p.id]:skipped.filter(id=>id!==p.id));sign(false)}}/>暫緩此點，保留原答案</label>}
- {p.points.map(t=><div key={t.id}><Crops src={raw} t={t}/><Crops src={masked} t={t}/></div>)}</section>)}</div>
+ <p style={{overflowWrap:'anywhere'}}>{p.sourceRef||s.sourceMaterialTitle||'待補來源'} · 第 {p.sourcePageNum||s.sourcePageOrSlideNum||'？'} 頁</p>
+ {p.points.map(t=><div key={t.id}><Crops src={raw} t={t}/><Crops src={masked} t={t}/><details><summary>放大此點 2.5 倍</summary><Crops src={raw} t={t} zoom={2.5}/><Crops src={masked} t={t} zoom={2.5}/></details></div>)}</section>)}</div>
+ {page.draft.replacement&&<p role="alert">原手繪 {s.annotations.filter(m=>m.kind==='answer_mask').length} 框 → 新版 {page.draft.replacement.length} 框。切口可能露字，請逐處比較，送出時封存原框。</p>}
  {page.strategy!=='standard'&&<p>待核對的分框預覽 · 新增私人遮罩 {page.draft.masks.length} 框 · 未移動任何針尖</p>}
  {points.map((p,i)=>!ready.includes(p)&&<small key={p.id}>{numbers[i]} · 不轉題 · {view.errors.get(p.id)||view.problem||'尚有其他阻擋，請進完整編輯'}</small>)}
  {!manual&&(s.hasEmbeddedAnswerText?<p>請至完整編輯補遮罩</p>:<label><input type="checkbox" checked={empty} onChange={e=>{none(e.target.checked);sign(false)}}/>原圖確無答案文字</label>)}
- {ready.length>0&&<><label><input type="checkbox" checked={agree} disabled={!can} onChange={e=>sign(e.target.checked)}/>本人已逐點核對 {label||'（尚未選擇）'} 的單元、答案與針尖，確認全圖無漏字、舊箭頭提示及目標遮擋</label>
+ {ready.length>0&&<><label><input type="checkbox" checked={agree} disabled={!can} onChange={e=>sign(e.target.checked)}/>{page.draft.replacement&&"我同意保存手繪新版。"}本人已逐點核對 {label||'（尚未選擇）'} 的單元、答案與針尖，確認全圖無漏字、舊箭頭提示及目標遮擋</label>
  <button className="btn btn-primary" disabled={!agree||!can} onClick={()=>void submit()}>只轉上列 {included.length} 筆並重驗題池</button></>}
  {error&&<p role="alert">{error}</p>}
  </fieldset>

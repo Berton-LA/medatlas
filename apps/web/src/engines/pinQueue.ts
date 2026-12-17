@@ -10,7 +10,8 @@ import {validBox,validPin} from './ospeScope'
 import {numberPoints,safeError} from './pinAudit'
 
 export type Group={scope:string;s:Spec;points:Point[];numbers:string[];bank:Question[];revision:number}
-export type Draft={masks:LabImageAnnotation[];excluded:number[];boxes:Record<string,Rect>;moves?:Record<string,XY>;cut?:'split'|'shrink';combine?:boolean}
+import {replaceManual} from './maskVersioning'
+export type Draft={replacement?:LabImageAnnotation[];masks:LabImageAnnotation[];excluded:number[];boxes:Record<string,Rect>;moves?:Record<string,XY>;cut?:'split'|'shrink';combine?:boolean}
 export type Decision=Draft&{picked:string[];topic:string;inspected:boolean;noText:boolean}
 export async function loadGroup(name:string,scope:string,expected?:string){
  const records=numberPoints(await db.labExtendedSpotterPoints.toArray()).filter(row=>row.group===name)
@@ -40,7 +41,7 @@ export const staged=(s:Spec,masks:LabImageAnnotation[])=>{
  return {...s,annotations,hasEmbeddedAnswerText:annotations.some(m=>m.kind==='answer_mask'),answerMaskConfirmed:true}
 }
 export async function inspectDraft(group:Group,draft:Draft){
- const s=staged(group.s,draft.masks)
+ const s=staged(replaceManual(group.s,draft),draft.masks)
  const scan=await inspect(s)
  const layout=layoutKey(scan)
  const tips=positions(s,group.points,draft).filter(p=>compatible(s,p)).flatMap(p=>p.points.map(({u,v})=>({u,v})))
@@ -57,16 +58,17 @@ export async function inspectDraft(group:Group,draft:Draft){
   }
  }catch(e){problem=safeError(e)}
  if(group.scope!==owner())throw Error('帳號已切換')
- return {scan,layout,blob,errors,problem,correction,revision:JSON.stringify([draft.moves,draft.masks,draft.excluded,...draft.cut||draft.combine?[draft.cut,draft.combine]:[]])}
+ return {scan,layout,blob,errors,problem,correction,revision:JSON.stringify([draft.moves,draft.masks,draft.excluded,...draft.replacement?[draft.replacement]:[],...draft.cut||draft.combine?[draft.cut,draft.combine]:[]])}
 }
 export type Preview=Awaited<ReturnType<typeof inspectDraft>>
 const meta=(s:Spec)=>JSON.stringify({...s,imageBlob:[s.imageBlob?.size,s.imageBlob?.type]})
 export function prepare(group:Group,d:Decision,view:Preview,s:Spec,pts:Point[],bank:Question[],now:string){
  if(!view.blob||view.problem||group.scope!==owner()||meta(group.s)!==meta(s)||JSON.stringify(group.bank)!==JSON.stringify(bank))
   throw Error('圖面、帳號或題庫已變更，請重開核對')
- if(view.revision!==JSON.stringify([d.moves,d.masks,d.excluded,...d.cut||d.combine?[d.cut,d.combine]:[]]))throw Error('調整後請重新檢查預覽')
+ if(view.revision!==JSON.stringify([d.moves,d.masks,d.excluded,...d.replacement?[d.replacement]:[],...d.cut||d.combine?[d.cut,d.combine]:[]]))throw Error('調整後請重新檢查預覽')
  if(d.picked.some(id=>view.errors.has(id)))throw Error('所選針點仍有阻擋')
- const {updated,changed}=reviewPlan({snapshot:group.s,points:group.points,...d,added:[]},s,pts,bank,now)
+ s=replaceManual(s,d)
+ const {updated,changed}=reviewPlan({snapshot:s,points:group.points,...d,added:[]},s,pts,bank,now)
  const all=positions(s,pts.map(p=>changed.find(x=>x.id===p.id)||p),d)
  const held=all.filter(p=>p.verificationStatus==='verified'&&view.errors.has(p.id)).map(p=>p.id)
  updated.spotterSafety={...updated.spotterSafety!,held,correction:view.correction}

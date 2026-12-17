@@ -223,9 +223,25 @@ export function probeStation(c:Card,reverse:boolean){
  const negative=reverse?!!outside&&!evaluate('',outside):!evaluate('⟦control:unrelated⟧')
  return {positive,negative,blank:!evaluate()}
 }
-export type Trial={checks?:ReturnType<typeof probeStation>;id:string;label:string;course:string;unit:string;sha:string;updated:string;value:string;point?:XY;seconds:number;reason:string;ok:boolean;reverse:boolean}
+export function tier(c:Card){
+ const {p,s,view}=c
+ if(c.formal)return 'A'
+ if(c.issue||!view||preflight(s,p,view))return 'D'
+ const region=p.lectureDraft?.region
+ // A page citation by itself cannot attach a label to a point.
+ if(p.origin==='textbook_extension'&&p.sourceRef===s.sourceMaterialTitle&&p.sourcePageNum&&p.sourcePageNum===s.sourcePageOrSlideNum&&
+  p.identificationClues?.trim()&&region&&validBox(region)&&covers(region,view.tip))return 'B'
+ return 'C'
+}
+export function trace(c:Card){
+ const {s,p,view}=c
+ const issue=c.issue||c.block
+ const repair=c.formal?'可組卷':/過期|圖版|版本|倍率/.test(issue)?'找回原倍率與同版來源，重新配對':/遮|尖|框|標字|箭頭/.test(issue)?'比較遮罩與原圖，保護針尖後核圖':/撤銷|拒絕/.test(issue)?'回查撤銷紀錄':/來源|證據|名稱/.test(issue)?'補同版教材、名稱與局部證據':'對照教材確認答案、針尖及全圖'
+ return [tier(c),p.imageVersionHash===s.sha256?'相符':'不符',s.updatedAt,p.updatedAt,view?matches(s,p,view)?'同版':'過期':'無草稿',p.sourceRef,p.sourcePageNum||'',names(p).join(' / '),JSON.stringify(p.points),p.verificationStatus,c.formal?'核圖通過':c.issue||'僅練習可用',c.formal?'可組卷計分':'不可正式計分',repair]
+}
+export type Trial={tier?:string;checks?:ReturnType<typeof probeStation>;id:string;label:string;course:string;unit:string;sha:string;updated:string;value:string;point?:XY;seconds:number;reason:string;ok:boolean;reverse:boolean}
 export function results(c:Card,reverse:boolean,value:string,point:XY|undefined,seconds:number,timeout:boolean):Trial{
  const ok=reverse?!!point&&c.zones.some(z=>hit(z,point)):!!value.trim()&&names(c.p).some(v=>norm(v)===norm(value))
  const reason=ok?'命中候選':timeout?'逾時':reverse?point?'未命中建議區域':'未點選':value?'名稱不符':'未作答'
- return {id:c.p.id,label:names(c.p).join(' / '),course:c.p.courseId,unit:c.s.unitName,sha:c.s.sha256,updated:c.p.updatedAt,value,point,seconds,reason,ok,reverse}
+ return {tier:tier(c),id:c.p.id,label:names(c.p).join(' / '),course:c.p.courseId,unit:c.s.unitName,sha:c.s.sha256,updated:c.p.updatedAt,value,point,seconds,reason,ok,reverse}
 }

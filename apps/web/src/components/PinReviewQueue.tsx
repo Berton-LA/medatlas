@@ -1,3 +1,4 @@
+import {MaskPatch} from './MaskPatch'
 import {EditDraft} from './EditDraft'
 import {db} from '../db/medatlasDb'
 import {LabOspeSimulator,stationPool} from './LabOspeSimulator'
@@ -22,7 +23,7 @@ export async function recheck(ticket:Ticket,scope:string){
  if(scope!==owner())throw Error('帳號已切換')
  return {course,points,s}
 }
-export function Crops({src,t,boxes}:{src?:string;t:XY;boxes?:Rect[]}){
+export function Crops({src,t,boxes,zoom=1}:{zoom?:number;src?:string;t:XY;boxes?:Rect[]}){
  const canvas=useRef<HTMLCanvasElement>(null)
  useEffect(()=>{
   const c=canvas.current
@@ -31,7 +32,7 @@ export function Crops({src,t,boxes}:{src?:string;t:XY;boxes?:Rect[]}){
   im.onload=()=>{
    const g=c.getContext('2d')!,w=im.naturalWidth,h=im.naturalHeight
    g.fillStyle='#263546';g.fillRect(0,0,320,180)
-   const factor=320/(Math.max(100,Math.min(w,h)*.26))
+   const factor=zoom*320/(Math.max(100,Math.min(w,h)*.26))
    g.save();g.translate(160,90);g.scale(factor,factor);g.translate(-t.u*w,-t.v*h)
    g.drawImage(im,0,0);g.fillStyle=g.strokeStyle='#152130';g.lineWidth=3
    for(const m of boxes||[]){g.fillRect(m.u*w,m.v*h,m.w*w,m.h*h);g.strokeRect(m.u*w,m.v*h,m.w*w,m.h*h)}
@@ -40,7 +41,7 @@ export function Crops({src,t,boxes}:{src?:string;t:XY;boxes?:Rect[]}){
   }
   im.src=src
   return()=>{im.onload=null}
- },[src,t,boxes])
+ },[src,t,boxes,zoom])
  return src?<canvas ref={canvas} width={320} height={180} style={{width:'min(230px,100%)'}} aria-label="局部放大，圈心為待核位置"/>:null
 }
 import {useEffect,useRef,useState} from 'react'
@@ -143,7 +144,7 @@ function Review({group,busy,lock,saved,refresh}:{refresh:()=>void;group:Group;bu
  const [loaded,seen]=useState(''),[original,read]=useState(false)
  const origin=useRef<XY|undefined>(undefined)
  const raw=useUrl(s.imageBlob),raster=useUrl(view?.blob)
- const manual=s.annotations.filter(a=>a.kind==='answer_mask').length+draft.masks.length
+ const manual=(draft.replacement?.length??s.annotations.filter(a=>a.kind==='answer_mask').length)+draft.masks.length
  const redundant=view?redundantMasks(view.scan,manual,draft.excluded):[]
  const tips=view?[...protectedTips(view.scan),...points.filter(p=>compatible(s,p)).flatMap(p=>p.points)]:[]
  const collisions=view?tips.filter(t=>view.scan.masks.some(m=>covers(m,t,.003))):[]
@@ -199,6 +200,7 @@ function Review({group,busy,lock,saved,refresh}:{refresh:()=>void;group:Group;bu
  <div className="chooser">
  <label>考試單元 <input value={topic} placeholder="填入本圖單元" onChange={e=>{unit(e.target.value);confirm(false)}}/></label>
  <button onClick={()=>zoom(!large)}>{large?'並排對照':'放大對照'}</button>
+ <MaskPatch group={group} d={draft} view={view} src={raw} revise={revise}/>
  {canSplit&&hints&&!draft.cut&&<button disabled={!!draw} onClick={()=>revise({...draft,cut:'split'})}>試拆衝突框，逐處檢查漏字</button>}
  {hints&&hints.length<=50&&hints.every(validBox)&&!draft.masks.length&&<button disabled={!view||!!draw} onClick={()=>revise({...draft,excluded:[],masks:hints.map(({u,v,w,h})=>({id:crypto.randomUUID(),kind:'answer_mask',color:'#152130',u,v,w,h}))})}>試套教材標字遮罩，保留原框</button>}
  <button disabled={!view} onClick={()=>{tool(draw?'':'mask');confirm(false)}}>{draw?'取消畫框':'補畫答案遮罩'}</button>
@@ -268,7 +270,7 @@ function Review({group,busy,lock,saved,refresh}:{refresh:()=>void;group:Group;bu
   </div>
  })}</div>
  {!manual&&(s.hasEmbeddedAnswerText?<p>原圖已有內嵌答案標記，請先補畫遮罩。</p>:<label><input type="checkbox" checked={noText} onChange={e=>{none(e.target.checked);confirm(false)}}/>原圖確無答案文字</label>)}
- <label><input type="checkbox" checked={inspected} disabled={!ok} onChange={e=>confirm(e.target.checked)}/>本人已核對單元、答案、針尖及新增反向框，確認遮字後沒有洩題文字、舊箭頭提示或目標遮擋</label>
+ <label><input type="checkbox" checked={inspected} disabled={!ok} onChange={e=>confirm(e.target.checked)}/>{draft.replacement&&"我同意保存手繪新版並封存舊版。"}本人已核對單元、答案、針尖及新增反向框，確認遮字後沒有洩題文字、舊箭頭提示或目標遮擋</label>
  {error&&<p role="alert">{error}</p>}
  <button className="btn btn-primary" disabled={!ok||!inspected} onClick={()=>void save()}>儲存並轉題 · {view?.blob?active.length:0} 站，接續下一張</button>
  </fieldset>
