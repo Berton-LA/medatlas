@@ -1,3 +1,4 @@
+import {featureBank} from './imageLayers'
 import {runtimeAsset} from './runtimeAsset'
 import {reviewNuclei} from './nucleus'
 import {parallelViews} from './parallelViews'
@@ -144,8 +145,8 @@ export async function scan(s:Spec,lib:Library,signal:AbortSignal,f:Finding){
  await infer(s,lib,signal,f,blob,hash)
  signal.throwIfAborted()
  if(pool.size>=48)pool.delete(pool.keys().next().value!)
- const {match,citation,targets,recheck,reason}=f
- pool.set(key,structuredClone({match,citation,targets,recheck,reason}))
+ const {match,citation,targets,recheck,reason,algorithm}=f
+ pool.set(key,structuredClone({match,citation,targets,recheck,reason,algorithm}))
 }
 async function infer(s:Spec,lib:Library,signal:AbortSignal,f:Finding,blob:Blob,hash:string){
  const img=await createImageBitmap(blob),original=new Image(),src=URL.createObjectURL(blob)
@@ -173,7 +174,7 @@ async function infer(s:Spec,lib:Library,signal:AbortSignal,f:Finding,blob:Blob,h
   const dh=await computeImageDHash64(blob)
   if(!dh)throw Error('無法確認影像指紋')
   const bank=excludeRefs(lib,hash,dh),all=bank.filter(r=>!r.auxiliary),refs=all.filter(r=>!r.extension)
-  const views=await describe(img,fields,signal,masks)
+  const views=await featureBank(hash,fields,masks,signal,()=>describe(img,fields,signal,masks))
   let match=rank(views,refs),dual=false
   // Class retrieval only. A detached PPTX with no declared embedded labels can
   // corroborate an unusually strong masked consensus. Never use this as a pin.

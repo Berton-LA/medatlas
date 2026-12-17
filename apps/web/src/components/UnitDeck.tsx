@@ -34,6 +34,7 @@ export function UnitDeck({items,other,sandbox,exam,count,random,start,review,que
    return ()=>c.abort()
  },[items,questions,points,paused,retry])
  return <section className="card-subtle stack-sm" id="unit-deck">
+   {topics.length===1&&topics[0]==='軟骨與骨'&&<a href="?unit=OSPE&scope=bone">本單元純構造題</a>}
    <a href="?audit=library">逐圖清冊 · 分類、視野裁切與失敗重算</a>
    <strong>{topics.join('、')||'全科圖庫'} · 可遮字自測 {ready.length} 張 · 暫不出題 {held.length} 張</strong>
    <small>已檢查 {done} / {items.length} 張 · 依來源推測單元 {items.filter(i=>i.inferred).length} 張。僅在本機檢查，已保留遮罩、改考其他目標或整體視野 {current?.rescued||0} 張。</small>

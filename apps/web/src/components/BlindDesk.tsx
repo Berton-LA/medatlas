@@ -13,13 +13,13 @@ import {VisionTimeout,visionBase} from './VisionConnection'
 import type {XY,Spec} from '../engines/atlasTargets'
 import {Glyph,useURL} from './MaskEditor'
 
-type Gold={id:string;image:Blob;sha:string;dh:string;glass:string;book:string;group:string;level:string;role:string;name:string;region?:Shape}
+type Gold={id:string;image:Blob;sha:string;dh:string;patient?:string;glass:string;book:string;group:string;level:string;role:string;name:string;region?:Shape}
 type Run={schema?:number;modelHash?:string;id:string;owner:string;data:Gold[];lock?:string;revision?:string;rows:Row[]}
 type Row={id:string;method:string;level:string;status:string;ms:number;name?:string;hit?:boolean;extra?:number;errorFraction?:number}
 const roles=['保留','參考','開發','爭議'],levels=['器官','組織','構造','細胞']
 export function conflict(list:Gold[]){
  return list.some((g,i)=>list.slice(i+1).some(h=>[g.role,h.role].includes('保留')&&
-  (g.sha===h.sha||g.glass===h.glass||g.group===h.group||similarHash(g.dh,h.dh)||g.role!==h.role&&g.book===h.book)))
+  (g.sha===h.sha||!!g.patient&&g.patient===h.patient||g.glass===h.glass||g.group===h.group||similarHash(g.dh,h.dh)||g.role!==h.role&&g.book===h.book)))
 }
 export function locateOne(region:Shape,points:XY[]){
  const aim=center(region)
@@ -39,9 +39,15 @@ function fingerprint(run:Run){
 function totals(rows:Row[]){
  const n=rows.length,count=(k:string)=>rows.filter(r=>r.status===k).length,c=count('正確'),w=count('錯誤')
  const pct=(a:number,b:number)=>b?(a*100/b).toFixed(1)+'%':'待驗'
+ const bounds=(k:number,n:number)=>{
+  if(!n)return ''
+  const z=1.959964,p=k/n,a=(p+z*z/(2*n))/(1+z*z/n),b=z*Math.sqrt((p*(1-p)+z*z/(4*n))/n)/(1+z*z/n)
+  return '（Wilson 95% '+pct(a-b,1)+'–'+pct(a+b,1)+'）'
+ }
  const offsets=rows.flatMap(x=>x.errorFraction==null?[]:[x.errorFraction])
  const loc=rows.filter(r=>r.hit!==undefined),hit=loc.filter(r=>r.hit).length
- return '首試 '+n+' · 正確 '+c+' · 錯誤 '+w+' · 拒答 '+count('拒答')+' · 逾時 '+count('逾時')+' · 技術失敗或中止 '+count('中止')+' · 已答準確率 '+pct(c,c+w)+' · 覆蓋率 '+pct(c+w,n)+' · 命中率 '+pct(c,n)+(loc.length?' · 定位 '+hit+'/'+loc.length+' · 漏標 '+(loc.length-hit)+' · 誤標 '+loc.reduce((v,x)=>v+(x.extra||0),0)+' · 命中中心偏差（歸一化）'+(offsets.length?(offsets.reduce((a,b)=>a+b)/offsets.length).toFixed(4):'待驗'):'')
+ const fp=loc.reduce((v,x)=>v+(x.extra||0),0)
+ return '首試 '+n+' · 正確 '+c+' · 錯誤 '+w+' · 拒答 '+count('拒答')+' · 逾時 '+count('逾時')+' · 技術失敗或中止 '+count('中止')+' · 已答準確率 '+pct(c,c+w)+bounds(c,c+w)+' · 覆蓋率 '+pct(c+w,n)+' · 命中率 '+pct(c,n)+(loc.length?' · Precision '+pct(hit,hit+fp)+bounds(hit,hit+fp)+' · Recall '+pct(hit,loc.length)+bounds(hit,loc.length)+' · F1 '+pct(2*hit,hit+fp+loc.length)+' · 定位 '+hit+'/'+loc.length+' · 漏標 '+(loc.length-hit)+' · 誤標 '+loc.reduce((v,x)=>v+(x.extra||0),0)+' · 命中中心偏差（歸一化）'+(offsets.length?(offsets.reduce((a,b)=>a+b)/offsets.length).toFixed(4):'待驗'):'')
 }
 export function BlindDesk(){
  const [run,set]=useState<Run>(),[index,pick]=useState(0),[ok,approve]=useState(false),[note,tell]=useState(''),[busy,lock]=useState(false)
@@ -62,8 +68,8 @@ export function BlindDesk(){
  async function freeze(){
   if(!run||!ok)return
   const test=run.data.filter(a=>a.role==='保留')
-  if(!test.length||run.data.some(a=>a.role!=='爭議'&&(!a.glass||!a.group||!a.book||!a.dh))||test.some(a=>!terms(a.name).length||!a.region||!a.region.w||!a.region.h)||conflict(run.data)){
-   tell('缺少標準答案、來源或區域，或保留集與其他資料重疊。');return
+  if(!test.length||run.data.some(a=>a.role!=='爭議'&&(!a.patient?.trim()||!a.glass||!a.group||!a.book||!a.dh))||test.some(a=>!terms(a.name).length||!a.region||!a.region.w||!a.region.h)||conflict(run.data)){
+   tell('缺少標準答案、病人群、來源或區域，或保留集與其他資料重疊。');return
   }
   const lib=await libraries.get(partition('histology'))
   if(test.some(a=>lib?.refs.some(b=>b.hash===a.sha||similarHash(a.dh,b.perceptual)||b.book===a.book))){
@@ -153,7 +159,7 @@ export function BlindDesk(){
  onPointerDown={e=>{origin.current=point(e)}} onPointerUp={e=>{if(!run.lock&&!busy&&origin.current)patch({region:bounds([origin.current,point(e)])})}}>
  {g.region&&<Glyph b={g.region} fill="none" stroke="orange" strokeWidth={4}/>}</svg></div>
  <fieldset disabled={!!run.lock||busy}>
- {(['glass','book','group','name'] as const).map((k,j)=><input key={k} value={g[k]} placeholder={['原玻片代碼','講義來源代碼','近重複群','答案 | 別名'][j]} onChange={e=>patch({[k]:e.target.value.trimStart()})}/>)}
+ {(['glass','book','group','name','patient'] as const).map((k,j)=><input key={k} value={g[k]} placeholder={['原玻片代碼','講義來源代碼','近重複群','答案 | 別名','病人群代碼（去識別）'][j]} onChange={e=>patch({[k]:e.target.value.trimStart()})}/>)}
  <select value={g.level} onChange={e=>patch({level:e.target.value})}>{levels.map(v=><option key={v}>{v}</option>)}</select>
  <select value={g.role} onChange={e=>patch({role:e.target.value})}>{roles.map(v=><option key={v}>{v}</option>)}</select>
  <label><input type="checkbox" checked={ok} onChange={e=>approve(e.target.checked)}/>本人未看過模型預測，已獨立核對原圖、去字、來源、爭議及分組，保留集與舊開發圖、參考教材、裁切和快取皆獨立</label>

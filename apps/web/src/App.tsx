@@ -63,6 +63,9 @@ import { SyncSettingsCenter } from './components/SyncSettingsCenter';
 
 import {MediaCenter} from './components/MediaCenter'
 import {StudioGate} from './components/OcclusionStudio'
+import {SmartExam} from './components/SmartExam'
+import {BlindDesk} from './components/BlindDesk'
+import {launchPage,takeJump} from './engines/returnPage'
 import {FieldDesk} from './components/FieldDesk'
 import {GalleryAudit} from './components/GalleryAudit'
 import {ContinueInf} from './components/InfPilot'
@@ -498,6 +501,15 @@ export default function App() {
   const currentMat=materials.find(m=>m.id===activeMaterialId)
   const currentVer=versions.find(v=>v.versionId===currentMat?.currentVersionId)
   const readAt=(id:string,n:number)=>{setActiveMaterialId(id);setActivePageNum(n);setTab('reader')}
+  useEffect(()=>{
+   if(!ready||!lock||lock.error||lock.formal)return
+   const j=takeJump()
+   if(!j)return
+   if(j.kind==='page')readAt(j.id,j.at)
+   if(j.kind==='video')openMedia(j.id,j.at)
+   if(j.kind==='question'){toBank({page:2,cardQuestion:j.id});setTab('qbank')}
+   if(j.kind==='slide'){toSpecimen(j.id);setAgendaCourse(j.course as import('./types/labModels').LabCourseId);setLabCenterSubTab('gallery');setTab('lab_center')}
+  },[ready,lock?.formal,lock?.error])
   const enterUnit=()=>{setTab('unit');fromUnit(true)}
   if(lock?.active&&ready){
    const exam=lock.active
@@ -514,6 +526,8 @@ export default function App() {
     );
   }
 
+  if(!lock.formal&&!lock.error&&new URLSearchParams(location.search).get('unit')==='OSPE')return <SmartExam device={settings.deviceId} go={launchPage}/>
+  if(!lock.formal&&!lock.error&&new URLSearchParams(location.search).get('audit')==='blind')return <main className="field"><a href="?unit=OSPE">智慧跑台</a><BlindDesk/></main>
   if(!lock.formal&&!lock.error&&new URLSearchParams(location.search).get('audit')==='library')return <FieldDesk/>
   if(!lock.formal&&!lock.error&&new URLSearchParams(location.search).get('audit')==='gallery'){
     return <GalleryAudit materials={materials} versions={versions}/>
@@ -601,7 +615,7 @@ export default function App() {
         {!lock.formal&&!lock.error&&<StudioGate tab={tab} active={activeMaterialId} page={activePageNum} materials={materials} versions={versions} videos={videos} questions={questions} papers={examPapers}
          device={settings.deviceId} jump={readAt} play={openMedia} question={q=>{toBank({page:2,cardQuestion:q.id});setTab('qbank')}}/>}
         {lock.error||lock.formal&&!['qbank','sync'].includes(tab)?<section className="card">測驗尚未結束或無法確認狀態，暫停閱讀教材與解析。<button onClick={()=>setTab('qbank')}>回到題庫</button></section>:<>
-        {(tab==='home'||tab==='lab_center')&&<><a href="?audit=library">圖庫清冊</a> · <a href="?audit=gallery&quick=1" target="_blank" rel="noreferrer">優先核對</a> · <a href="?audit=gallery" target="_blank" rel="noreferrer">查本機圖庫可計分題數</a></>}
+        {(tab==='home'||tab==='lab_center')&&<><a href="?unit=OSPE">智慧跑台</a> · <a href="?audit=library">圖庫清冊</a> · <a href="?audit=gallery&quick=1" target="_blank" rel="noreferrer">優先核對</a> · <a href="?audit=gallery" target="_blank" rel="noreferrer">查本機圖庫可計分題數</a></>}
         {tab==='qbank'&&!lock.formal&&<ContinueInf open={enterUnit}/>}
         {(tab==='home'||tab==='courses')&&<UnitEntry open={enterUnit}/>}
         {unitOrigin&&(tab==='reader'||tab==='media')&&<button className="btn" onClick={enterUnit}>返回 BINF · {concept} 原題</button>}

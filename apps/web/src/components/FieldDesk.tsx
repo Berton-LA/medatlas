@@ -1,4 +1,6 @@
 import {useEffect,useRef,useState} from 'react'
+import {readEvidence} from './photoEvidence'
+import {addPending,proposals,pendingMark} from '../engines/draftActions'
 import {owner} from '../engines/occlusion'
 import {digest} from '../engines/pageEvidence'
 import {HISTO_TOPICS,canonicalUnit,validBox} from '../engines/ospeScope'
@@ -14,6 +16,13 @@ function Preview({row:r}:{row:Entry}){
  const [checked,mark]=useState(false)
  const [zoom,enlarge]=useState(false)
  const parent=a.key
+ const [name,write]=useState(''),[source,reference]=useState(s.sourceMaterialTitle||''),[which,aim]=useState(0),[user]=useState(owner)
+ const tips=proposals(r),choice=tips[which]
+ const [notice,report]=useState('')
+ async function add(){
+  try{await addPending(s,pendingMark(s,choice.tip,name.trim(),source),user);report('已新增待核標記，請到逐點核對檢查位置、答案與反向區域。');write('')}
+  catch(e){report(e instanceof Error?e.message:'請重試')}
+ }
  useEffect(()=>{
   let current=true,url='',crop=''
   set('');load('')
@@ -45,9 +54,19 @@ function Preview({row:r}:{row:Entry}){
   <div style={{overflow:'auto',maxHeight:'55vh'}}>
    <div style={{width:zoom?'200%':'100%',position:'relative'}}>
     {src&&<img alt={raw?'核對用原圖':'遮字預覽，待核'} src={src} style={{width:'100%',display:'block'}}/>}
+    {choice&&<svg style={{position:'absolute',inset:0,width:'100%',height:'100%',pointerEvents:'none'}} viewBox="0 0 1000 1000" preserveAspectRatio="none">
+     <polygon points={choice.polygon.map(t=>t.u*1000+','+t.v*1000).join(' ')} stroke="#ffce00" fill="none" strokeWidth="3"/>
+     <circle cx={choice.tip.u*1000} cy={choice.tip.v*1000} r="3" fill="#fff"/></svg>}
     <span style={{position:'absolute',boxShadow:'0 0 0 2px #16b2d0',left:rect.u*100+'%',top:rect.v*100+'%',width:rect.w*100+'%',height:rect.h*100+'%'}}/>
    </div>
   </div>
+  {choice&&<details><summary>新增待核考點 · 可檢視 {tips.length} 個箭尖</summary>
+  <small>黃色多邊形是位置建議，不作計分。反向區域另需本人畫框核對。</small>
+  <select aria-label="箭尖" value={which} onChange={e=>{aim(+e.target.value);write('');report('')}}>{tips.map((t,j)=><option key={j} value={j}>箭尖 {t.i+1}</option>)}</select>
+  <input value={name} onChange={e=>write(e.target.value)} placeholder="依教材填入構造"/>
+  <input value={source} onChange={e=>reference(e.target.value)} placeholder="來源與頁碼"/>
+  <button disabled={!name.trim()||!source.trim()} onClick={()=>void add()}>建立待核草稿</button>
+  <p role="status">{notice}</p></details>}
   <details><summary>拆出私人子視野 · 原圖保持不變</summary>
   {a.crops.map((c,i)=><button key={i} onClick={()=>{setRect(c);mark(false)}}>區域 {i+1}</button>)}
   {(['u','v','w','h'] as const).map((k,i)=><label key={k}>{['橫向','縱向','寬','高'][i]} %
@@ -63,6 +82,9 @@ export function FieldDesk(){
  const [progress,change]=useState('讀取中'),[msg,say]=useState(''),[filter,pick]=useState('全部')
  const [selection,select]=useState<string[]>([]),[topic,write]=useState(''),[focus,open]=useState('')
  const [keyword,search]=useState(''),[page,go]=useState(0),[checked,mark]=useState(false)
+ const reader=useRef<AbortController|null>(null)
+ const [reading,scan]=useState(false)
+ useEffect(()=>()=>reader.current?.abort(),[])
  const cancel=useRef<AbortController|null>(null),im=useRef<HTMLImageElement>(null)
  useEffect(()=>{
   const c=cancel.current=new AbortController()
@@ -93,6 +115,7 @@ export function FieldDesk(){
   <nav><a href="?">首頁</a>　<a href="?unit=HISTO-ALL">全庫出題</a>　<a href="?unit=HISTO-BONE">軟骨與骨</a>　<a href="?audit=gallery&quick=1">逐點核對</a></nav>
   <h2>圖庫清冊與修復</h2>
   <div role="status">{progress}{active?' · 索引 '+active.indexed+' ms · 全檢 '+active.total+' ms':''} {msg}</div>
+  {reading&&<button onClick={()=>reader.current?.abort()}>取消讀字，保留已完成項目</button>}
   {busy&&!active?<div>{['暫停','取消'].map(x=><button key={x} onClick={()=>{cancel.current?.abort();wait(false);change('已'+x+'，已完成的索引保留')}}>{x}</button>)}</div>:<div>
    <button disabled={busy} onClick={()=>refresh()}>續跑及重試失敗項</button>
    <button disabled={busy} onClick={()=>refresh('*')}>重新掃描全庫</button>
@@ -104,13 +127,22 @@ export function FieldDesk(){
    {courseIds.map(id=><div key={id}><b>{courses[id]}</b>　{status(items.filter(x=>x.s.courseId===id))}</div>)}
    <div>軟骨與骨　{status(items.filter(x=>x.s.courseId==='histology'&&canonicalUnit(x.s.unitName)==='軟骨與骨'))}</div>
    <small>自測與單元按圖片計，構造按通過核對和遮字檢查的站數計。各欄可重疊。分類建議不會自動套用。</small>
+   <details><summary>補查未分類圖片的本機 OCR · 已讀 {items.filter(r=>r.words).length} 張</summary>
+   <p>只在這台裝置辨識影像文字。先取教材頁面，再比對影像中文字。色調與紋理只用於找出可供對照的圖片，不會直接指定分類。</p>
+   <button disabled={busy} onClick={async()=>{
+    const c=reader.current=new AbortController()
+    wait(true);scan(true)
+    try{await readEvidence(items.filter(r=>!r.unit&&r.a.ready),c.signal,say)}
+    catch{say('已中止，可接續')}
+    finally{wait(false);scan(false);refresh()}
+   }}>接續未分類圖本機讀字</button></details>
    <div className="field-tools">
     <select aria-label="篩選清冊" value={filter} onChange={e=>{pick(e.target.value);go(0)}}>{['全部','待分類','有建議','暫停','有標記','原過量','原空白'].map(t=><option key={t}>{t}</option>)}</select>
     <input placeholder="單元、來源或識別碼" value={keyword} onChange={e=>{search(e.target.value);go(0)}}/>
     <button disabled={!page} onClick={()=>go(page-1)}>上一頁</button>{page+1} / {Math.ceil(matches.length/8)||1} · {matches.length} 張
     <button disabled={(page+1)*8>=matches.length} onClick={()=>go(page+1)}>下一頁</button>
    </div>
-   {current&&<div className="card"><button onClick={()=>open('')}>收起</button><button disabled={busy} onClick={()=>refresh(current.s.id)}>重算本張</button><Preview key={current.a.key} row={current}/></div>}
+   {current&&<div className="card"><button onClick={()=>open('')}>收起</button><button disabled={busy} onClick={()=>refresh(current.s.id)}>重算本張</button><Preview key={current.a.key} row={current}/><div>影像文字 · {current.words?.text||'未取得'}</div><p>色調與紋理相近，僅供比較</p>{current.neighbours.map(n=><button key={n.id} onClick={()=>open(n.id)}>{n.unit} · 距離 {n.distance.toFixed(1)}</button>)}</div>}
    <div><button onClick={()=>{select(visible.map(r=>r.s.id));mark(false)}}>選取本頁</button>
    <button onClick={()=>{select([]);mark(false)}}>取消勾選</button>
    <button disabled={busy} onClick={()=>void apply(true)}>撤銷上批分類</button></div>

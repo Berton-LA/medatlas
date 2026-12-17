@@ -1,3 +1,4 @@
+import {EditDraft} from './EditDraft'
 import {db} from '../db/medatlasDb'
 import {LabOspeSimulator,stationPool} from './LabOspeSimulator'
 import {updateLabVisualSrs} from '../engines/labAtlasEngine'
@@ -107,7 +108,7 @@ export function PinReviewQueue({rows,finish,identities}:{identities:Record<strin
  <div className="chooser">{groups.map((v,i)=><button key={v} disabled={busy||name===v} onClick={()=>move(i)}>{v}{log.some(x=>x.group===v)?' 已存':''}</button>)}</div>
  {error&&<p role="alert">{error}</p>}
  {!name?<p>本輪結束。請重算題數，回到實驗跑台選「已核對針點」。已有其他分頁時請重新整理圖庫。</p>:
- group?<Review key={name+repeat} group={group} busy={busy} lock={lock} saved={r=>{record([...log,{...r,group:name}]);move(index+1)}}/>:!error&&<p>讀取 {name}…</p>}
+ group?<Review refresh={finish} key={name+repeat} group={group} busy={busy} lock={lock} saved={r=>{record([...log,{...r,group:name}]);move(index+1)}}/>:!error&&<p>讀取 {name}…</p>}
  {name&&<button disabled={busy} onClick={()=>move(index+1)}>暫跳此圖，不儲存</button>}
  </section></main>
 }
@@ -122,7 +123,7 @@ function useUrl(blob?:Blob){
  return src&&src.blob===blob?src.url:undefined
 }
 const empty:Draft={masks:[],excluded:[],boxes:{}}
-function Review({group,busy,lock,saved}:{group:Group;busy:boolean;lock:(v:boolean)=>void;saved:(r:Omit<Report,'group'>)=>void}){
+function Review({group,busy,lock,saved,refresh}:{refresh:()=>void;group:Group;busy:boolean;lock:(v:boolean)=>void;saved:(r:Omit<Report,'group'>)=>void}){
  const {s,numbers}=group
  const [start]=useState(()=>performance.now())
  const [draft,change]=useState<Draft>(empty),[view,show]=useState<Preview>(),[error,tell]=useState('')
@@ -233,6 +234,8 @@ function Review({group,busy,lock,saved}:{group:Group;busy:boolean;lock:(v:boolea
   const on=picked.includes(p.id)
   return <div className="pin-record" key={p.id}>
   <strong>{numbers[i]} · {stageNames[p.verificationStatus]} · {[p.nameZh,p.nameEn].filter(Boolean).join(' / ')}</strong>
+  <small>依據　{p.sourceRef||'待補'} {p.sourcePageNum?'p.'+p.sourcePageNum:''} · 圖版 {p.imageVersionHash?.slice(0,10)} · {p.updatedAt}</small>
+  {p.verificationStatus!=='verified'&&<EditDraft s={s} p={group.points[i]} scope={group.scope} done={refresh}/>}
   {compatible(s,p)&&p.points.map(t=><div key={t.id}><Crops src={raw} t={t}/><Crops src={raster} t={t}/></div>)}
   <small>{p.identificationClues} {warning||(!view?'檢查中':p.verificationStatus==='verified'?'沿用已核答案':'可逐項核對')}</small>
   {p.verificationStatus==='pending'&&<label><input type="checkbox" disabled={!view?.blob||!!warning||!!draw} checked={on}

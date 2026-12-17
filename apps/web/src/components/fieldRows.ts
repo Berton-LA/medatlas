@@ -1,3 +1,4 @@
+import {textEvidence,neighbours} from './photoEvidence'
 import {db} from '../db/medatlasDb'
 import {owner} from '../engines/occlusion'
 import {partition} from '../engines/atlasScan'
@@ -55,20 +56,23 @@ export async function inventory(signal:AbortSignal,progress:(n:number,total:numb
  const versions=await db.materialVersions.bulkGet([...ids])
  const eligible=new Set(courseIds.flatMap(id=>distinctUnits(rows.filter(x=>x.s.courseId===id&&x.a.grade).map(x=>x.s))))
  const peers=rows.filter(x=>x.s.courseId==='histology'&&eligible.has(x.s)).map(x=>({unit:unitKey(x.s),feature:x.a.feature}))
+ const printed=await textEvidence(rows),labels=new Map(printed.map(r=>[r?.key,r]))
+ const near=neighbours(rows,eligible)
  const order=new Map(specs.map((s,i)=>[s.id,i]))
  const items=rows.sort((x,y)=>order.get(x.s.id)!-order.get(y.s.id)!).map(r=>{
   const {s,a}=r
   const cit=s.courseId==='histology'&&lib?.version===version?sourceFor(lib,a.hash):undefined
   const f=findings.find(x=>x.specimen===s.id)
   const page=s.sourcePageOrSlideNum,ver=versions.find(v=>v&&v.materialId===s.sourceMaterialId)
-  const ocr=page?ver?.pageTextIndex?.[page]?.text?.slice(0,300):''
+  const words=labels.get(a.key)
+  const ocr=[page?ver?.pageTextIndex?.[page]?.text?.slice(0,300):'',words?.text].filter(Boolean).join(' ')
   const match=f?.match&&!f.match.reason?f.match.label:''
   const source=cit?[cit.book,cit.file,cit.page,cit.label].join(' · '):''
   const hint=suggestUnit(s,specs,points,{page:source,ocr,match,feature:a.feature,peers:s.courseId==='histology'?peers:[]})
   const t=totals.get(s.id)!
   const reason=!a.ready?a.after:!eligible.has(s)?unitExclusion(s)||'待查重或核對遮罩':''
   const advice=!a.ready?a.crops.length?'檢視局部，核對文字與邊界':'檢視原圖及版本':reason?'核對單元與圖版':t.pins?'可進入針點測驗':t.marks.length?'開啟逐點核對':'新增並核對考點'
-  return {...r,...t,hint,reason,advice,source,match,unit:eligible.has(s),kind:ocr&&/outline|大綱|目錄/i.test(ocr)?'大綱':ocr&&/題目|question|\?/i.test(ocr)?'題目頁':a.kind}
+  return {...r,...t,hint,words,neighbours:near(r),reason,advice,source,match,unit:eligible.has(s),kind:ocr&&/outline|大綱|目錄/i.test(ocr)?'大綱':ocr&&/題目|question|\?/i.test(ocr)?'題目頁':a.kind}
  })
  signal.throwIfAborted()
  if(user!==owner())throw Error('帳號已變更')
@@ -83,9 +87,9 @@ export function download(rows:(string|number)[][],name:string){
  link.download='MedAtlas-'+name+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000)
 }
 export function ledger(list:Entry[]){
- return [['ID','SHA256','科目','單元','來源','頁碼','同圖索引','寬','高','箭尖','原框','原面積%','框','面積%','原遮尖','遮尖','原判','原自測','現判','可自測','單元計分','原題','正式構造','反向','延伸標記','核答','候選目標','來源與核對','排除','修復','建議分類','信心','依據','頁型','子視野','快取','處理ms','版本相符','失敗','跨圖候選','圖面檢查失敗','快取版本'],
- ...list.map(({s,a,cached,marks,original,pins,reverse,source,unit,reason,advice,hint,kind,match,failed})=>[
- s.id,a.hash,s.courseId,s.unitName,s.sourceMaterialTitle,s.sourcePageOrSlideNum||'',source,a.width,a.height,a.tips.length,a.oldCount,+a.oldArea.toFixed(3),a.masks.length,+a.area.toFixed(3),a.oldHits,a.hits,a.before,+a.oldReady,a.after,+a.ready,+unit,original,pins,reverse,marks.length,marks.filter(m=>m.status==='已核').length,a.targets,marks.map(p=>[p.group,p.no,p.origin,p.status,p.pixels,...p.issues].join('/')).join(' | ')||s.verificationStatus,reason,advice,hint.unit,hint.level,hint.via,kind,a.crops.length,+cached,a.time,+(a.hash===s.sha256?.toLowerCase()),+!!a.failed,match,failed,a.key])]
+ return [['ID','SHA256','科目','單元','來源','頁碼','同圖索引','寬','高','箭尖','原框','原面積%','框','面積%','原遮尖','遮尖','原判','原自測','現判','可自測','單元計分','原題','正式構造','反向','延伸標記','核答','候選目標','來源與核對','排除','修復','建議分類','信心','依據','頁型','子視野','快取','處理ms','版本相符','失敗','跨圖候選','圖面檢查失敗','快取版本','本機OCR詞數','紋理相近單元（僅供比較）'],
+ ...list.map(({s,a,cached,marks,original,pins,reverse,source,unit,reason,advice,hint,kind,match,failed,words,neighbours})=>[
+ s.id,a.hash,s.courseId,s.unitName,s.sourceMaterialTitle,s.sourcePageOrSlideNum||'',source,a.width,a.height,a.tips.length,a.oldCount,+a.oldArea.toFixed(3),a.masks.length,+a.area.toFixed(3),a.oldHits,a.hits,a.before,+a.oldReady,a.after,+a.ready,+unit,original,pins,reverse,marks.length,marks.filter(m=>m.status==='已核').length,a.targets,marks.map(p=>[p.group,p.no,p.origin,p.status,p.pixels,...p.issues].join('/')).join(' | ')||s.verificationStatus,reason,advice,hint.unit,hint.level,hint.via,kind,a.crops.length,+cached,a.time,+(a.hash===s.sha256?.toLowerCase()),+!!a.failed,match,failed,a.key,words?.count??'',neighbours.map(n=>n.unit).join(' | ')])]
 }
 export async function speedTrial(data:Catalog,element:HTMLImageElement){
  const measure:(string|number)[][]=[['動作','次序','毫秒','狀態']]
@@ -97,10 +101,13 @@ export async function speedTrial(data:Catalog,element:HTMLImageElement){
   t=performance.now()
   const pick=balanced(deck.filter(x=>x.a.grade&&x.s.courseId==='histology').map(x=>x.s),10),urls:string[]=[]
   try{
-   for(const s of pick){
-    const blob=await indexedRaster(s,data.scope)
-    await decoded(blob,async()=>true)
-    urls.push(URL.createObjectURL(blob))
+   for(let i=0;i<pick.length;i+=3){
+    const blobs=await Promise.all(pick.slice(i,i+3).map(async s=>{
+     const blob=await indexedRaster(s,data.scope)
+     await decoded(blob,async()=>true)
+     return blob
+    }))
+    urls.push(...blobs.map(b=>URL.createObjectURL(b)))
    }
    measure.push(['十站遮字解碼',j,Math.round(performance.now()-t),urls.length===10?'ok':'不足十站'])
    for(const url of urls){

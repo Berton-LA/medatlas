@@ -46,7 +46,7 @@ export async function approve(s:Spec,p:Target,orig:Target|undefined,merge?:Targe
  })
 }
 const listFields=[['levels','辨識層級'],['parents','上層構造'],['children','下層構造'],['confused','易混構造']] as const
-const texts=[['system','器官系統'],['scope','考試範圍'],['typical','教材典型特徵'],['sites','常見部位'],['condition','所需倍率或條件'],['stain','染色方法'],['tip','快速辨識技巧']] as const
+const texts=[['system','器官系統'],['scope','考試範圍'],['typical','教材典型特徵'],['sites','常見部位'],['condition','所需倍率或條件'],['lesion','病理變化'],['stain','染色方法'],['tip','快速辨識技巧']] as const
 export function ReviewEditor({s,initial,points,scan,onDone,next,allLevels,citations}:{citations:Citation[];s:Spec;initial?:Target;points:Target[];scan?:Analysis;onDone:()=>Promise<void>;next:()=>void;allLevels:Record<string,string>}){
  const [p,set]=useState<Target>(()=>initial?{...initial,atlas:{levels:['other'],...initial.atlas}}:emptyPoint(s))
  const [shape,tool]=useState('point'),[polygon,poly]=useState<XY[]>([]),[masks,mask]=useState<Rect[]>([]),[move,index]=useState(0)
@@ -130,6 +130,7 @@ export function ReviewEditor({s,initial,points,scan,onDone,next,allLevels,citati
    <details><summary>教材、層級關係、功能與範圍</summary>
     <label>跨圖共用的構造 ID<input value={p.structureId||''} placeholder={key(p)} onChange={e=>changes({structureId:e.target.value})}/></label>
     {listFields.map(([k,v])=><label key={k}>{k==='levels'?'附加層級或自訂類別':v}<input defaultValue={(k==='levels'?meta.levels.slice(1):meta[k]||[]).join(', ')} onChange={e=>info({[k]:k==='levels'?distinct([meta.levels[0],...split(e.target.value)]):split(e.target.value)})}/></label>)}
+    <label>雙視野類型<select value={meta.state||''} onChange={e=>info({state:(e.target.value||undefined) as Meta['state']})}><option value="">未核對</option><option>正常</option><option>病理</option></select></label>
     {texts.map(([k,v])=><label key={k}>{v}<input value={meta[k]||''} onChange={e=>info({[k]:e.target.value})}/></label>)}
     <label>功能答案<input value={p.functionAndExtension||''} onChange={e=>changes({functionAndExtension:e.target.value})}/></label>
     <label>本人核對的頁碼<input type="number" min="1" value={p.sourcePageNum||''} onChange={e=>changes({sourcePageNum:+e.target.value||undefined})}/></label>

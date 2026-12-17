@@ -14,7 +14,7 @@ export const levels:Record<string,string>={
 export const markers={auto:'依層級',whole:'整圖',arrow:'單箭頭',circle:'圈點',box:'方框',polygon:'多邊形',line:'線段',dots:'多點',pair:'雙區域',many:'多箭頭'}
 export type Meta={
  suggestion?:{rect:Rect;source:'view'|'label'|'arrow'|'focus';book:string}
- levels:string[]; system?:string;parents?:string[];children?:string[];confused?:string[];typical?:string;sites?:string;condition?:string
+ state?:'正常'|'病理';lesion?:string;levels:string[]; system?:string;parents?:string[];children?:string[];confused?:string[];typical?:string;sites?:string;condition?:string
  marker?:keyof typeof markers; difficulty?:string;stain?:string;tip?:string;scope?:string;history?:number
  source?:'material'|'human'|'model'; model?:string;digest?:string;version?:string;imageVersion?:string;originKey?:string
  replaces?:string;tier?:1|2|3|4|5;note?:string;theoryOnly?:boolean;proposed?:Rect;pixelProof?:boolean
@@ -137,7 +137,7 @@ export function stations(pool:Item[],kind:Format):Station[]{
  for(const g of photos.values()){
   if(kind==='many'){
    const pins=g.filter(canPoint).filter((a,i,list)=>!list.slice(0,i).some(b=>Math.hypot(a.p.points[0].u-b.p.points[0].u,a.p.points[0].v-b.p.points[0].v)<.035))
-   for(let i=0;i+1<pins.length;i+=4)add(pins.slice(i,i+4))
+   for(let i=0;i+1<pins.length;i+=5)add(pins.slice(i,i+5))
   }
   if(kind==='contrast'){
    for(const [i,a] of g.entries())for(const b of g.slice(i+1))

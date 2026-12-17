@@ -1,3 +1,4 @@
+import {shareWork} from '../engines/imageLayers'
 import {simplify,unionArea} from '../engines/fieldRepair'
 import {validBox} from '../engines/ospeScope'
 import {visiblePointers,unitKey,unitRenderSafe} from '../engines/unitExam'
@@ -122,6 +123,7 @@ export function copiedReading(rows:ReturnType<typeof cleanAnswers>){
  return rows.every(a=>a.name.toLowerCase()===rows[0].name.toLowerCase()&&comparable(a.clue)===comparable(rows[0].clue))
 }
 export type BlindRun={edge:512|672|1024;timing?:(loadMs:number,readMs:number,generateMs:number)=>void}
+const joined=shareWork<Awaited<ReturnType<typeof visionPost>>>()
 export async function localAnswer(model:LocalModel,input:Inputs,img:HTMLImageElement,signal:AbortSignal,refresh=false,progress?:(n:number)=>void,blind?:BlindRun){
  const {s,targets,masks,useText=false}=input
  if(!canPractice(s)||targets.length>26)throw Error('此圖無法判讀。')
@@ -153,7 +155,8 @@ export async function localAnswer(model:LocalModel,input:Inputs,img:HTMLImageEle
   combined.throwIfAborted()
   const payload=slidePayload(img,masks,targets,true,useText,edge)
   progress?.(0)
-  const reply=await visionPost(model,'generate',request(payload,useText,s,edge===512),combined,progress,progress?12000:0)
+  const send=(active:AbortSignal,tick?:(n:number)=>void)=>visionPost(model,'generate',request(payload,useText,s,edge===512),active,tick,progress?12000:0)
+  const reply=key&&!blind?await joined(key,combined,send,progress):await send(combined,progress)
   combined.throwIfAborted()
   if(account!==getExpectedMaterialAccountKey())throw Error('帳號已變更')
   blind?.timing?.((reply.load_duration||0)/1e6,(reply.prompt_eval_duration||0)/1e6,(reply.eval_duration||0)/1e6)

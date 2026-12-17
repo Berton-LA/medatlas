@@ -538,16 +538,17 @@ export const LabOspeSimulator: React.FC<Props> = ({
     const collect=async(list:LabSlideSpecimen[],limit:number)=>{
       const found:LabSlideSpecimen[]=[]
       const groups=new Set<string>()
-      for(const s of list){
-        if(found.length>=limit)break
-        if(groups.has(s.originImageGroupId||s.sha256))continue
+      let pos=0
+      while(pos<list.length&&found.length<limit){
         auditMessage('正在核對圖版與遮字 · 已備妥 '+frames.size+' 張')
-        try{
-          const image=await unitRaster(s,{questions,points:extendedPoints})
-          frames.set(s.id,image)
-          groups.add(s.originImageGroupId||s.sha256)
-          found.push(s)
-        }catch{continue}
+        const batch=list.slice(pos,pos+Math.min(3,limit-found.length))
+        pos+=batch.length
+        const images=await Promise.all(batch.map(s=>unitRaster(s,{questions,points:extendedPoints}).catch(()=>undefined)))
+        for(const [j,s] of batch.entries()){
+          const blob=images[j],id=s.originImageGroupId||s.sha256
+          if(!blob||groups.has(id))continue
+          frames.set(s.id,blob);groups.add(id);found.push(s)
+        }
       }
       return found
     }
