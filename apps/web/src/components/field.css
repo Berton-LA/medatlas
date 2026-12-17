@@ -1,0 +1,13 @@
+.field{max-width:1050px;margin:auto;padding:clamp(12px,3vw,32px);line-height:1.6;overflow-wrap:anywhere;color:#163554}
+.field>*{min-width:0;max-width:100%}
+.field button,.field select,.field input:not([type=checkbox]){min-height:44px;max-width:100%;border:1px solid #b9cedb;border-radius:10px;color:#163554;background:white;padding:.42rem .8rem;margin:2px;font-size:1rem;touch-action:manipulation;white-space:normal}
+.field button:hover,.field button:focus-visible{background:#d4f3f1}
+.field button.primary{color:white;background:#006858;border-color:#006858}
+.field button:disabled{opacity:.55}
+.field input[type=checkbox]{width:20px;height:20px;vertical-align:middle}
+.field .card{padding:14px;border:1px solid #d3dee6;border-radius:12px;background:white}
+.field nav,.field-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.field nav a{display:inline-block;padding:8px 0}
+.field h2{font-size:clamp(1.25rem,3vw,1.8rem);margin:0}
+.field fieldset{min-width:0}
+.field summary{padding-block:10px;cursor:pointer}

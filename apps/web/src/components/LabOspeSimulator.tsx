@@ -5,7 +5,7 @@ import {ExplanationCard,stationLesson} from './ExplanationCard'
 import { alternatives,eligiblePoints,legacyPracticePoints,namesOf,safeForNewTarget,independentGroups, maskBlocks, recordIfLearning } from '../engines/labReview'
 import {PairQuiz} from './PathPairs'
 import {balanced,distinctUnits,unitKey,unitChoices} from '../engines/unitExam'
-import {unitRaster} from './qwenPractice'
+import {indexedRaster as unitRaster} from './fieldIndex'
 import {unitImages,chooseRound} from '../engines/unitPractice'
 import {UnitDeck} from './UnitDeck'
 import { assignedUnit, canonicalUnit, allowedSub, validBox, HISTO_TOPICS, matchesTopic, validPin, validRegion } from '../engines/ospeScope';

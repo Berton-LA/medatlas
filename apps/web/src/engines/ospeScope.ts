@@ -10,7 +10,10 @@ export function matchesTopic(selected: readonly string[], topic?: string) {
 export function canonicalUnit(value='') {
   const label=value.normalize('NFKC').trim()
   const short=label.replace(/\s*\([a-zA-Z &-]+\)$/,'').replace(/\s+/g,'')
-  if (/^(軟骨([與和及、&]骨)?(組織)?|硬骨|骨組織|cartilage(and|&)bone|bone(and|&)cartilage)$/i.test(short)) return '軟骨與骨'
+  if (/^(軟骨([與和及、&]骨)?(組織)?|硬骨|骨組織|cartilage|bone|cartilage(and|&|、|與|\/)bone|bone(and|&)cartilage)$/i.test(short)) return '軟骨與骨'
+  const aliases=['gastrointestinaltract|GItract|digestivetract','heart','digestiveglands','oralcavityandteeth','bloodvessels','lymphaticvessels','epithelium|epithelialtissue','connectivetissue','cartilageandbone','muscle|musculartissue','nervoustissue','blood|hematopoiesis|bloodandlymph','skin|integument','respiratorysystem','urinarysystem','reproductivesystem','endocrinesystem|endocrineorgans','specialsenses','cell|cytology']
+  const n=aliases.findIndex(a=>a.toLowerCase().split('|').includes(short.toLowerCase()))
+  if(n>=0)return HISTO_TOPICS[n]
   if(short==='血液與造血')return '血液與淋巴'
   return HISTO_TOPICS.includes(short)?short:label
 }

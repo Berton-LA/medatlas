@@ -1,3 +1,5 @@
+import {simplify,unionArea} from '../engines/fieldRepair'
+import {validBox} from '../engines/ospeScope'
 import {visiblePointers,unitKey,unitRenderSafe} from '../engines/unitExam'
 import {computeBytesSha256} from '../engines/materialBlobSync'
 import {covers} from '../engines/labReview'
@@ -28,15 +30,18 @@ export function inspectCard({s,hint}:Card,img:HTMLImageElement,{questions,points
 }
 
 
-export async function preparePractice(card:Card,raw:HTMLImageElement,scope:Scope){
+export async function preparePractice(card:Card,raw:HTMLImageElement,scope:Scope,capture?:(info:ReturnType<typeof inspectFrame>['result'])=>void){
  const {s,hint}=card
  const {frame,result}=inspectFrame(s,raw,hint?.pin)
- const repaired=result.issue==='overlap'&&!hint
+ capture?.(result)
+ const reduce=!hint&&(result.issue==='excess'||result.issue==='overlap'&&result.masks.length>100)&&!result.failure&&!result.retry&&result.masks.length>0&&result.masks.length<=400&&result.masks.every(m=>validBox(m)&&!('shape'in m)&&!('path'in m))
+ const compact=reduce?simplify(result.masks,[...result.arrows,...(result.obstruction?[result.obstruction]:[])]).result:undefined
+ const repaired=(result.issue==='overlap'||!!compact)&&!hint
  const held={s,...result,targets:[] as Target[],blocked:true,blob:null,repaired:false}
  if(!repaired&&isHeld(result.issue))return held
  const reviewed=await reviewedMasks(s)
- const masks=[...result.masks,...reviewed.masks]
- const arrows=repaired?visiblePointers(result,masks):result.arrows
+ const masks=[...(compact||result.masks),...reviewed.masks]
+ const arrows=repaired?visiblePointers(compact?{...result,issue:'overlap',coverage:Math.max(result.coverage,unionArea(masks))}:result,masks):result.arrows
  if(!arrows)return held
  let targets:Target[]=hint?.pin?[{u:hint.pin[0],v:hint.pin[1],kind:'draft'}]:
   targetsFor(s,scope.questions,scope.points,frame,masks,arrows)
