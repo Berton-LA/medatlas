@@ -27,7 +27,7 @@ export type Answer={selected:string[];ms:number;confidence:Attempt['confidence']
 export type Sheet={id:string;name:string;self:boolean;start:number;end?:number;scope:string;index:number;questions:Question[];answers:Answer[];paused?:boolean;finished?:number;revision:number;paths:string[][]}
 export type Prefs={size:number;minutes:number;weights:number[];exam:string;target:number;quotas:string;weighted:boolean}
 export const defaults:Prefs={size:10,minutes:0,weights,exam:'',target:80,quotas:'',weighted:false}
-export type Change={occlusion?:import('./occlusion').Outcome;unit?:import('./unitEvidence').Anchor;lecture?:import('./lectureStudy').Activity;evidence?:import('./pageEvidence').Link;append?:string;tag?:Tag;ids?:string[];note?:Partial<Note>;toggle?:[string,boolean];sheet?:Sheet;step?:{id:string;index:number;pos:number;answer:Answer;paused:boolean;revision:number};finish?:Sheet;prefs?:Prefs}
+export type Change={inf?:import('./infPilot').Progress;occlusion?:import('./occlusion').Outcome;unit?:import('./unitEvidence').Anchor;lecture?:import('./lectureStudy').Activity;evidence?:import('./pageEvidence').Link;append?:string;tag?:Tag;ids?:string[];note?:Partial<Note>;toggle?:[string,boolean];sheet?:Sheet;step?:{id:string;index:number;pos:number;answer:Answer;paused:boolean;revision:number};finish?:Sheet;prefs?:Prefs}
 export function event(deviceId:string,payload:Change,id=crypto.randomUUID() as string):SyncEvent{
  return {deviceId,entityType:'coach',eventId:id,entityId:payload.step?.id||payload.finish?.id||payload.sheet?.id||id,op:'upsert',payload,createdAt:new Date().toISOString()}
 }
@@ -110,6 +110,9 @@ export async function submit(run:Sheet,device:string){
   for(const [id,a] of review){
    const prev=await db.srsStates.get(id)
    if(prev?.lastReviewedAt&&prev.lastReviewedAt>a.createdAt)continue
+   if(run.scope?.startsWith('BINF/')&&prev?.lastReviewedAt&&
+    (earned(a)&&Date.parse(prev.dueAt)>Date.parse(a.createdAt)||
+     !prev.lastRecallPassed&&Date.parse(a.createdAt)-Date.parse(prev.lastReviewedAt)<600000))continue
    const next=scheduleKnowledgePointReview(prev,{knowledgePointId:id,recallPassed:earned(a),variantQuestionCorrect:earned(a),usedHint:false,creditType:a.creditType,exposureType:a.exposureType,nowIso:a.createdAt}).nextState
    await db.srsStates.put(next)
    evs.push({...event(device,{},'schedule-'+run.id+'-'+id),entityType:'srs_state',entityId:id,payload:next})
