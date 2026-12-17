@@ -50,10 +50,12 @@ export async function inspectGallery({materials,versions}:Inputs,stop:AbortSigna
   rows.push(row)
  }
  const keys:Record<string,string[][]>={}
+ const lecture:Record<string,number>={}
  const details:PinRow[]=[]
  for(const {no,group,p} of numberPoints(points)){
   check()
   ;(keys[group]??=[]).push([p.id,p.specimenId,p.imageVersionHash,p.updatedAt])
+  if(p.lectureDraft&&p.verificationStatus==='pending'&&p.sourcePageNum)lecture[group]=p.sourcePageNum
   details.push({no,group,...await diagnosePin(p,specMap.get(p.specimenId),pins.has(p.id))})
   progress(++scans)
  }
@@ -76,7 +78,7 @@ export async function inspectGallery({materials,versions}:Inputs,stop:AbortSigna
  }
  check()
  const counts=queueSummary(current)
- return {keys,rows,details,counts,stale,failed,sheets:sheets.length,scans,
+ return {keys,lecture,rows,details,counts,stale,failed,sheets:sheets.length,scans,
   modes:modes.map((name,i)=>({name,count:plan(current,i).cards.length})),
   time:new Date().toISOString()}
 }
@@ -97,7 +99,7 @@ export function GalleryAudit({materials,versions}:Inputs){
   const a=document.createElement('a');a.download='MedAtlas-gallery-counts.json';a.href=url;a.click()
   setTimeout(()=>URL.revokeObjectURL(url),1000)
  }
- if(data&&review&&data.details.some(r=>!r.ready&&r.status!=='已撤銷'))return <PinReviewQueue identities={data.keys} rows={data.details} finish={()=>{begin(false);done(undefined);start(run+1)}}/>
+ if(data&&review&&data.details.some(r=>!r.ready&&r.status!=='已撤銷'))return <PinReviewQueue identities={data.keys} lecture={new URLSearchParams(location.search).get('source')==='lecture'?data.lecture:undefined} rows={data.details} finish={()=>{begin(false);done(undefined);start(run+1)}}/>
  return <main className="main-content"><section className="card stack-md unit155">
  <h1>本機圖庫可計分題數</h1>
  <small>全部範圍與單元 · 只讀取這個瀏覽器 · 不寫入作答紀錄，不送出圖片或答案</small>

@@ -1,3 +1,7 @@
+.finish-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:.65rem}
+.finish-grid section{background:#eef6f6;padding:.65rem;border-radius:.75rem;overflow-wrap:anywhere;color:#143b44}
+.finish-grid section>div{display:flex;gap:2%;margin-top:.45rem}
+.finish-grid canvas{max-width:49%;height:auto}
 .pin-desk{width:min(100%,1280px);margin:auto}
 .pin-desk fieldset{border:none;min-width:0;padding:0;margin:0}
 .pin-desk .chooser,.pin-record{display:flex;align-items:center;flex-wrap:wrap;gap:.6rem}

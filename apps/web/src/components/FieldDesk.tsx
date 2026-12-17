@@ -112,7 +112,7 @@ export function FieldDesk(){
   return [rows.length+' 張',rows.filter(r=>r.a.ready).length+' 自測',rows.filter(r=>r.unit).length+' 單元',rows.reduce((n,r)=>n+r.pins,0)+' 正式構造',rows.reduce((n,r)=>n+r.reverse,0)+' 反向',rows.reduce((n,r)=>n+r.original,0)+' 原題',rows.reduce((n,r)=>n+r.marks.filter(m=>!m.ready).length,0)+' 待核標記',rows.filter(r=>r.a.rescued).length+' 修復',rows.filter(r=>!r.a.ready).length+' 暫停'].join(' · ')
  }
  return <main className="field stack-sm">
-  <nav><a href="?">首頁</a>　<a href="?unit=HISTO-ALL">全庫出題</a>　<a href="?unit=HISTO-BONE">軟骨與骨</a>　<a href="?audit=gallery&quick=1">逐點核對</a></nav>
+  <nav><a href="?">首頁</a>　<a href="?unit=HISTO-ALL">全庫出題</a>　<a href="?unit=HISTO-BONE">軟骨與骨</a>　<a href="?audit=finish">已核答案快轉</a>　<a href="?audit=packet">教材定位候選</a>　<a href="?audit=gallery&quick=1">逐點核對</a></nav>
   <h2>圖庫清冊與修復</h2>
   <div role="status">{progress}{active?' · 索引 '+active.indexed+' ms · 全檢 '+active.total+' ms':''} {msg}</div>
   {reading&&<button onClick={()=>reader.current?.abort()}>取消讀字，保留已完成項目</button>}

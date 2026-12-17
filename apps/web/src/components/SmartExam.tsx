@@ -83,7 +83,7 @@ export function SmartExam({device,go}:{device:string;go:(id:string,page:number)=
   record={(a,s)=>recordSkill(bank.account,a,s)} onExit={()=>{open(undefined);load(x=>x+1)}}/></main>
  const ready=bank&&rows.length===bank.specs.length
  return <main className="field stack-sm">
-  <nav><a href="?">首頁</a><a href="?unit=TODAY">學習中心</a><a href="?audit=gallery&quick=1">逐點核對</a><a href="?audit=library">修復圖庫</a><a href="?audit=blind">獨立盲測</a><a href="?unit=PATH">雙視野教材</a></nav>
+  <nav><a href="?">首頁</a><a href="?unit=TODAY">學習中心</a><a href="?audit=finish">已核答案快轉</a><a href="?audit=packet">教材定位候選</a><a href="?audit=gallery&quick=1">逐點核對</a><a href="?audit=library">修復圖庫</a><a href="?audit=blind">獨立盲測</a><a href="?unit=PATH">雙視野教材</a></nav>
   <h2>智慧跑台</h2>
   <section className="card stack-sm">
    <div><select aria-label="科目" disabled={all||pair} value={course} onChange={e=>{choose(e.target.value as Course);focus('');rate('')}}>{courseIds.map(id=><option key={id} value={id}>{courses[id]}</option>)}</select>

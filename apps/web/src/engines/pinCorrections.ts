@@ -23,6 +23,7 @@ export function correctedFrame(s:Spec,frame:PixelFrame,r:AuditResult):AuditResul
   throw Error('遮罩核對版本失效，請重新核對')
  const tips=[...protectedTips(r),...edit.tips||[]]
  if(edit.cut&&(!['split','shrink'].includes(edit.cut)||!tips.length))throw Error('請核對調整區域')
+ if(edit.cut&&manual.some(m=>tips.some(t=>covers(m,t,.003))))throw Error('手繪遮罩與針尖衝突，請回原編輯器調整')
  const masks=effective(r,excluded,tips,edit.cut,edit.combine)
  if(!masks.length||masks.some(m=>!validBox(m))||masks.length>100||masks.reduce((n,m)=>n+m.w*m.h,0)>=.48)
   throw Error('排除後仍須保留有效遮罩，且不能遮蔽過多')

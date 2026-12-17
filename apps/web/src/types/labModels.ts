@@ -282,6 +282,8 @@ export interface LabExtendedSpotterPoint {
   points: OspeLocationSpot[];
   /** Confirmed acceptable hit regions for reverse-locate auto-grading (box or polygon) */
   acceptedRegions: OspeAcceptedRegion[];
+  /** Private, unverified reference overlays. Ignored by grading. */
+  lectureDraft?: {region:{u:number;v:number;w:number;h:number};masks:{u:number;v:number;w:number;h:number}[]};
   sharedLocationGroupId?: string;
   linkedQuestionId?: string;
   linkedMoexQuestionIds?: string[];

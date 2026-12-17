@@ -10,7 +10,7 @@ import type {LabCourseConfig,LabPracticeAttempt} from '../types/labModels'
 
 type Ticket={s:Spec;points:Point[]}
 const snapshot=(s:Spec)=>JSON.stringify([s.sha256,s.updatedAt,s.spotterSafety,maskVersion(s)])
-async function recheck(ticket:Ticket,scope:string){
+export async function recheck(ticket:Ticket,scope:string){
  const s=await db.labSpecimens.get(ticket.s.id)
  if(!s||scope!==owner()||snapshot(s)!==snapshot(ticket.s))throw Error('圖版或帳號已變更，請重算')
  const current=await db.labExtendedSpotterPoints.where('specimenId').equals(s.id).toArray()
@@ -22,7 +22,7 @@ async function recheck(ticket:Ticket,scope:string){
  if(scope!==owner())throw Error('帳號已切換')
  return {course,points,s}
 }
-function Crops({src,t,boxes}:{src?:string;t:XY;boxes?:Rect[]}){
+export function Crops({src,t,boxes}:{src?:string;t:XY;boxes?:Rect[]}){
  const canvas=useRef<HTMLCanvasElement>(null)
  useEffect(()=>{
   const c=canvas.current
@@ -66,9 +66,9 @@ function download(rows:Report[]){
  const a=document.createElement('a');a.href=url;a.download='MedAtlas-pin-review.csv';a.click()
  setTimeout(()=>URL.revokeObjectURL(url),1000)
 }
-export function PinReviewQueue({rows,finish,identities}:{identities:Record<string,string[][]>;rows:PinRow[];finish:()=>void}){
+export function PinReviewQueue({rows,finish,identities,lecture}:{lecture?:Record<string,number>;identities:Record<string,string[][]>;rows:PinRow[];finish:()=>void}){
  const [scope]=useState(owner)
- const groups=[...new Set(rows.filter(r=>!r.ready&&r.status!=='已撤銷').sort((a,b)=>score(b)-score(a)).map(r=>r.group))]
+ const groups=[...new Set(rows.filter(r=>(!lecture||lecture[r.group])&&!r.ready&&r.status!=='已撤銷').sort((a,b)=>score(b)-score(a)).map(r=>r.group))]
  function score(r:PinRow){return (r.pixels==='通過'?2:0)+(r.status==='已核'?1:0)}
  const [index,go]=useState(0),[log,record]=useState<Report[]>([]),[group,open]=useState<Group>(),[error,tell]=useState('')
  const [busy,lock]=useState(false),[repeat,retry]=useState(0)
@@ -97,7 +97,7 @@ export function PinReviewQueue({rows,finish,identities}:{identities:Record<strin
    <LabOspeSimulator courseConfig={course} questions={[]} specimens={[s]} extendedPoints={points} priorAttempts={[]} startVerified onRecordAttempt={recordAttempt}/></main>
  }
  return <main className="main-content"><section className="card stack-md pin-desk">
- <header className="chooser"><h2>逐圖核對與轉題</h2>
+ <header className="chooser"><h2>逐圖核對與轉題</h2><a href="?audit=finish">已核答案快轉</a>　<a href="?audit=packet">教材定位候選</a>　
  <button disabled={busy} onClick={finish}>返回並重算題數</button>
  {last&&<button className="btn btn-primary" disabled={busy} onClick={async()=>{
  lock(true);tell('')
@@ -105,14 +105,14 @@ export function PinReviewQueue({rows,finish,identities}:{identities:Record<strin
  }}>開始這 {Math.min(10,last.count)} 站</button>}
  {last&&<button onClick={()=>download(log)}>下載本輪核對時間 CSV</button>}</header>
  {last&&<p role="status">{last.group} 已儲存 · 通過 {last.count} 站 · 隔離 {last.held} 筆 · 新核 {last.added} 筆 · {(last.ms/1000).toFixed(1)} 秒</p>}
- <div className="chooser">{groups.map((v,i)=><button key={v} disabled={busy||name===v} onClick={()=>move(i)}>{v}{log.some(x=>x.group===v)?' 已存':''}</button>)}</div>
+ <div className="chooser">{groups.map((v,i)=><button key={v} disabled={busy||name===v} onClick={()=>move(i)}>{lecture?'p.'+lecture[v]+' · ':''}{v}{log.some(x=>x.group===v)?' 已存':''}</button>)}</div>
  {error&&<p role="alert">{error}</p>}
- {!name?<p>本輪結束。請重算題數，回到實驗跑台選「已核對針點」。已有其他分頁時請重新整理圖庫。</p>:
+ {!name?<p>{lecture&&<a href="?audit=gallery&quick=1">查看全部標記</a>} 本輪結束。請重算題數，回到實驗跑台選「已核對針點」。已有其他分頁時請重新整理圖庫。</p>:
  group?<Review refresh={finish} key={name+repeat} group={group} busy={busy} lock={lock} saved={r=>{record([...log,{...r,group:name}]);move(index+1)}}/>:!error&&<p>讀取 {name}…</p>}
  {name&&<button disabled={busy} onClick={()=>move(index+1)}>暫跳此圖，不儲存</button>}
  </section></main>
 }
-function useUrl(blob?:Blob){
+export function useUrl(blob?:Blob){
  const [src,set]=useState<{blob:Blob;url:string}>()
  useEffect(()=>{
   if(!blob)return
@@ -142,8 +142,10 @@ function Review({group,busy,lock,saved,refresh}:{refresh:()=>void;group:Group;bu
  const center=collisions[focus]||collisions[0]
  const boxes=(mode?:Cut)=>view?effective(view.scan,draft.excluded,tips,mode,draft.combine):[]
  const [history,remember]=useState<Draft[]>([])
+ const hints=points.find(p=>compatible(s,p)&&p.verificationStatus==='pending'&&p.lectureDraft?.masks.length)?.lectureDraft?.masks
+ const canSplit=!!view&&!!collisions.length&&tips.every(t=>view.scan.masks.slice(0,manual).every(m=>!covers(m,t,.003)))
  const active=points.filter(p=>!view?.errors.has(p.id)&&compatible(s,p)&&(p.verificationStatus==='verified'||picked.includes(p.id)))
- const ok=!!view?.blob&&!!raster&&loaded===raster&&original&&active.length>0&&!draw&&!!topic.trim()&&topic.trim()!=='未分類／待核對'&&(manual>0||noText&&!s.hasEmbeddedAnswerText)
+ const ok=!!view?.blob&&!!raster&&loaded===raster&&original&&active.length>0&&Object.keys(draft.boxes).every(id=>active.some(p=>p.id===id))&&!draw&&!!topic.trim()&&topic.trim()!=='未分類／待核對'&&(manual>0||noText&&!s.hasEmbeddedAnswerText)
  useEffect(()=>{
   let live=true
   void inspectDraft(group,draft).then(v=>{if(live)show(v)}).catch(e=>{if(live)tell(note(e))})
@@ -188,6 +190,8 @@ function Review({group,busy,lock,saved,refresh}:{refresh:()=>void;group:Group;bu
  <div className="chooser">
  <label>考試單元 <input value={topic} placeholder="填入本圖單元" onChange={e=>{unit(e.target.value);confirm(false)}}/></label>
  <button onClick={()=>zoom(!large)}>{large?'並排對照':'放大對照'}</button>
+ {canSplit&&hints&&!draft.cut&&<button disabled={!!draw} onClick={()=>revise({...draft,cut:'split'})}>試拆衝突框，逐處檢查漏字</button>}
+ {hints&&hints.length<=50&&hints.every(validBox)&&!draft.masks.length&&<button disabled={!view||!!draw} onClick={()=>revise({...draft,excluded:[],masks:hints.map(({u,v,w,h})=>({id:crypto.randomUUID(),kind:'answer_mask',color:'#152130',u,v,w,h}))})}>試套教材標字遮罩，保留原框</button>}
  <button disabled={!view} onClick={()=>{tool(draw?'':'mask');confirm(false)}}>{draw?'取消畫框':'補畫答案遮罩'}</button>
  <button disabled={!history.length} onClick={()=>revise(history[history.length-1],true)}>撤銷上次調整</button>
  <button disabled={!draft.masks.length} onClick={()=>revise({...draft,excluded:[],masks:draft.masks.slice(0,-1)})}>復原補框</button>
@@ -217,7 +221,7 @@ function Review({group,busy,lock,saved,refresh}:{refresh:()=>void;group:Group;bu
  <p>黃圈內為待核位置。下列方案套用至本圖衝突處，請逐處比對殘字。若露出任何答案或仍有箭頭提示，請勿通過。原手繪框保留。</p>
  <div className="chooser">
  {([undefined,'shrink','split'] as const).map((cut,i)=><div key={i}><Crops src={raw} t={center} boxes={boxes(cut)}/><br/>
- <button disabled={!!draw||cut===draft.cut} onClick={()=>revise({...draft,cut})}>{['原框','縮框','拆框'][i]}{cut===draft.cut?' · 目前':'預覽'}</button></div>)}
+ <button disabled={!!draw||cut===draft.cut||!!cut&&!canSplit} onClick={()=>revise({...draft,cut})}>{['原框','縮框','拆框'][i]}{cut===draft.cut?' · 目前':'預覽'}</button></div>)}
  </div></div>}
  {redundant.length>0&&<button disabled={!!draw} onClick={()=>revise({...draft,excluded:[...draft.excluded,...redundant]})}>合併完全重疊的 {redundant.length} 個自動框，保留全部遮蔽範圍</button>}
  {!!draft.excluded.length&&<button disabled={!!draw} onClick={()=>revise({...draft,excluded:[]})}>恢復全部自動框</button>}
@@ -244,6 +248,9 @@ function Review({group,busy,lock,saved,refresh}:{refresh:()=>void;group:Group;bu
    if(draft.moves?.[p.id]){const moves={...draft.moves};delete moves[p.id];revise({...draft,moves})}
    else{tool('move:'+p.id);confirm(false)}
   }}>{draft.moves?.[p.id]?'復原定位':'調整針尖'} {numbers[i]}</button>}
+  {p.verificationStatus==='pending'&&p.lectureDraft&&p.points.length===1&&validBox(p.lectureDraft.region)&&covers(p.lectureDraft.region,p.points[0])&&!draft.boxes[p.id]&&
+   <button disabled={!view||!!draw} onClick={()=>revise({...draft,boxes:{...draft.boxes,[p.id]:p.lectureDraft!.region}})}>預覽教材反向框 {numbers[i]}，再核對</button>}
+  {draft.boxes[p.id]&&p.verificationStatus==='pending'&&!on&&<small>須核對此針點與反向框，或取消新框後再儲存。</small>}
   {compatible(s,p)&&<button disabled={!!draw||!view} onClick={()=>{
    if(draft.boxes[p.id]){const boxes={...draft.boxes};delete boxes[p.id];revise({...draft,boxes})}
    else{tool(p.id);confirm(false)}
