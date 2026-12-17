@@ -66,26 +66,6 @@ function nextTaipeiTimeMs(targetHour, targetMinute = 0, nowMs = Date.now()) {
   return candidate.getTime();
 }
 
-async function scheduleDefaultAlarms() {
-  await chrome.alarms.clearAll();
-  const { scheduleMode = 'daily_07_19' } = await chrome.storage.local.get('scheduleMode');
-  if (scheduleMode === 'weekly') {
-    chrome.alarms.create(ALARM_MORNING, {
-      when: nextTaipeiTimeMs(7, 0),
-      periodInMinutes: 7 * 24 * 60,
-    });
-    return;
-  }
-  chrome.alarms.create(ALARM_MORNING, {
-    when: nextTaipeiTimeMs(7, 0),
-    periodInMinutes: 24 * 60,
-  });
-  chrome.alarms.create(ALARM_EVENING, {
-    when: nextTaipeiTimeMs(19, 0),
-    periodInMinutes: 24 * 60,
-  });
-}
-
 async function updateCourseState(courseId, patch) {
   const { courseStates = {} } = await chrome.storage.local.get('courseStates');
   const prev = courseStates[courseId] || {};
@@ -113,194 +93,176 @@ function sendToNativeWorker(message) {
   });
 }
 
-/**
- * Trigger normal browser download into restricted project inbox subfolder under Chrome Downloads.
- * Only called for items explicitly detected as downloadable by the platform UI.
- */
-async function triggerCompliantDownload(course, item) {
-  if (!isAllowedMaterialUrl(item.downloadUrl)) {
-    return { status: 'failed', reason: 'URL 超出允許網域或屬於排除模組' };
-  }
-  const safeCourse = course.id.replace(/[^a-zA-Z0-9_-]/g, '_');
-  const safeFile = item.fileName.replace(/[\\/:*?"<>|]/g, '_');
-  const relativePath = `MedAtlas_Inbox/${safeCourse}/${item.itemId}_${safeFile}`;
-
-  return new Promise((resolve) => {
-    chrome.downloads.download(
-      {
-        url: item.downloadUrl,
-        filename: relativePath,
-        conflictAction: 'uniquify',
-        saveAs: false,
-      },
-      (downloadId) => {
-        if (chrome.runtime.lastError || !downloadId) {
-          resolve({
-            status: 'failed',
-            reason: chrome.runtime.lastError?.message || '下載啟動失敗',
-          });
-          return;
-        }
-        resolve({ status: 'downloaded', downloadId, inboxRelativePath: relativePath });
-      }
-    );
-  });
-}
-
-let syncInFlight = false;
-
-async function runSelectedCoursesSync(triggerReason = 'scheduled') {
-  if (syncInFlight) {
-    return { skipped: true, reason: 'sync_already_in_progress' };
-  }
-  syncInFlight = true;
-  const runStartedAt = new Date().toISOString();
-
-  try {
-    const { selectedCourses = [] } = await chrome.storage.local.get('selectedCourses');
-    if (selectedCourses.length === 0) {
-      return { ok: true, message: '尚未勾選任何課程（未勾選課程零匯入）' };
-    }
-
-    const summary = [];
-    for (const course of selectedCourses) {
-      if (!isAllowedMaterialUrl(course.materialsPageUrl)) {
-        await updateCourseState(course.id, {
-          status: 'failed',
-          lastError: '課程教材頁 URL 不符合安全範圍',
-        });
-        continue;
-      }
-
-      // Open or reuse background tab strictly on user-selected course materials URL
-      const tab = await chrome.tabs.create({ url: course.materialsPageUrl, active: false });
-      try {
-        await new Promise((resolve) => {
-          const listener = (tabId, changeInfo) => {
-            if (tabId === tab.id && changeInfo.status === 'complete') {
-              chrome.tabs.onUpdated.removeListener(listener);
-              resolve();
-            }
-          };
-          chrome.tabs.onUpdated.addListener(listener);
-          setTimeout(() => {
-            chrome.tabs.onUpdated.removeListener(listener);
-            resolve();
-          }, 20000);
-        });
-
-        const scanResult = await chrome.tabs.sendMessage(tab.id, {
-          type: 'MEDATLAS_SCAN_COURSE_MATERIALS',
-          courseId: course.id,
-        });
-
-        if (!scanResult || scanResult.status === 'auth_required') {
-          await updateCourseState(course.id, {
-            status: 'auth_required',
-            lastError: '需要重新登入（請前往學校官方頁面登入後補同步）',
-            loginUrl: ECLASS_ORIGIN,
-          });
-          summary.push({ courseId: course.id, status: 'auth_required' });
-          continue;
-        }
-
-        let allItemsSucceeded = true;
-        const processedItems = [];
-
-        for (const item of scanResult.items || []) {
-          if (item.viewOnly) {
-            processedItems.push({
-              ...item,
-              status: 'view_only',
-              safePageUrl: sanitizeUrlForLog(item.pageUrl || course.materialsPageUrl),
-            });
-            continue;
-          }
-          if (!item.downloadUrl) {
-            allItemsSucceeded = false;
-            processedItems.push({ ...item, status: 'failed', reason: '未偵測到平台下載連結' });
-            continue;
-          }
-          const dl = await triggerCompliantDownload(course, item);
-          if (dl.status !== 'downloaded') {
-            allItemsSucceeded = false;
-          }
-          processedItems.push({
-            courseId: course.id,
-            itemId: item.itemId,
-            attachmentId: item.attachmentId,
-            title: item.title,
-            fileName: item.fileName,
-            safePageUrl: sanitizeUrlForLog(item.pageUrl || course.materialsPageUrl),
-            ...dl,
-          });
-        }
-
-        // Notify local Windows Python worker (if installed)
-        await sendToNativeWorker({
-          type: 'EECLASS_SYNC_BATCH',
-          triggerReason,
-          runStartedAt,
-          courseId: course.id,
-          courseName: course.name,
-          items: processedItems,
-        });
-
-        // Never advance lastSuccessAt if any item failed
-        const statePatch = {
-          status: allItemsSucceeded ? 'pending_sync' : 'failed',
-          lastRunAt: new Date().toISOString(),
-          lastError: allItemsSucceeded ? null : '部分附件下載失敗，未更新成功時間',
-          itemCount: processedItems.length,
-        };
-        if (allItemsSucceeded) {
-          statePatch.lastSuccessAt = new Date().toISOString();
-        }
-        await updateCourseState(course.id, statePatch);
-        summary.push({ courseId: course.id, status: statePatch.status, count: processedItems.length });
-      } finally {
-        if (tab?.id) {
-          chrome.tabs.remove(tab.id).catch(() => {});
-        }
-      }
-    }
-
-    await chrome.storage.local.set({ lastCatchUpCheckAt: new Date().toISOString() });
-    return { ok: true, summary };
-  } finally {
-    syncInFlight = false;
-  }
-}
-
 import './capture.js'
-
-chrome.runtime.onInstalled.addListener(() => {
-  scheduleDefaultAlarms();
-});
-
-// Startup catch-up: missed multiple runs -> consolidate into single catch-up
-chrome.runtime.onStartup.addListener(async () => {
-  await scheduleDefaultAlarms();
-  await runSelectedCoursesSync('startup_catchup');
-});
-
-chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === ALARM_MORNING || alarm.name === ALARM_EVENING) {
-    runSelectedCoursesSync(`alarm:${alarm.name}`);
+const store=chrome.storage.local
+const stamp=()=>new Date().toISOString()
+const delay=ms=>new Promise(r=>setTimeout(r,ms))
+async function scheduleDefaultAlarms(){
+ for(const n of [ALARM_MORNING,ALARM_EVENING])await chrome.alarms.clear(n)
+ await chrome.alarms.clear('continue')
+ const {scheduleMode:m='daily_07_19'}=await store.get('scheduleMode')
+ if(m==='off'||m==='startup')return
+ if(['2','4','6'].includes(m))return chrome.alarms.create(ALARM_MORNING,{periodInMinutes:Number(m)*60})
+ await chrome.alarms.create(ALARM_MORNING,{when:nextTaipeiTimeMs(7),periodInMinutes:m==='weekly'?10080:1440})
+ if(m!=='weekly')await chrome.alarms.create(ALARM_EVENING,{when:nextTaipeiTimeMs(19),periodInMinutes:1440})
+}
+async function worker(message){
+ const ack=await sendToNativeWorker(message)
+ if(!ack.ok||ack.response?.ok!==true||ack.response.version!=='35.5.0')throw Error('Worker 未確認，請檢查本機助手或檔案')
+ return ack.response.result
+}
+async function scan(url){
+ if(!isAllowedMaterialUrl(url)||!/^\/(course\/material|media\/doc)\/\d+$/.test(new URL(url).pathname))throw Error('請重新選擇教材清單')
+ const tab=await chrome.tabs.create({url,active:false})
+ try{
+  for(let n=0;n<30;n++){
+   await delay(850)
+   const t=await chrome.tabs.get(tab.id)
+   if(t.status!=='complete')continue
+   if(!t.url||sanitizeUrlForLog(t.url)!==url)return {status:'auth_required'}
+   const result=await chrome.tabs.sendMessage(tab.id,{type:'MEDATLAS_SCAN_COURSE_MATERIALS'})
+   if(result?.status==='list'&&!result.items.length&&n<4)continue
+   return result
   }
-});
-
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  if (msg?.type === 'RUN_SYNC_NOW') {
-    runSelectedCoursesSync('manual').then(sendResponse);
-    return true;
+  throw Error('平台逾時')
+ }finally{await chrome.tabs.remove(tab.id).catch(()=>{})}
+}
+function validDownload(d){
+ return !!d&&d.state==='complete'&&d.exists===true&&d.fileSize>0&&d.bytesReceived===d.fileSize&&
+ (!d.finalUrl||isAllowedMaterialUrl(d.finalUrl))&&!/\.crdownload$|\.part$|\.tmp$/i.test(d.filename)&&!/^text\/html/i.test(d.mime||'')
+}
+async function finish(job){
+ const {course,item,id}=job
+ let actual=item
+ if(!item.viewOnly){
+  const [d]=await chrome.downloads.search({id})
+  if(d?.state==='in_progress')return false
+  if(!validDownload(d))throw Error('下載中斷、檔案不存在或大小不符')
+  actual={...item,filename:d.filename,size:d.fileSize}
+  await updateCourseState(course.id,{status:'validating'})
+ }
+ await updateCourseState(course.id,{status:'importing'})
+ const r=await worker({type:'EECLASS_IMPORT',courseId:course.id,courseName:course.name,item:actual})
+ if(r?.saved!==true||r.itemId!==item.itemId||r.status!==(item.viewOnly?'view_only':'ready')||(!item.viewOnly&&!/^[a-f0-9]{64}$/.test(r.hash)))throw Error('清冊未確認')
+ const time=stamp()
+ await store.set({['receipt:'+course.id+':'+item.itemId]:{...r,time,title:item.title,page:item.safePageUrl}})
+ await updateCourseState(course.id,{status:r.status,lastImportAt:time,...(!item.viewOnly?{lastDownloadAt:time}:{})})
+ await store.remove('pendingJob')
+ return r
+}
+async function collect(course,item){
+ const {downloadUrl,...safe}=item
+ const job={course,item:safe,last:item.last}
+ if(!item.viewOnly){
+  if(!isAllowedMaterialUrl(downloadUrl)||!/^doc_\d+_[a-z0-9]+_(main|\d+)$/.test(item.itemId))throw Error('無合法下載連結')
+  await updateCourseState(course.id,{status:'queued'})
+  job.id=await chrome.downloads.download({url:downloadUrl,filename:'MedAtlas_Inbox/'+course.id+'/'+item.itemId+'_document.'+item.ext,conflictAction:'uniquify',saveAs:false})
+  if(!Number.isInteger(job.id))throw Error('無下載編號')
+  await store.set({pendingJob:job})
+  await updateCourseState(course.id,{status:'downloading'})
+  for(let n=0;n<30;n++){
+   const r=await finish(job)
+   if(r)return r
+   await delay(1000)
   }
-  if (msg?.type === 'UPDATE_SCHEDULE') {
-    chrome.storage.local.set({ scheduleMode: msg.scheduleMode }).then(async () => {
-      await scheduleDefaultAlarms();
-      sendResponse({ ok: true });
-    });
-    return true;
+  return false
+ }
+ return finish(job)
+}
+let busy=false
+async function sync(reason){
+ if(busy)return {ok:false,message:'已有工作執行中'}
+ busy=true
+ try{
+  const {selectedCourses=[],pendingJob,scheduleMode,history=[]}=await store.get(['selectedCourses','pendingJob','scheduleMode','history'])
+  if(scheduleMode==='off'&&reason!=='manual')return {ok:false,message:'已暫停'}
+  if(pendingJob){
+   if(!selectedCourses.some(c=>c.id===pendingJob.course.id)){await store.remove('pendingJob');return {ok:false,message:'已停止追蹤'}}
+   try{
+    if(!await finish(pendingJob))return {ok:false,message:'下載尚未完成'}
+    if(pendingJob.last)await store.set({['seen:'+pendingJob.course.id+':'+pendingJob.item.safePageUrl]:{at:Date.now(),title:pendingJob.item.title,updated:pendingJob.item.updated}})
+   }catch{
+    await updateCourseState(pendingJob.course.id,{status:'failed',lastError:'下載或匯入未確認'})
+    const [d]=await chrome.downloads.search({id:pendingJob.id})
+    if(!validDownload(d)||pendingJob.retry)await store.remove('pendingJob')
+    else await store.set({pendingJob:{...pendingJob,retry:true}})
+    return {ok:false,message:'請確認本機助手及檔案'}
+   }
   }
-  return false;
-});
+  if(reason==='resume'&&pendingJob)await chrome.alarms.create('continue',{delayInMinutes:5})
+  if(reason==='resume'||!selectedCourses.length)return {ok:true,message:'無待恢復項目'}
+  await worker({type:'HEALTH'})
+  const summary=[]
+  for(const c of selectedCourses){
+   const counts={new:0,updated:0,unchanged:0,viewOnly:0}
+   let current=''
+   try{
+    if(!/^[a-zA-Z0-9_-]{1,96}$/.test(c.id))throw Error('invalid')
+    const list=await scan(c.materialsPageUrl)
+    if(list?.status==='auth_required')throw Error('auth')
+    if(list?.status!=='list'||!list.items.length)throw Error('empty')
+    await updateCourseState(c.id,{status:'discovered',lastScanAt:stamp(),itemCount:list.items.length,lastError:null})
+    let left=0,used=0
+    for(const entry of list.items){
+     const cache='seen:'+c.id+':'+entry.safePageUrl
+     const prev=(await store.get(cache))[cache]
+     if(prev&&prev.title===entry.title&&prev.updated===entry.updated&&Date.now()-prev.at<(reason==='manual'?300000:86400000))continue
+     if(used++>=8){left++;continue}
+     if(!(await store.get('selectedCourses')).selectedCourses.some(x=>x.id===c.id))break
+     current=entry.title
+     const detail=await scan(entry.safePageUrl)
+     if(detail?.status==='auth_required')throw Error('auth')
+     if(detail?.status!=='detail')throw Error('excluded')
+     const tasks=detail.items.length?detail.items:[{viewOnly:true,itemId:'doc_'+entry.safePageUrl.split('/').pop()+'_view'}]
+     for(const t of tasks){
+      const r=await collect(c,{...entry,...t,last:t===tasks.at(-1),duration:detail.duration,semester:c.semester})
+      if(!r){await chrome.alarms.create('continue',{delayInMinutes:5});return {ok:false,message:'下載中，完成後自動驗證'}}
+      if(t.viewOnly)counts.viewOnly++
+      counts[r.change]++
+     }
+     await store.set({[cache]:{at:Date.now(),title:entry.title,updated:entry.updated}})
+    }
+    const status=left?'queued':'ready'
+    await updateCourseState(c.id,{status,counts,left,lastRunAt:stamp()})
+    if(left&&scheduleMode!=='off')await chrome.alarms.create('continue',{delayInMinutes:5})
+    summary.push({id:c.id,status,counts,left})
+   }catch(e){
+    const status=e.message==='auth'?'auth_required':'failed'
+    await updateCourseState(c.id,{status,counts,lastRunAt:stamp(),lastError:status==='auth_required'?'請重新登入':current+' · 未完成，請核對下載及助手'})
+    summary.push({id:c.id,status})
+    break
+   }
+  }
+  await store.set({history:[{time:stamp(),reason,summary},...history].slice(0,30)})
+  return {ok:summary.every(s=>s.status==='ready'),summary}
+ }catch{return {ok:false,message:'本機助手未回應或未完成驗證'}}
+ finally{busy=false}
+}
+chrome.runtime.onInstalled.addListener(()=>scheduleDefaultAlarms())
+chrome.runtime.onStartup.addListener(async()=>{await scheduleDefaultAlarms();await sync('startup')})
+chrome.alarms.onAlarm.addListener(a=>{if([ALARM_MORNING,ALARM_EVENING,'continue'].includes(a.name))void sync(a.name)})
+chrome.downloads.onChanged.addListener(async d=>{
+ if(!d.state||busy)return
+ if((await store.get('pendingJob')).pendingJob?.id===d.id)void sync('resume')
+})
+chrome.runtime.onMessage.addListener((m,s,reply)=>{
+ if(s.id!==chrome.runtime.id||s.url!==chrome.runtime.getURL('popup.html'))return
+ if(m.type==='RUN_SYNC_NOW'){sync('manual').then(reply);return true}
+ if(m.type==='UPDATE_SCHEDULE'){
+  store.set({scheduleMode:m.scheduleMode}).then(scheduleDefaultAlarms).then(()=>reply({ok:true}))
+  return true
+ }
+})
+chrome.runtime.onMessageExternal.addListener((msg,sender,reply)=>{
+ if(!sender.url||sender.frameId!==0||sender.id)return
+ const url=new URL(sender.url)
+ if(url.origin!=='https://berton-la.github.io'||url.pathname!=='/medatlas/'||msg?.type!=='LOCAL_SHELF')return
+ ;(async()=>{
+  const {share,selectedCourses=[],courseStates={}}=await store.get(['share','selectedCourses','courseStates'])
+  if(!share)return reply({ok:false})
+  const ids=selectedCourses.map(c=>c.id)
+  const result=await worker({type:'LOCAL_SHELF',courses:ids,entry:msg.entry})
+  reply({ok:true,result,states:ids.map(id=>courseStates[id]?.status||'queued')})
+ })().catch(()=>reply({ok:false}))
+ return true
+})

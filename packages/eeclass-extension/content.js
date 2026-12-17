@@ -88,89 +88,51 @@ function inspectCurrentPageStructureSafely() {
 /**
  * Scan visible downloadable PDF/PPT/PPTX links on an already logged-in selected course page.
  */
-function scanVisibleCourseMaterials(courseId) {
-  if (isLoginOrAuthExpiredPage()) {
-    return { status: 'auth_required', items: [] };
+function trackedPage(){
+ if(isLoginOrAuthExpiredPage())return {status:'auth_required'}
+ if(isForbiddenModulePage()||location.origin!=='https://eclass.ndmutsgh.edu.tw')return {status:'excluded'}
+ const shown=a=>a.getClientRects().length&&!a.closest('[hidden],[aria-hidden=true],.disabled,[aria-disabled=true]')&&getComputedStyle(a).visibility!=='hidden'
+ const clean=t=>/https?:|token=|bearer |signature=/i.test(t||'')?'':(t||'').trim().slice(0,150)
+ const links=[...document.querySelectorAll('a[href]')].filter(a=>shown(a)&&a.origin===location.origin&&!a.username&&!a.password)
+ if(/^\/dashboard\/?$/.test(location.pathname)){
+  const list=new Map()
+  for(const a of links){
+   const id=a.pathname.match(/^\/course\/(\d+)$/)?.[1]
+   const name=clean(a.innerText)
+   if(id&&name)list.set(id,{id:'course_material_'+id,name,materialsPageUrl:location.origin+'/course/material/'+id})
   }
-  if (isForbiddenModulePage()) {
-    return { status: 'excluded_module', items: [] };
+  return {status:'courses',items:[...list.values()]}
+ }
+ if(/^\/course\/material\/\d+$/.test(location.pathname)){
+  const list=new Map()
+  for(const a of links){
+   if(!/^\/media\/doc\/\d+$/.test(a.pathname)||a.closest('nav,aside,footer'))continue
+   const el=a.closest('tr,li,[data-lesson]')||a
+   const title=clean(a.innerText||a.title)
+   if(!title||/作業|測驗|成績|問卷|名單|繳交/.test(title))continue
+   list.set(a.pathname,{safePageUrl:a.origin+a.pathname,title,updated:clean(el.dataset.updated||el.querySelector('time')?.dateTime),teacher:clean(el.dataset.teacher)})
   }
-
-  const seenKeys = new Set();
-  const items = [];
-  const rows = Array.from(document.querySelectorAll('tr, li, .material-item, .doc-item, .attach-item'));
-
-  for (const row of rows) {
-    const links = Array.from(row.querySelectorAll('a[href]'));
-    for (const a of links) {
-      const text = (a.textContent || '').trim();
-      const href = a.href || '';
-      if (!href.startsWith('https://eclass.ndmutsgh.edu.tw/')) continue;
-
-      const isExplicitDownload =
-        a.hasAttribute('download') ||
-        ALLOWED_EXTENSIONS.test(text) ||
-        ALLOWED_EXTENSIONS.test(href.split('?')[0]);
-
-      if (!isExplicitDownload) continue;
-
-      const urlObj = new URL(href);
-      const attachmentId =
-        urlObj.searchParams.get('id') ||
-        urlObj.searchParams.get('fileId') ||
-        urlObj.pathname.split('/').filter(Boolean).pop() ||
-        text;
-
-      const dedupeKey = `${courseId}::${attachmentId}`;
-      if (seenKeys.has(dedupeKey)) continue;
-      seenKeys.add(dedupeKey);
-
-      const fileName = ALLOWED_EXTENSIONS.test(text)
-        ? text
-        : decodeURIComponent(urlObj.pathname.split('/').pop() || `${attachmentId}.pdf`);
-
-      items.push({
-        courseId,
-        itemId: attachmentId,
-        attachmentId,
-        title: text || fileName,
-        fileName,
-        downloadUrl: href,
-        pageUrl: `${window.location.origin}${window.location.pathname}`,
-        viewOnly: false,
-      });
-    }
-  }
-
-  // Detect explicitly marked view-only embedded documents (record metadata only, never bypass)
-  const viewOnlyFrames = Array.from(
-    document.querySelectorAll('iframe[src*="viewer"], .view-only, [data-downloadable="false"]')
-  );
-  viewOnlyFrames.forEach((el, idx) => {
-    const title = (el.getAttribute('title') || el.textContent || `僅供檢視教材 #${idx + 1}`).trim();
-    items.push({
-      courseId,
-      itemId: `viewonly_${idx + 1}`,
-      attachmentId: `viewonly_${idx + 1}`,
-      title: title.slice(0, 120),
-      fileName: '',
-      downloadUrl: null,
-      pageUrl: `${window.location.origin}${window.location.pathname}`,
-      viewOnly: true,
-    });
-  });
-
-  return { status: 'ok', items };
+  return {status:'list',items:[...list.values()]}
+ }
+ const doc=location.pathname.match(/^\/media\/doc\/(\d+)$/)?.[1]
+ if(!doc)return {status:'excluded'}
+ const video=document.querySelector('video,audio')
+ const blocked=video?.mediaKeys||video?.controlsList?.contains('nodownload')||document.querySelector('.view-only,[data-downloadable=false]')
+ const items=[]
+ for(const a of links){
+  if(blocked||a.closest('[hidden],nav,aside,footer')||/exam|grade|quiz|homework|member|roster|assignment|token|password|session|auth/i.test(a.pathname+a.search))continue
+  const label=clean(a.innerText||a.title)
+  if(!a.hasAttribute('download')&&!/下載|download/i.test(label))continue
+  if(!/^\/(media\/docDownload|media\/download|file\/download|attachment\/download)\//i.test(a.pathname)&&!a.hasAttribute('download'))continue
+  const ext=(a.download+' '+label+' '+a.pathname).match(/\b(pdf|pptx|docx|txt|md|jpg|jpeg|png|mp4|webm|m4v|mp3|m4a|wav|vtt|srt)\b/i)?.[1].toLowerCase()
+  if(!ext)continue
+  const id='doc_'+doc+'_'+ext+'_'+(a.pathname.match(/\/(\d+)\/?$/)?.[1]||'main')
+  if(!items.some(x=>x.itemId===id))items.push({itemId:id,fileName:clean(a.download)||'document.'+ext,ext,downloadUrl:a.href})
+ }
+ return {status:'detail',items,duration:Number.isFinite(video?.duration)?video.duration:undefined}
 }
-
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  if (msg?.type === 'MEDATLAS_STAGE1_INSPECT_DOM') {
-    sendResponse(inspectCurrentPageStructureSafely());
-    return true;
-  }
-  if (msg?.type === 'MEDATLAS_SCAN_COURSE_MATERIALS') {
-    sendResponse(scanVisibleCourseMaterials(msg.courseId || 'unknown'));
-    return true;
-  }
-  return false;
-});
+chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
+ if(sender.id!==chrome.runtime.id)return
+ if(msg.type==='MEDATLAS_STAGE1_INSPECT_DOM')reply(inspectCurrentPageStructureSafely())
+ if(msg.type==='MEDATLAS_SCAN_COURSE_MATERIALS')reply(trackedPage())
+})

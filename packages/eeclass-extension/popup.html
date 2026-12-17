@@ -56,15 +56,19 @@
       background: #e2ecf7;
       color: #1e3a5f;
     }
-  </style>
+  @media(prefers-color-scheme:dark){body,.card,pre{background:#182432;color:#e1ecff}a,h1,.sub{color:#a9cbee}} select,button{min-height:40px}</style>
 </head>
 <body>
   <h1>MedAtlas ee-class 同步助手</h1>
   <p class="sub">僅限已勾選課程之可見教材；不觸碰帳密、Cookie 或成績。</p>
 
   <div class="card">
-    <div><strong>目前排程：</strong> <span class="badge">每日 07:00 / 19:00 (台灣時間)</span></div>
+    <div><strong>目前排程：</strong> <select id="frequency"><option value="daily_07_19">台灣 07:00、19:00</option><option value="2">每 2 小時</option><option value="4">每 4 小時</option><option value="6">每 6 小時</option><option value="startup">僅 Chrome 啟動</option><option value="weekly">每週</option><option value="off">暫停背景同步</option></select>
+<p id="health"></p><p id="next"></p><a href="https://eclass.ndmutsgh.edu.tw/dashboard" target="_blank">登入並開啟我的課程</a>
+<button id="discover">辨識目前學期的可見課程</button><div id="choices"></div></div>
     <button id="btnAddCurrentCourse">將目前開啟的課程頁加入勾選清單</button>
+    <label><input type="checkbox" id="share">允許本機 MedAtlas 正式站接收已追蹤課程的原文與來源（限私人裝置）</label>
+    <button id="libraryLink">開啟自動教材中心</button>
     <button id="btnSyncNow" class="primary">立即同步已勾選課程</button>
   </div>
 
@@ -89,7 +93,7 @@
 
   <div class="card">
     <div><strong>已勾選課程狀態</strong></div>
-    <div id="courseList">尚無勾選課程。</div>
+    <details><summary>最近 30 次紀錄</summary><div id="history"></div></details><div id="courseList">尚無勾選課程。</div>
   </div>
 
   <script src="course.js"></script><script src="popup.js"></script>

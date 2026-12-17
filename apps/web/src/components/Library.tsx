@@ -2,7 +2,7 @@ import {sprint} from '../engines/bookSprint'
 import {useEffect,useMemo,useState} from 'react'
 import Dexie from 'dexie'
 import {owner} from '../engines/occlusion'
-import {compose,extract,type Book,type Passage,type Origin} from '../engines/privateBook'
+import {compose,extract,hash,type Book,type Passage,type Origin} from '../engines/privateBook'
 import {db} from '../db/medatlasDb'
 import {pagesOf,qText} from '../engines/pageEvidence'
 import {chapterBank} from '../engines/chapterBank'
@@ -30,6 +30,11 @@ export function Library({ctx}:{ctx:UnitProps}){
  const [limit,cap]=useState(10)
  const [source,base]=useState('')
  useEffect(()=>{let live=true;const sub=Dexie.liveQuery(()=>books.where('account').equals(account).reverse().sortBy('time')).subscribe({next:v=>{if(live)load(v)},error:()=>say('私人書庫無法開啟')});return()=>{live=false;sub.unsubscribe()}},[account])
+ useEffect(()=>{
+  const wanted=new URLSearchParams(location.search).get('chapter')
+  const found=history.find(b=>b.id===wanted)
+  if(found&&!parts.length&&!job)open(found)
+ },[history])
  const bank=useMemo(()=>chapterBank(ctx.questions,ctx.papers),[ctx.questions,ctx.papers])
  const part=parts[i],old=history.find(b=>b.id===source)
  const keyword=term.trim().toLowerCase()
@@ -87,7 +92,7 @@ export function Library({ctx}:{ctx:UnitProps}){
  <p>文字、Markdown、DOCX、VTT、SRT。PDF、PPTX 與 OCR 請選取已有逐頁索引的教材。</p>
  {available.map(m=><div key={m.id}><label><input type="checkbox" checked={ids.includes(m.id)} onChange={e=>pick(e.target.checked?[...ids,m.id]:ids.filter(k=>k!==m.id))}/>{m.title}</label></div>)}
  <button disabled={!!job||!(files.length+ids.length)} onClick={()=>void build()}>從選取來源生成</button>{job&&<button onClick={()=>job.abort()}>取消</button>}</details>
- <output aria-live="polite">{msg}</output>
+ <AutoShelf compact/><output aria-live="polite">{msg}</output>
  {history.length>0&&<details><summary>離線章節與版本紀錄 · {history.length}</summary>{history.map(b=><div key={b.id}><button disabled={!!job} onClick={()=>open(b)}>{b.title} · {new Date(b.time).toLocaleString()} · {b.parts.length} 段</button></div>)}</details>}
  {part&&<fieldset disabled={!!job} style={{minWidth:0,border:0,padding:0}}>
  <label>章名 <input value={title} onChange={e=>name(e.target.value)}/></label>
@@ -113,4 +118,71 @@ export function Library({ctx}:{ctx:UnitProps}){
  {ranked.slice(0,limit).map(({q,n,misses,confident,guesses,overdue})=><article key={q.id}><small>{n?'答錯 '+misses+' / '+n+' · 高信心錯 '+confident+' · 低信心對 '+guesses:'作答資料不足'} {overdue?' · 到期':''}</small><Quiz q={q}/></article>)}</>}
  </fieldset>}
  </article>
+}
+
+type Receipt={entry:number;course:string;key:string;version:number;title:string;courseName:string;page:string;created:string;sha:string|null}
+type Extract={text:string;page?:number;seconds?:number;cue?:number;candidate?:string}
+type Msg={ok:boolean;states:string[];result:unknown}
+function request(id:string,entry?:number){
+ const runtime=(window as unknown as {chrome?:{runtime?:{sendMessage:(id:string,msg:unknown,cb:(response:Msg)=>void)=>void;lastError?:unknown}}}).chrome?.runtime
+ return new Promise<Msg>((resolve,reject)=>{
+  if(!runtime)return reject(Error('Windows Chrome 才可連接助手'))
+  const timer=setTimeout(()=>reject(Error('本機助手逾時')),20000)
+  runtime.sendMessage(id,{type:'LOCAL_SHELF',entry},r=>{
+   clearTimeout(timer)
+   if(runtime.lastError||!r?.ok||!Array.isArray(r.result))reject(Error('請確認助手已啟用且允許本機接收'))
+   else resolve(r)
+  })
+ })
+}
+export function AutoShelf({compact=false}:{compact?:boolean}){
+ const account=owner(),key='ma-eeclass-'+account
+ const [id,pair]=useState(localStorage.getItem(key)||'')
+ const candidate=location.hash.match(/^#eeclass-([a-p]{32})$/)?.[1]
+ const [message,report]=useState(''),[rows,show]=useState<(Receipt&{book?:string})[]>([]),[tick,refresh]=useState(0)
+ useEffect(()=>{
+  if(!id)return
+  let alive=true
+  async function receive(){
+   report('正在核對本機清冊…')
+   const list=await request(id),received=[]
+   let failed=0
+   for(const row of list.result as Receipt[]){
+    if(!alive||owner()!==account)return
+    if(!/^https:\/\/eclass\.ndmutsgh\.edu\.tw\/(media\/doc|course\/material)\/\d+$/.test(row.page))continue
+    let book:string|undefined
+    if(row.sha)try{
+     const material='ee-'+row.course+'-'+row.key
+     const bid=material+'-'+row.version+'-'+row.sha+'-'+await hash(account)
+     if(!await books.get(bid)){
+      const pages=(await request(id,row.entry)).result as Extract[]
+      if(pages.some(p=>p.text.trim())){
+       const parts=await compose(pages.map((p,n)=>({text:p.text,ref:{material,title:row.title,version:row.sha!,at:p.page?'頁 '+p.page:p.cue?'字幕 '+p.cue+' · '+p.seconds+' 秒 '+(p.candidate?' · '+p.candidate+'（待核對）':''):'段落 '+(n+1)}})))
+       if(!alive||owner()!==account)return
+
+       if(!await books.get(bid))await books.add({id:bid,account,time:Date.parse(row.created),title:row.courseName+' · '+row.title+' v'+row.version,parts})
+      }
+     }
+     if(await books.get(bid))book=bid
+    }catch{failed++}
+    received.push({...row,book})
+   }
+   if(!alive)return
+   show(received)
+   const errors=list.states.filter(s=>s==='failed'||s==='auth_required')
+   report('本機原文章節 '+received.filter(x=>x.book).length+' · 只看連結 '+received.filter(x=>!x.sha).length+' · 待處理 '+list.states.filter(s=>s==='queued').length+' · 需核對 '+(failed+errors.length)+(errors.includes('auth_required')?' · 請重新登入':'')+'。未確認跨裝置同步。')
+  }
+  void receive().catch(e=>{if(alive)report(String(e))})
+  return ()=>{alive=false}
+ },[id,tick,account])
+ return <details className="card stack-sm" id="auto-materials" open={!!candidate||location.hash==='#auto-materials'}>
+ <summary style={{minHeight:44,cursor:'pointer'}}>自動教材中心 · ee-class {rows.length||''}</summary>
+ <div className="chooser"><a href="https://eclass.ndmutsgh.edu.tw/dashboard" target="_blank" rel="noreferrer">登入 ee-class</a>
+ {!compact&&<a href="?unit=BINF#library">私人電子書庫</a>}<a href="./MedAtlas-eeClass-15.zip">取得同步助手</a></div>
+ {!id&&<p>在 Windows Chrome 的同步助手勾選課程及允許本機接收，從助手開啟此頁。iPad 可讀取本機已儲存的書庫版本。</p>}
+ {candidate&&candidate!==id&&<button onClick={()=>{localStorage.setItem(key,candidate);pair(candidate)}}>同意在此私人瀏覽器接收追蹤課程原文</button>}
+ {id&&<div className="chooser"><button onClick={()=>refresh(tick+1)}>重新核對本機清冊</button><button onClick={()=>{localStorage.removeItem(key);pair('');show([]);report('已停止接收，保留書庫')}}>停止接收</button></div>}
+ <p role="status">{message}</p>
+ {rows.map(r=><p key={r.entry}>{r.version>1?'更新':'新增'} · {r.courseName} · {r.title}　<a href={r.page} target="_blank" rel="noreferrer">原始教材</a> {r.book?<a href={'?unit=BINF&chapter='+encodeURIComponent(r.book)+'#library'}>閱讀與回想</a>:r.sha?'已保存，尚無可讀章節':'僅觀看'}</p>)}
+ </details>
 }
