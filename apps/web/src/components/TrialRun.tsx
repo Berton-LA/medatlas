@@ -97,14 +97,20 @@ export function TrialRun({run,close}:{run:Round;close:()=>void}){
  </>}
  </main>
 }
-export function View({c,point,initial=false}:{initial?:boolean;c:Card;point?:XY}){
+// Keys are the checked, immutable cards from a single inventory pass.
+export function View({c,point,initial=false,cache}:{initial?:boolean;c:Card;point?:XY;cache?:Map<Card,Promise<Spec>>}){
  const [open,show]=useState(initial),[s,image]=useState<Spec>()
  useEffect(()=>{
   if(!open)return
   let ok=true
-  renderCard(c).then(b=>{if(ok)image(b)}).catch(()=>{})
+  const pending=cache?.get(c)??renderCard(c)
+  if(cache){
+   cache.delete(c);cache.set(c,pending)
+   if(cache.size>8)cache.delete(cache.keys().next().value!)
+  }
+  pending.then(b=>{if(ok)image(b)}).catch(()=>{cache?.delete(c);if(ok)image(undefined)})
   return()=>{ok=false}
- },[c,open])
+ },[c,open,cache])
  return <div><button onClick={()=>show(!open)}>{open?'收合':'比較原圖及考圖'}</button>
  {open&&<div className="study-pair">
  <Lens s={c.s} raw targets={[c.p]} forceMany/>

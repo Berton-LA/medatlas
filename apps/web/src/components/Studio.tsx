@@ -28,11 +28,12 @@ export function Studio(){
  const [cards,set]=useState<Card[]>(),[logs,update]=useState<Log[]>([]),[msg,say]=useState(''),[rows,collect]=useState<Indexed[]>([])
  const [round,open]=useState<Round>(),[busy,lock]=useState(false),[view,tab]=useState(params.get('desk')||'practice')
  const [index,go]=useState(0),[filter,choose]=useState('全部'),[total,all]=useState(0)
- const work=useRef<AbortController|null>(null)
+ const cache=useRef(new Map<Card,Promise<Card['s']>>())
+ const scanning=!round&&['practice','unit','free'].includes(view)
  const again=()=>{refresh(x=>x+1);go(0)}
  useEffect(()=>{
   const c=new AbortController()
-  work.current=c
+  cache.current.clear()
   void (async()=>{
    const l=await journal(account)
    const list=await buildCards(account,l,c.signal)
@@ -40,13 +41,20 @@ export function Studio(){
    update(l);set(list)
    const state=list.map(x=>[x.p.id,x.formal?'正式':x.issue||'練習'])
    if(!l.some(e=>e.kind==='分級')||l.filter(e=>e.kind==='分級').at(-1)?.data!==JSON.stringify(state))await record('分級',state,account)
+  })().catch(e=>{if(!c.signal.aborted)say(notice(e))})
+  return()=>c.abort()
+ },[account,version])
+ useEffect(()=>{
+  if(!scanning)return
+  const c=new AbortController()
+  void (async()=>{
    const data=await getScope()
    if(c.signal.aborted)return
    all(data.specs.length)
    await indexFields(data.specs,data,c.signal,r=>{if(!c.signal.aborted)collect(r)})
   })().catch(e=>{if(!c.signal.aborted)say(notice(e))})
   return()=>c.abort()
- },[account,version])
+ },[account,version,scanning])
  const inScope=(s:Card['s'])=>s.courseId===course&&(!unit||canonicalUnit(s.unitName)===unit)
  const units=[...new Set([...rows.map(r=>r.s),...(cards||[]).map(x=>x.s)].filter(s=>s.courseId===course).map(s=>canonicalUnit(s.unitName)).filter(Boolean).concat(unit?[unit]:[]))]
  const selected=(cards||[]).filter(c=>inScope(c.s))
@@ -134,7 +142,7 @@ export function Studio(){
  </div>
  <nav>{Object.entries({practice:'練習',review:'待核與轉題',weak:'錯題與複習',scan:'分析進度',health:'模型健康度'}).map(([k,v])=><button key={k} aria-pressed={view===k} onClick={()=>chooseTab(k)}>{v}</button>)}</nav>
  <p role="status">{msg||(!cards?'正在核對圖版與來源…':'')}</p>
- <small>{cards&&(!total&&!rows.length?'本機尚無圖版或正在盤點':'已讀取 '+rows.length+' / '+total+' 張 · 本機資料')}</small>
+ <small>{cards&&scanning&&(!total&&!rows.length?'本機尚無圖版或正在盤點':'已讀取 '+rows.length+' / '+total+' 張 · 本機資料')}</small>
  <section className="study-stats">{[['正式構造',formal],['輔助練習',available('single')],['可反向',available('reverse')],['需複核',held]].map(([k,n])=><div key={k}><span>{k}</span><strong>{cards?n:'…'}</strong></div>)}</section>
  {view==='practice'&&<section className="card stack-sm">
  <h2>AI 輔助練習</h2>
@@ -179,7 +187,7 @@ export function Studio(){
  {current.formal?<button disabled={busy} onClick={()=>void revoke(current)}>撤銷此筆正式核對</button>:current.p.verificationStatus!=='revoked'&&<a href={pinLink(current)}>修改答案、定位與遮罩 · 核對轉題</a>}
  {!current.formal&&current.p.verificationStatus!=='revoked'&&<button onClick={()=>void flag(current)}>{hidden.has(current.p.id)?'撤銷隔離':'拒絕練習候選'}</button>}
  </div>
- {!current.issue&&!current.formal?<View c={current} initial/>:<Lens s={current.s} raw targets={[current.p]} forceMany/>}
+ {!current.issue&&!current.formal?<View c={current} initial cache={cache.current}/>:<Lens s={current.s} raw targets={[current.p]} forceMany/>}
  </div>:<p>目前範圍沒有這一類的標記。</p>}
  <small>← / → 或 K / J 切換。核對頁可補畫、拖曳或修改建議。隔離可撤銷，不變更既有核准。</small>
  </section>}
