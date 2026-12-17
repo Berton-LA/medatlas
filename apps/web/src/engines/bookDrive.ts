@@ -1,5 +1,5 @@
 import {fetchDriveAccountIdentity} from './driveMaterialLibrary'
-import {getExpectedMaterialAccountKey} from './driveAction'
+import {getExpectedMaterialAccountKey,bindFirstBookAccount} from './driveAction'
 import {googleAuthManager} from './googleAuthManager'
 import {hash,type Book} from './privateBook'
 
@@ -21,7 +21,9 @@ export async function unpackBook(raw:string,account:string,digest:string):Promis
 
 // Immutable appData files, separate from the progress backup. Never overwrite either copy.
 export async function exchangeBooks(account:string,save:(book:Book)=>Promise<void>,upload?:Book){
- if(!account||['local','default_account'].includes(account)||getExpectedMaterialAccountKey()!==account)throw Error('請先連線私人 Drive 與教材帳號')
+ const initial=getExpectedMaterialAccountKey()
+ let first=!upload&&((account==='local'&&initial===null)||(account==='default_account'&&initial==='default_account'))
+ if(!first&&(!account||['local','default_account'].includes(account)||getExpectedMaterialAccountKey()!==account))throw Error('請先連線私人 Drive 與教材帳號')
  if(!googleAuthManager.getValidToken('appdata')){
   const {getConfiguredGoogleClientId,ensureGisLoaded}=await import('./googleDriveSync')
   const clientId=getConfiguredGoogleClientId().trim()
@@ -31,10 +33,14 @@ export async function exchangeBooks(account:string,save:(book:Book)=>Promise<voi
   catch{throw Error('無法連線私人 Drive，請確認 Google 授權')}
  }
  const session=googleAuthManager.getValidToken('appdata')
- if(!session||getExpectedMaterialAccountKey()!==account)throw Error('請確認私人 Drive 連線和帳號')
+ if(!session||getExpectedMaterialAccountKey()!==(first?initial:account))throw Error('請確認私人 Drive 連線和帳號')
  const who=await fetchDriveAccountIdentity({accessToken:session})
+ if(first){
+  if(!/^acct_[a-zA-Z0-9_-]+$/.test(who.accountKey))throw Error('無法確認新裝置帳號')
+  account=who.accountKey
+ }
  function check(){
-  if(who.accountKey!==account||getExpectedMaterialAccountKey()!==account||googleAuthManager.getValidToken('appdata')!==session)throw Error('請核對同步帳號')
+  if(who.accountKey!==account||getExpectedMaterialAccountKey()!==(first?initial:account)||googleAuthManager.getValidToken('appdata')!==session)throw Error('請核對同步帳號')
  }
  async function send(url:string,body?:FormData){
   check()
@@ -62,6 +68,7 @@ export async function exchangeBooks(account:string,save:(book:Book)=>Promise<voi
    const book=await unpackBook(await (await send(api+'/'+f.id+'?alt=media')).text(),account,sha)
    check()
    if(upload){if(sha!==digest)throw Error('版本不符');return '雲端已有相同章節，已核對'}
+   if(first){bindFirstBookAccount(account,initial);first=false;check()}
    await save(book);count++
   }
   page=list.nextPageToken||''

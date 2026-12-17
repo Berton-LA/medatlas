@@ -84,3 +84,9 @@ export async function materialAction(report: (message: string) => void) {
     return null;
   }
 }
+
+// Only bind a previously unconfigured device after verified appData identity and chapter integrity.
+export function bindFirstBookAccount(account:string,expected:string|null){
+  if(!/^acct_[a-zA-Z0-9_-]+$/.test(account)||(expected!==null&&expected!=='default_account')||localStorage.getItem(key)!==expected)throw Error('請核對新裝置的教材帳號')
+  localStorage.setItem(key,account)
+}

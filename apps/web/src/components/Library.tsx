@@ -29,19 +29,41 @@ export function Library({ctx}:{ctx:UnitProps}){
  const [title,name]=useState(''),[parts,set]=useState<Passage[]>([]),[i,go]=useState(0),[msg,say]=useState('')
  const [job,run]=useState<AbortController>(),[mode,read]=useState(0),[term,search]=useState('')
  const [phrase,findText]=useState('')
+ const restoreMode=new URLSearchParams(location.search).get('restore')==='1'
+ function prepareDrive(){
+  void import('../engines/googleDriveSync').then(m=>m.ensureGisLoaded()).catch(()=>say('無法載入 Google 登入，請確認網路'))
+ }
+ useEffect(()=>{if(restoreMode)document.getElementById('chapter-drive')?.scrollIntoView()},[restoreMode])
  const [sending,send]=useState(false)
- async function transfer(book?:Book){
+ async function transfer(book?:Book,verify=false){
+  if(['local','default_account'].includes(account)&&parts.length)return say('請先儲存本機草稿，再重新開啟書庫接收章節')
+  if(verify&&['local','default_account'].includes(account))return say('請先接收章節，完成裝置連線')
   if(sending)return
   send(true);say('正在核對私人 Drive…')
   try{
-   say(await exchangeBooks(account,async b=>{
-    if(owner()!==account)throw Error('帳號已切換')
+   let added=0,checked=0
+   const result=await exchangeBooks(account,async b=>{
+    if(owner()!==b.account)throw Error('帳號已切換')
+    if(verify){
+     const trial=new Dexie('MedAtlasRestoreTrial-'+crypto.randomUUID())
+     trial.version(1).stores({books:'id,account'})
+     try{
+      await trial.table('books').add(b)
+      trial.close()
+      await trial.open()
+      const copy=await trial.table('books').get(b.id)
+      if(JSON.stringify(copy)!==JSON.stringify(b))throw Error('重新開啟章節核對失敗')
+      checked+=copy.parts.length
+     }finally{await trial.delete()}
+     return
+    }
     await shelf.transaction('rw',books,async()=>{
      const prior=await books.get(b.id)
-     if(!prior)await books.add(b)
+     if(!prior){await books.add(b);added++}
      else if(JSON.stringify(prior)!==JSON.stringify(b))throw Error('版本衝突，保留兩端資料，未覆寫')
     })
-   },book))
+   },book)
+   say(verify?(checked?'已在空白本機資料庫還原並重開核對 '+checked+' 段，未驗證實體第二裝置':'沒有可驗證的雲端章節'):book?result:result+' · 新增 '+added+' 章')
   }catch(e){say(String(e))}finally{send(false)}
  }
  const [limit,cap]=useState(10)
@@ -110,9 +132,10 @@ export function Library({ctx}:{ctx:UnitProps}){
  {available.map(m=><div key={m.id}><label><input type="checkbox" checked={ids.includes(m.id)} onChange={e=>pick(e.target.checked?[...ids,m.id]:ids.filter(k=>k!==m.id))}/>{m.title}</label></div>)}
  <button disabled={!!job||!(files.length+ids.length)} onClick={()=>void build()}>從選取來源生成</button>{job&&<button onClick={()=>job.abort()}>取消</button>}</details>
  <AutoShelf compact/><output aria-live="polite">{msg}</output>
- <details><summary>私人 Drive · 跨裝置章節</summary>
- <p>僅上傳選定的已儲存版本，包含原文、來源和註記。請確認有權另存，並在另一裝置使用相同帳號接收。</p>
+ <details id="chapter-drive" open={restoreMode||undefined} onToggle={e=>{if(e.currentTarget.open)prepareDrive()}}><summary>私人 Drive · 跨裝置章節</summary>
+ <p>僅上傳選定的已儲存版本，包含原文、來源和註記。請確認有權另存，並在另一裝置使用相同帳號接收。首次接收會以已核對的 Google 帳號連結空白裝置。還原測試只使用暫存書庫。</p>
  <div className="chooser"><button disabled={sending} onClick={()=>void transfer()}>接收私人 Drive 章節</button>
+ <button disabled={sending||['local','default_account'].includes(account)} onClick={()=>void transfer(undefined,true)}>測試從雲端還原至空白書庫</button>
  {old&&<button disabled={sending} onClick={()=>void transfer(old)}>上傳已儲存版本「{old.title}」</button>}</div></details>
  {history.length>0&&<details><summary>離線章節與版本紀錄 · {history.length}</summary>{history.map(b=><div key={b.id}><button disabled={!!job} onClick={()=>open(b)}>{b.title} · {new Date(b.time).toLocaleString()} · {b.parts.length} 段</button></div>)}</details>}
  {part&&<fieldset disabled={!!job} style={{minWidth:0,border:0,padding:0}}>
