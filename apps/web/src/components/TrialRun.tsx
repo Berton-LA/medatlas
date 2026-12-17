@@ -21,7 +21,7 @@ export function TrialRun({run,close}:{run:Round;close:()=>void}){
   const start=performance.now()
   if(!current)return
   const load=(c:Card)=>{
-   const key=JSON.stringify([c.s.id,c.view?.masks,c.view?.crop])
+   const key=JSON.stringify([c.s.id,c.s.sha256,c.view?.plate,c.view?.masks,c.view?.crop])
    const pending=frames.current.get(key)||renderCard(c)
    frames.current.set(key,pending)
    return pending

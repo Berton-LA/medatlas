@@ -87,9 +87,9 @@ export function download(rows:(string|number)[][],name:string){
  link.download='MedAtlas-'+name+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000)
 }
 export function ledger(list:Entry[]){
- return [['ID','SHA256','科目','單元','來源','頁碼','同圖索引','寬','高','箭尖','原框','原面積%','框','面積%','原遮尖','遮尖','原判','原自測','現判','可自測','單元計分','原題','正式構造','反向','延伸標記','核答','候選目標','來源與核對','排除','修復','建議分類','信心','依據','頁型','子視野','快取','處理ms','版本相符','失敗','跨圖候選','圖面檢查失敗','快取版本','本機OCR詞數','紋理相近單元（僅供比較）'],
+ return [['ID','SHA256','科目','單元','來源','頁碼','同圖索引','寬','高','箭尖','原框','原面積%','框','面積%','原遮尖','遮尖','原判','原自測','現判','可自測','單元計分','原題','正式構造','反向','延伸標記','核答','候選目標','來源與核對','排除','修復','建議分類','信心','依據','頁型','子視野','快取','處理ms','版本相符','失敗','跨圖候選','圖面檢查失敗','快取版本','本機OCR詞數','紋理相近單元（僅供比較）','器官','組織','構造','染色','倍率','箭尖座標','遮罩座標','來源版本'],
  ...list.map(({s,a,cached,marks,original,pins,reverse,source,unit,reason,advice,hint,kind,match,failed,words,neighbours})=>[
- s.id,a.hash,s.courseId,s.unitName,s.sourceMaterialTitle,s.sourcePageOrSlideNum||'',source,a.width,a.height,a.tips.length,a.oldCount,+a.oldArea.toFixed(3),a.masks.length,+a.area.toFixed(3),a.oldHits,a.hits,a.before,+a.oldReady,a.after,+a.ready,+unit,original,pins,reverse,marks.length,marks.filter(m=>m.status==='已核').length,a.targets,marks.map(p=>[p.group,p.no,p.origin,p.status,p.pixels,...p.issues].join('/')).join(' | ')||s.verificationStatus,reason,advice,hint.unit,hint.level,hint.via,kind,a.crops.length,+cached,a.time,+(a.hash===s.sha256?.toLowerCase()),+!!a.failed,match,failed,a.key,words?.count??'',neighbours.map(n=>n.unit).join(' | ')])]
+ s.id,a.hash,s.courseId,s.unitName,s.sourceMaterialTitle,s.sourcePageOrSlideNum||'',source,a.width,a.height,a.tips.length,a.oldCount,+a.oldArea.toFixed(3),a.masks.length,+a.area.toFixed(3),a.oldHits,a.hits,a.before,+a.oldReady,a.after,+a.ready,+unit,original,pins,reverse,marks.length,marks.filter(m=>m.status==='已核').length,a.targets,marks.map(p=>[p.group,p.no,p.origin,p.status,p.pixels,...p.issues].join('/')).join(' | ')||s.verificationStatus,reason,advice,hint.unit,hint.level,hint.via,kind,a.crops.length,+cached,a.time,+(a.hash===s.sha256?.toLowerCase()),+!!a.failed,match,failed,a.key,words?.count??'',neighbours.map(n=>n.unit).join(' | '),s.organ||'待查',s.tissueType||'待查',s.keyStructures?.join(' / ')||'待查',s.stainMethod||'待查',s.opticalMagnification||'待查',JSON.stringify(a.tips),JSON.stringify(a.masks),s.driveVersion||s.updatedAt])]
 }
 export async function speedTrial(data:Catalog,element:HTMLImageElement){
  const measure:(string|number)[][]=[['動作','次序','毫秒','狀態']]
@@ -110,6 +110,11 @@ export async function speedTrial(data:Catalog,element:HTMLImageElement){
     urls.push(...blobs.map(b=>URL.createObjectURL(b)))
    }
    measure.push(['十站遮字解碼',j,Math.round(performance.now()-t),urls.length===10?'ok':'不足十站'])
+   for(const s of pick){
+    const begin=performance.now()
+    const key=unitKey(s)
+    measure.push(['索引單元答案',j,performance.now()-begin,key?'ok':'缺單元'])
+   }
    for(const url of urls){
     t=performance.now()
     element.src=url;await element.decode()

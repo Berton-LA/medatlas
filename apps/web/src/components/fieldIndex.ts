@@ -7,7 +7,8 @@ import {practiceImage} from '../engines/ospeCourses'
 import {sha} from '../engines/atlasScan'
 import {visiblePointers,unitKey,unitRenderSafe} from '../engines/unitExam'
 import {texture,unionArea} from '../engines/fieldRepair'
-import {decoded,raster} from '../engines/examPixels'
+import {safeFrame} from '../engines/safeFrames'
+import {decoded} from '../engines/examPixels'
 import {covers} from '../engines/labReview'
 import {labels} from '../engines/practiceAudit'
 import {isHeld,type PracticeMask as Rect} from '../engines/practiceMasks'
@@ -114,5 +115,5 @@ export async function indexedRaster(s:Spec,scope:Scope){
  const a=await entries.get(key).catch(()=>undefined)
  if(!a)return unitRaster(s,scope)
  if(user!==owner()||!a.grade||!unitKey(s)||!unitRenderSafe(s,a.masks)||!s.imageBlob||a.hash!==s.sha256.toLowerCase()||await sha(s.imageBlob)!==a.hash)throw Error('圖版或遮字已變更')
- return decoded(s.imageBlob,im=>raster(im,a.masks))
+ return safeFrame(s,a.masks,key)
 }

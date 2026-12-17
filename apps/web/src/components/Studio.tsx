@@ -2,7 +2,8 @@ import {useEffect,useState,useRef} from 'react'
 import {owner} from '../engines/occlusion'
 import {canonicalUnit} from '../engines/ospeScope'
 import {names} from '../engines/atlasTargets'
-import {tier,trace,withdraw,buildCards,ensureFresh,importViews,journal,parseLayout,record,statusLog,studyDeck,type Card,type Log,type Trial} from '../engines/studio'
+import {importPlates} from '../engines/plates'
+import {renderCard,tier,trace,withdraw,buildCards,ensureFresh,importViews,journal,parseLayout,record,statusLog,studyDeck,type Card,type Log,type Trial} from '../engines/studio'
 import {missingSignOff} from '../engines/finishPins'
 import {Lens} from './AtlasLens'
 import {PhotoStudy} from './PhotoStudy'
@@ -60,6 +61,23 @@ export function Studio(){
  const inScope=(s:Card['s'])=>s.courseId===course&&(!unit||canonicalUnit(s.unitName)===unit)
  const units=[...new Set([...rows.map(r=>r.s),...(cards||[]).map(x=>x.s)].filter(s=>s.courseId===course).map(s=>canonicalUnit(s.unitName)).filter(Boolean).concat(unit?[unit]:[]))]
  const selected=(cards||[]).filter(c=>inScope(c.s))
+ const [warm,prepared]=useState('')
+ useEffect(()=>{
+  if(!cards||round||view!=='practice'||busy)return
+  let live=true
+  const queue=cards.filter(c=>c.s.courseId===course&&(!unit||canonicalUnit(c.s.unitName)===unit)&&!c.issue&&!c.formal)
+  prepared('')
+  const timer=setTimeout(async()=>{
+   let done=0,failed=0
+   for(const c of queue){
+    if(!live||account!==owner())break
+    try{await renderCard(c);done++}catch{failed++}
+    if(live)prepared('已準備遮字底圖 '+done+' / '+queue.length+' 筆'+(failed?' · 待重試 '+failed:''))
+    await new Promise(r=>setTimeout(r,75))
+   }
+  },1100)
+  return()=>{live=false;clearTimeout(timer)}
+ },[cards,course,unit,round,busy,view,account])
  const pics=rows.filter(r=>inScope(r.s)),free=pics.filter(r=>r.a.ready).length
  const unitPool=distinctUnits(pics.filter(r=>r.a.grade).map(r=>r.s))
  const unitN=unitChoices(unitPool).length>=2?unitPool.length:0
@@ -102,8 +120,12 @@ export function Studio(){
   if(busy)return
   lock(true);say('核對中，僅在此裝置比對資料…')
   try{
-   if(file.size>5000000)throw Error('檔案太大')
-   const a=parseLayout(await file.text())
+   if(file.size>64000000)throw Error('檔案太大')
+   const data=await file.text()
+   if(JSON.parse(data)?.schema==='local-plates/1'){
+    say(await importPlates(data,account,say));again();return
+   }
+   const a=parseLayout(data)
    await importViews(a,account)
    say('已比對 '+a.plans.length+' 筆圖版與針尖。相同草稿不重複加入，未變更正式題庫。');again()
   }catch(e){say(notice(e))}finally{lock(false)}
@@ -154,11 +176,14 @@ export function Studio(){
  <p>先比對原圖、出題底圖與針尖。遮罩衝突可試算分框，儲存後才依實際重驗結果計入正式題。</p>
  <div className="study-tools">{groups.map(g=><a key={g} href={'?audit=finish&group='+encodeURIComponent(g)}>{g} · {awaiting.filter(c=>c.group===g).map(c=>c.no).join('、')}</a>)}</div>
  </div>}
- <h2>AI 輔助練習</h2>
+ <h2>AI 輔助練習</h2><small>{warm}　同圖同名或座標重複者，組卷只取一次。可直接開始，毋須等待模型。</small>
  <aside className="study-tools"><strong>A 正式 {formal}</strong>
- {(['B','C'] as const).map(t=>{const n=selected.filter(c=>tier(c)===t).length
+ {(['B','C'] as const).map(t=>{const n=studyDeck(selected.filter(c=>tier(c)===t),'single',selected.length).length
  return <button key={t} disabled={busy||!n} onClick={()=>void launch(false,count,mode,t)}>{t==='B'?'B 教材定位練習':'C 候選自測'} · {n}</button>})}
  <span>D 待核 {held}</span><p>僅 A 計入正式成績。B 有同版教材頁、局部區域及圖像線索，答案仍待本人核准。C 顯示多項證據支持的候選，供自行訂正。</p></aside>
+ <details><summary>教材原頁定位包 · 匯入多構造候選</summary>
+ <p>只在本機核對同版課程、頁碼、雜湊、箭頭和移除文字圖層的照片。僅使用已檢查無內嵌標字的私人定位包。新增為待核，重複匯入不覆蓋訂正。同圖配對不計 AI 準確率。</p>
+ <label>選擇定位包 <input id="plate-file" disabled={busy} type="file" accept=".json" onChange={e=>{const f=e.target.files?.[0];if(f)void load(f);e.target.value=''}}/></label></details>
  {selected.length>0&&!available('single')&&!formal&&<div className="study-drop" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)void load(f)}}>
  <b>有 {selected.length} 筆標記待檢查</b>
  <p>若已有私人定位草稿，可拖入 JSON 或選取檔案。符合圖版與安全檢查的題目將開放練習。只需在此帳號匯入一次。</p>

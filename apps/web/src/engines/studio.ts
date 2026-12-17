@@ -4,7 +4,8 @@ import {type Target as Point,type Spec,type XY,type Rect,intersects,names,validC
 import {isPointInsidePolygon} from './spotterExtensionEngine'
 import {validPin,validBox,validRegion} from './ospeScope'
 import {allowedImage,maskBlocks,maskVersion,norm,covers} from './labReview'
-import {decoded,raster,reviewedMasks,seal} from './examPixels'
+import {hasPlate,safeFrame} from './safeFrames'
+import {reviewedMasks,seal} from './examPixels'
 import {numberPoints,pinIssues,safeError} from './pinAudit'
 import {sha} from './atlasScan'
 import {isStructure} from './slideMarks'
@@ -12,7 +13,7 @@ import {ledger} from '../components/fieldIndex'
 
 // A projection is a private, version-bound mask proposal. It is never a sign-off.
 export type Zone={box?:Rect;path?:XY[]}
-export type Plan={spec:string;hash:string;stamp:string;id:string;updated:string;tip:XY;title:string;source:string;page:number;
+export type Plan={plate?:string;spec:string;hash:string;stamp:string;id:string;updated:string;tip:XY;title:string;source:string;page:number;
  masks:Rect[];zones:Zone[];reason:string;note:string;crop?:Rect}
 export type Layout={schema:'ospe-local-views/1';plans:Plan[]}
 export type Card={s:Spec;p:Point;no:string;group:string;formal:boolean;issue:string;block:string;view?:Plan;zones:Zone[];evidence:string}
@@ -80,6 +81,7 @@ export function preflight(s:Spec,p:Point,b?:Plan){
  if(p.verificationStatus!=='verified'&&!validCandidate(s,p)&&!(p.origin==='textbook_extension'&&p.lectureDraft&&p.sourceRef===s.sourceMaterialTitle&&p.identificationClues?.trim()&&p.sourcePageNum))return '缺圖像與教材交叉證據'
  if(s.courseId==='physiology'&&names(p).some(n=>/\d/.test(n)))return '數值須另核對校準'
  if(!b)return '尚未排除原標字或舊箭頭'
+ if(b.plate&&(!b.crop||!/^[a-f0-9]{64}$/.test(b.plate)))return '教材底圖無效'
  if(!matches(s,p,b))return '遮字方案已過期'
  if(b.reason)return b.reason
  const ms=guards(s,b)
@@ -123,6 +125,7 @@ export async function buildCards(account:string,log:Log[],signal:AbortSignal){
     try{
      if(!hashes.has(s.id))hashes.set(s.id,await sha(s.imageBlob!))
      if(hashes.get(s.id)!==s.sha256)issue='原圖已改版'
+     else if(view?.plate&&!await hasPlate(s,view.plate,account))issue='請重載同版教材定位包'
      else if((await reviewedMasks(s)).revision)issue='請另核對智慧遮罩'
     }catch{issue='請重查圖片或智慧遮罩'}
    }
@@ -194,23 +197,23 @@ export async function withdraw(c:Card,account:string){
 }
 export async function ensureFresh(cards:Card[],account:string){
  const pins=await db.labExtendedSpotterPoints.bulkGet(cards.map(x=>x.p.id))
- const specs=await db.labSpecimens.bulkGet(cards.map(x=>x.s.id))
+ const ids=[...new Set(cards.map(x=>x.s.id))]
+ const specs=await db.labSpecimens.bulkGet(ids)
+ const checked=new Set<string>()
  const {views,hidden}=statusLog(await journal(account))
  for(const [i,c] of cards.entries()){
-  const s=specs[i],p=pins[i]
+  const s=specs[ids.indexOf(c.s.id)],p=pins[i]
   if(!s||!p||c.formal||c.issue||!c.view||hidden.has(p.id)||JSON.stringify(c.view)!==JSON.stringify(views.get(p.id))||
     JSON.stringify(c.p)!==JSON.stringify(p)||maskVersion(c.s)!==maskVersion(s)||preflight(s,p,c.view)||
-    (await reviewedMasks(s)).revision||await sha(s.imageBlob!)!==s.sha256)throw Error('圖庫、遮罩或答案已更新，請重新盤點')
+    (!checked.has(s.id)&&((await reviewedMasks(s)).revision||await sha(s.imageBlob!)!==s.sha256)))throw Error('圖庫、遮罩或答案已更新，請重新盤點')
+  checked.add(s.id)
  }
  if(account!==owner())throw Error('帳號已切換')
 }
 export async function renderCard(c:Card){
  if(!c.view||c.formal||c.issue||preflight(c.s,c.p,c.view))throw Error('此題已隔離')
  const ms=guards(c.s,c.view)
- const blob=await decoded(c.s.imageBlob!,async im=>{
-  if((c.s.width&&im.naturalWidth!==c.s.width)||(c.s.height&&im.naturalHeight!==c.s.height))throw Error('圖片尺寸不符')
-  return raster(im,ms)
- })
+ const blob=await safeFrame(c.s,ms,'study',c.view.plate,c.view.crop)
  return {...c.s,imageBlob:blob,annotations:[]}
 }
 
