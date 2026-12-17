@@ -7,6 +7,7 @@ import {validBox} from '../engines/ospeScope'
 import {stageNames,type PinRow} from '../engines/pinAudit'
 import type {XY,Rect} from '../engines/atlasTargets'
 import {commitGroup,inspectDraft,loadGroup,compatible,movable,positions,type Group,type Draft,type Preview} from '../engines/pinQueue'
+import {redundantMasks,explainMasks} from '../engines/pinCorrections'
 import './pinReview.css'
 
 const toggle=<T,>(a:T[],v:T)=>a.includes(v)?a.filter(x=>x!==v):[...a,v]
@@ -71,6 +72,7 @@ function Review({group,busy,lock,saved}:{group:Group;busy:boolean;lock:(v:boolea
  const origin=useRef<XY|undefined>(undefined)
  const raw=useUrl(s.imageBlob),raster=useUrl(view?.blob)
  const manual=s.annotations.filter(a=>a.kind==='answer_mask').length+draft.masks.length
+ const redundant=view?redundantMasks(view.scan,manual,draft.excluded):[]
  const active=points.filter(p=>!view?.errors.has(p.id)&&compatible(s,p)&&(p.verificationStatus==='verified'||picked.includes(p.id)))
  const ok=!!view?.blob&&!!raster&&loaded===raster&&original&&active.length>0&&!draw&&!!topic.trim()&&topic.trim()!=='未分類／待核對'&&(manual>0||noText&&!s.hasEmbeddedAnswerText)
  useEffect(()=>{
@@ -136,6 +138,9 @@ function Review({group,busy,lock,saved}:{group:Group;busy:boolean;lock:(v:boolea
  <div><b>正式遮字預覽 · 不含作答時加上的針尖</b>
  {raster?<img src={raster} alt="正式遮字預覽" onLoad={()=>seen(raster)}/>:<p role="status">{view?.problem||error||'正在檢查圖版與遮罩…'}</p>}</div></div>
  {view&&<div className="pin-help">原始檢測 · {labels[view.scan.issue]} · 共 {view.scan.masks.length} 框 · 手繪 {manual} · 明確排除 {draft.excluded.length}
+ <p><strong>{explainMasks(view.scan,manual,draft.excluded)}</strong></p>
+ {redundant.length>0&&<button disabled={!!draw} onClick={()=>revise({...draft,excluded:[...draft.excluded,...redundant]})}>合併完全重疊的 {redundant.length} 個自動框，保留全部遮蔽範圍</button>}
+ {!!draft.excluded.length&&<button disabled={!!draw} onClick={()=>revise({...draft,excluded:[]})}>恢復全部自動框</button>}
  <p>橘框是自動遮罩。點框可逐一排除誤認的非文字區域。若框內有字，請先補畫較精確的遮罩，再核對重疊框。改遮罩會重設勾選，增減手繪框也會重算自動框。</p>
  {!!view.scan.masks.slice(manual).length&&<label>逐框檢查 <select aria-label="選取自動遮罩" value={draw.startsWith('exclude:')?draw:''} disabled={!!draw&&!draw.startsWith('exclude:')} onChange={e=>{tool(e.target.value);confirm(false)}}>
  <option value="">依編號選取</option>

@@ -5,6 +5,14 @@ import {mkdtempSync,copyFileSync,mkdirSync,readFileSync,readdirSync,writeFileSyn
 import {tmpdir} from 'node:os'
 import {join,resolve} from 'node:path'
 import JSZip from 'jszip'
+import {gzipSync} from 'node:zlib'
+// Avoid repeated 14 MB transfers on static hosts that serve Wasm uncompressed.
+const runtime=readdirSync('dist/assets').find(f=>/^ort-wasm-simd-threaded-[\w-]+\.wasm$/.test(f))
+if(!runtime)throw Error('Missing packaged inference engine')
+const wasm=readFileSync(join('dist/assets',runtime))
+if(!readFileSync('src/engines/runtimeAsset.ts','utf8').includes(createHash('sha256').update(wasm).digest('hex')))
+ throw Error('Update pinned runtime hash after checking the new ONNX release')
+writeFileSync(join('dist/assets',runtime+'.gz.bin'),gzipSync(wasm,{level:9}))
 // Self-host the offline LSTM runtime and compact English/Traditional Chinese weights.
 const offline='dist/vision156'
 mkdirSync(offline,{recursive:true})

@@ -265,7 +265,7 @@ export async function compare(src:Spec[],lib:Library,signal:AbortSignal,progress
   signal.throwIfAborted()
   const start=performance.now(),id=JSON.stringify([lib.scope,s.id])
   if(lib.scope!==partition(s.courseId)||(await libraries.get(lib.scope))?.revision!==lib.revision)throw Error('索引或帳號已變更')
-  progress('正在比對 '+(i+1)+' / '+src.length)
+  progress('正在比對 '+(i+1)+' / '+src.length+(i?'':' · 首次使用會載入本機運算檔，完成後可離線複用'))
   const old=await findings.get(id)
   if(old&&currentFinding(old,s,lib))continue
   const f:Finding={algorithm:5,id,scope:lib.scope,specimen:s.id,fingerprint:fingerprint(s),library:lib.revision,reason:'',targets:[],seconds:0}

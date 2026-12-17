@@ -3,12 +3,12 @@ import * as ort from 'onnxruntime-web/wasm'
 // Worker lifetime is bounded by the gallery batch. No file names, labels,
 // storage credentials or reference libraries are sent to this thread.
 let session:ort.InferenceSession|undefined
-self.onmessage=async({data}:{data:{blob?:Blob;wasm:string;pixels:Float32Array}})=>{
+self.onmessage=async({data}:{data:{blob?:Blob;wasm?:Blob;pixels:Float32Array}})=>{
  try{
   if(!session){
-   if(!data.blob)throw Error('missing weights')
+   if(!data.blob||!data.wasm)throw Error('missing weights')
    ort.env.wasm.numThreads=1
-   ort.env.wasm.wasmPaths={wasm:data.wasm}
+   ort.env.wasm.wasmBinary=await data.wasm.arrayBuffer()
    session=await ort.InferenceSession.create(new Uint8Array(await data.blob.arrayBuffer()),{executionProviders:['wasm']})
   }
   const t=new ort.Tensor('float32',data.pixels,[1,3,224,224])

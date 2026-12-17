@@ -27,3 +27,33 @@ export function correctedFrame(s:Spec,frame:PixelFrame,r:AuditResult):AuditResul
  const checked={...r,masks,issue:'check' as const}
  return ospeCourses[s.courseId].arrows?withPointers(frame,checked):checked
 }
+
+
+// Only drop a detector rectangle proven completely contained in a retained
+// rectangle. Tie-break identical boxes by index, never drop a manual mask.
+export function redundantMasks(r:AuditResult,manual:number,excluded:number[]){
+ const keep=new Set(excluded)
+ const found:number[]=[]
+ r.masks.forEach((m,i)=>{
+  if(i<manual||keep.has(i))return
+  const far={u:m.u+m.w,v:m.v+m.h}
+  if(r.masks.some((b,j)=>!keep.has(j)&&i!==j&&covers(b,m)&&covers(b,far)&&
+     (j<i||!covers(m,b)||!covers(m,{u:b.u+b.w,v:b.v+b.h})))){
+   found.push(i)
+   keep.add(i)
+  }
+ })
+ return found
+}
+export function explainMasks(r:AuditResult,manual:number,excluded:number[]){
+ const hit=(x:number)=>[...r.arrows,...(r.obstruction?[r.obstruction]:[])].some(a=>covers(r.masks[x],a,.003))
+ const numbers=r.masks.map((_,i)=>i).filter(i=>!excluded.includes(i)&&hit(i))
+ const describe=(xs:number[])=>xs.length?'第 '+xs.map(i=>i+1).join('、')+' 框':''
+ const parts=[]
+ const pen=describe(numbers.filter(i=>i<manual)),auto=describe(numbers.filter(i=>i>=manual))
+ if(pen)parts.push('手繪'+pen+' 靠近原箭尖，請回圖庫原編輯器核對')
+ if(auto)parts.push('自動'+auto+' 靠近原箭尖')
+ if(r.masks.length-excluded.length>100)parts.push('超出框數上限 '+(r.masks.length-excluded.length-100)+' 框')
+ if(r.retry)parts.push('縮圖重試，必須重新處理原圖')
+ return parts.join('。')
+}

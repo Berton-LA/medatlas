@@ -2,7 +2,7 @@
 import 'fake-indexeddb/auto'
 import {afterEach,expect,it,vi} from 'vitest'
 import {eligiblePoints} from '../engines/labReview'
-import {correctedFrame,layoutKey} from '../engines/pinCorrections'
+import {correctedFrame,layoutKey,redundantMasks,explainMasks} from '../engines/pinCorrections'
 import {prepare,type Decision,type Group,type Preview} from '../engines/pinQueue'
 import {workerCount,parallelViews} from '../engines/parallelViews'
 import type {Point,Spec} from '../engines/atlasTargets'
@@ -83,8 +83,10 @@ it('limits memory and preserves all view positions on parallel completion, abort
  }
  vi.stubGlobal('Worker',Fake)
  vi.stubGlobal('navigator',{hardwareConcurrency:8,deviceMemory:8})
- const evaluate=(c=new AbortController())=>parallelViews(5,i=>new Float32Array([i]),async()=>new Blob(),'',c.signal)
+ const read=vi.fn(async()=>new Blob())
+ const evaluate=(c=new AbortController())=>parallelViews(5,i=>new Float32Array([i]),async()=>new Blob(),'',c.signal,read)
  const result=await evaluate()
+ expect(read).toHaveBeenCalledTimes(1)
  expect(result?.map(t=>t[0])).toEqual([0,1,2,3,4])
  mode='hang'
  const c=new AbortController(),p=evaluate(c)
@@ -103,4 +105,12 @@ it('requires a new preview for each move and never admits a moved suggestion by 
  expect(pin.points[0].u).toBe(.4)
  const other={candidate:moves.old}
  expect(()=>run({moves:other},s,pts,{...view,revision:JSON.stringify([other,[],[]])})).toThrow()
+})
+it('keeps all manual rectangles and the uncovered edge of partial overlaps',()=>{
+ const x={u:.31,v:.31,w:.1,h:.1}
+ const r={...scan,masks:[masks[0],masks[0],x,{...x,u:.41},masks[1],masks[1]],obstruction:{u:.33,v:.33}}
+ expect(redundantMasks(r,1,[])).toEqual([1,2,5])
+ expect(redundantMasks(r,1,[4])).toEqual([1,2])
+ expect(explainMasks(r,1,[])).toContain('手繪第 1 框')
+ expect(explainMasks(r,1,[1,2])).not.toContain('自動')
 })

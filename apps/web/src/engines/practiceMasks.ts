@@ -184,7 +184,7 @@ export function initials(f:PixelFrame){
  return out
 }
 export type AuditIssue='textPage'|'missing'|'overlap'|'excess'|'check'|'ok'|'error'
-export type AuditResult={issue:AuditIssue;coverage:number;masks:PracticeMask[];arrows:SlideArrow[];extra:number;
+export type AuditResult={obstruction?:{u:number;v:number};issue:AuditIssue;coverage:number;masks:PracticeMask[];arrows:SlideArrow[];extra:number;
  beforeCoverage?:number;split?:number;trimmed?:number;added?:number;retry?:boolean;failure?:'invalidMask'|'decode'|'timeout'|'frame'|'dense'|'analysis'}
 type ImageSource=Pick<import('../types/labModels').LabSlideSpecimen,
  'annotations'|'answerMaskConfirmed'|'hasEmbeddedAnswerText'|'imageAssetRole'|'isReferenceOnly'>

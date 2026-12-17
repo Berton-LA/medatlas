@@ -83,7 +83,7 @@ export function withPointers(frame:PixelFrame,result:AuditResult):AuditResult{
  const arrows=result.arrows.slice()
  for(const p of slenderPointers(frame)){
   if(arrows.some(a=>Math.hypot((a.u-p.u)*frame.width,(a.v-p.v)*frame.height)<Math.max(8,.1*Math.hypot(p.w*frame.width,p.h*frame.height))))continue
-  if(result.masks.some(m=>p.u>=m.u&&p.u<=m.u+m.w&&p.v>=m.v&&p.v<=m.v+m.h))return {...result,issue:'overlap',arrows}
+  if(result.masks.some(m=>p.u>=m.u&&p.u<=m.u+m.w&&p.v>=m.v&&p.v<=m.v+m.h))return {...result,issue:'overlap',arrows,obstruction:{u:p.u,v:p.v}}
   arrows.push(p)
  }
  return {...result,arrows}
