@@ -4,7 +4,8 @@ import {practiceImage,supportsOspe} from '../engines/ospeCourses'
 import {ExplanationCard,stationLesson} from './ExplanationCard'
 import { alternatives,eligiblePoints,legacyPracticePoints,namesOf,safeForNewTarget,independentGroups, maskBlocks, recordIfLearning } from '../engines/labReview'
 import {PairQuiz} from './PathPairs'
-import {unitImages,chooseRound} from '../engines/unitPractice'
+import {unitImages} from '../engines/unitPractice'
+import {UnitDeck} from './UnitDeck'
 import { assignedUnit, canonicalUnit, allowedSub, validBox, HISTO_TOPICS, matchesTopic, validPin, validRegion } from '../engines/ospeScope';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -704,6 +705,8 @@ export const LabOspeSimulator: React.FC<Props> = ({
             {DRILL_MODE_LABELS[drillMode]} · 可計分 {eligiblePool.length} 站
           </span>
         </div>
+        {!!selectedTopics?.length&&!!unitPool.length&&<UnitDeck items={unitPool} count={stationCount} random={randomizeOrder}
+          start={startUnit} review={reviewSlide} questions={questions} points={extendedPoints} topics={selectedTopics}/>}
         {courseConfig.id==='histology'&&<VisionBenchmark specimens={specimens} points={extendedPoints}/>}
         {!!legacyPool.length&&<div className="card-subtle stack-sm">
           <div className="row" style={{gap:8,flexWrap:'wrap'}}>
@@ -880,9 +883,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
                 {!!pinCount&&<button className="btn" onClick={()=>{setCross(false);setDrillMode('verified_pins')}}>改用已核對針點 · 可計分 {pinCount} 站</button>}
                 {!!alternateCount&&<button className="btn" onClick={()=>{setCross(false);setDrillMode('mixed_bidirectional')}}>改用混合練習 · 可計分 {alternateCount} 站</button>}
                 {courseConfig.id==='histology'&&selectedTopics.includes('軟骨與骨')&&<details><summary>軟骨與骨 · 立即看圖辨認（教學示意題）</summary><PairQuiz/></details>}
-                {!!unitPool.length?<><button className="btn btn-primary" id="unit-practice" onClick={()=>startUnit(chooseRound(unitPool.map(x=>x.s),stationCount,randomizeOrder))}>
-                  開始單元遮字自測 · 最多 {Math.min(stationCount,unitPool.length)} 張（不計分）</button>
-                  <small>其中 {unitPool.filter(x=>x.inferred).length} 張依檔名、資料夾或匯入建議配對。按圖片練習，不限針點題型。開圖時檢查遮罩，可能略過不適用的圖片。</small>
+                {!!unitPool.length?<><button className="btn btn-primary" onClick={()=>document.getElementById('unit-deck')?.scrollIntoView({block:'center'})}>查看可自測張數與開始練習</button>
                   {reviewSlide&&<button className="btn btn-sm" onClick={()=>reviewSlide(unitPool[0].s.id)}>到圖庫核對首張圖片</button>}</>:
                   <small>目前的單元、範圍與練習條件下找不到相符圖片。可清除篩選，或到切片圖庫批次指定單元。</small>}
                 {classifySlides&&selectedTopics.length===1&&<button className="btn btn-sm" onClick={()=>classifySlides(selectedTopics[0])}>到圖庫勾選圖片並指定「{selectedTopics[0]}」</button>}

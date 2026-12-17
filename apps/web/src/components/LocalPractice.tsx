@@ -17,6 +17,10 @@ export function LocalSetup({model,choose,useText,setText,cards,questions,points,
  const job=useRef<AbortController|null>(null)
  const [stats,update]=useState(initialStats),[message,tell]=useState('')
  const [tested,setTested]=useState(false)
+ const [single,setSingle]=useState(false)
+ const failedCard=stats.lastFailure
+ const retryCard=failedCard&&cards.some(c=>c.s===failedCard.s&&c.hint===failedCard.hint)?failedCard:undefined
+ const total=single?1:cards.length
  const [wake,showWake]=useState(false)
  useEffect(()=>{
   if(!busy||tested||!navigator.wakeLock)return
@@ -40,6 +44,7 @@ export function LocalSetup({model,choose,useText,setText,cards,questions,points,
   const actual=override||model
   if(!actual||job.current)return
   const c=new AbortController()
+  setSingle(!!one)
   job.current=c
   lock(true);setTested(test);tell(test?'正在檢查本機模型… 若瀏覽器詢問，請允許本站連到這台電腦。':'正在檢查圖片並逐張判讀…')
   update({...initialStats})
@@ -69,14 +74,14 @@ export function LocalSetup({model,choose,useText,setText,cards,questions,points,
     <button className="btn btn-sm" disabled={busy} onClick={()=>void run(true)}>檢查本機模型</button>
     <button className="btn btn-sm" disabled={disabled||busy} onClick={()=>void run(false)}>批次判讀／接續 · {cards.length} 張</button>
     {!busy&&model==='qwen3-vl:4b'&&(paused4B()||stats.failed>0)&&<>
-     <button disabled={disabled||!cards.length} onClick={()=>{choose('qwen3-vl:2b');void run(false,'qwen3-vl:2b',cards[Math.max(0,stats.done-1)])}}>改用 2B 重試本張</button>
+     {retryCard&&<button disabled={disabled} onClick={()=>{choose('qwen3-vl:2b');void run(false,'qwen3-vl:2b',retryCard)}}>改用 2B 重試最近失敗的圖片</button>}
      <button disabled={disabled} onClick={()=>{resume4B();void run(false)}}>稍後恢復 4B · 接續</button></>}
     {busy&&<button className="btn btn-sm" onClick={()=>job.current?.abort()}>停止</button>}
    </div>
    {!tested&&(busy||stats.done>0)&&<div style={{display:'grid',gap:4}}>
     {busy&&<small>{wake?'批次進行中，停留此分頁可保持螢幕喚醒。':'請保持此頁開啟並避免電腦睡眠。'}</small>}
-    <progress aria-label="本機批次進度" style={{width:'100%'}} max={Math.max(1,cards.length)} value={stats.done}/>
-    <small>{stats.done} / {cards.length} · 新保存 {stats.saved} · 讀取快取 {stats.cached} · 略過 {stats.skipped} · 證據不足 {stats.uncertain} · 未保存 {stats.unsaved} · 失敗 {stats.failed}</small>
+    <progress aria-label="本機批次進度" style={{width:'100%'}} max={Math.max(1,total)} value={stats.done}/>
+    <small>{stats.done} / {total} · 新保存 {stats.saved} · 讀取快取 {stats.cached} · 略過 {stats.skipped} · 證據不足 {stats.uncertain} · 未保存 {stats.unsaved} · 失敗 {stats.failed}</small>
     {stats.lastError&&<small>最近錯誤 · {stats.lastError}</small>}
    </div>}
   </>}

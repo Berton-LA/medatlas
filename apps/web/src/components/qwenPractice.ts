@@ -1,3 +1,4 @@
+import {raster,reviewedMasks} from '../engines/examPixels'
 import {questionCaption,rejectHistology} from '../engines/histologyEvidence'
 import {VisionTimeout,ServiceError,visionPost} from './VisionConnection'
 import type {LabSlideSpecimen as Spec,LabOspeQuestion,LabExtendedSpotterPoint} from '../types/labModels'
@@ -22,6 +23,15 @@ export function inspectCard({s,hint}:Card,img:HTMLImageElement,{questions,points
  return {s,targets,masks:result.masks,arrows:result.arrows,blocked,issue:result.issue}
 }
 
+
+export async function preparePractice(card:Card,raw:HTMLImageElement,scope:Scope){
+ const result=inspectCard(card,raw,scope)
+ if(result.blocked||result.issue==='textPage')return {...result,blocked:true,blob:null}
+ const reviewed=await reviewedMasks(card.s)
+ const masks=[...result.masks,...reviewed.masks]
+ if(result.targets.some(t=>reviewed.masks.some(b=>t.u>=b.u&&t.v>=b.v&&t.u<=b.u+b.w&&t.v<=b.v+b.h)))throw Error('遮罩與目標重疊')
+ return {...result,masks,blob:await raster(raw,masks)}
+}
 
 export async function localRequest(model:LocalModel,route:'show'|'generate',data:object,signal:AbortSignal){
  if(!localModels.includes(model))throw new ServiceError('不支援的本機模型。')
@@ -149,7 +159,7 @@ export async function localAnswer(model:LocalModel,input:Inputs,img:HTMLImageEle
  }
 }
 
-export const initialStats={done:0,cached:0,saved:0,uncertain:0,unsaved:0,skipped:0,failed:0,lastError:''}
+export const initialStats={done:0,cached:0,saved:0,uncertain:0,unsaved:0,skipped:0,failed:0,lastError:'',lastFailure:undefined as Card|undefined}
 function withheld(answers:ReturnType<typeof cleanAnswers>){
  return {answers:answers.map(({label})=>({label,name:'',zh:'',clue:'',differential:''})),source:'uncertain' as const,repeated:true}
 }
@@ -184,10 +194,15 @@ export async function batch(cards:Card[],scope:Scope,model:LocalModel,signal:Abo
    stats[outcome]++
   }catch(e){
    signal.throwIfAborted()
-   if(e instanceof ServiceError)throw e
    stalls=e instanceof VisionTimeout?stalls+1:0
    stats.failed++
+   stats.lastFailure=card
    stats.lastError=e instanceof Error?e.message:'單張處理失敗'
+   if(e instanceof ServiceError){
+    stats.done++
+    update({...stats})
+    throw e
+   }
   }
   stats.done++
   update({...stats})

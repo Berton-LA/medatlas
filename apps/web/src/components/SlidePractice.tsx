@@ -1,4 +1,3 @@
-import {raster,reviewedMasks} from '../engines/examPixels'
 import {eligiblePoints} from '../engines/labReview'
 import {useEffect,useMemo,useState,useRef} from 'react'
 import type {LabSlideSpecimen as Spec,LabOspeQuestion,LabExtendedSpotterPoint} from '../types/labModels'
@@ -7,7 +6,7 @@ import {ospeCourses} from '../engines/ospeCourses'
 import {keyFor} from '../engines/labReview'
 import {questionCaption} from '../engines/histologyEvidence'
 import {LocalSetup,LocalResults,type Choice,type PracticeReading} from './LocalPractice'
-import {inspectCard,readPrintedLabel,type Card} from './qwenPractice'
+import {preparePractice,readPrintedLabel,type Card} from './qwenPractice'
 import {type PracticeMask,type AuditIssue} from '../engines/practiceMasks'
 import type {SlideArrow} from '../engines/slideMarks'
 import {StartPractice,GeminiAnswers} from './GeminiAnswers'
@@ -132,15 +131,13 @@ function PracticeImage({useText,model,round,points,inventory,card,questions,shee
   void raw.decode().then(async()=>{
    if(!live)return
    loaded=true
-   const result=inspectCard(card,raw,{questions,points})
+   const result=await preparePractice(card,raw,{questions,points})
+   if(!live)return
    if(result.issue==='textPage'){
     if(!skippedPage.current){skippedPage.current=true;skipPage()}
     return
    }
-   const reviewed=await reviewedMasks(s)
-   const masks=[...result.masks,...reviewed.masks]
-   if(result.targets.some(t=>reviewed.masks.some(b=>t.u>=b.u&&t.v>=b.v&&t.u<=b.u+b.w&&t.v<=b.v+b.h)))throw Error()
-   const blob=result.blocked?null:await raster(raw,masks)
+   const {masks,blob}=result
    if(!live)return
    if(blob){baked=URL.createObjectURL(blob);see(baked)}
    flag(result.issue);block(result.blocked);cover(masks);remember(result.blocked?[]:result.arrows)
