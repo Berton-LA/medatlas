@@ -23,7 +23,7 @@ export function TissuePanel({images,src,busy,reload,jump,pending}:{images:Spec[]
   const work=async()=>{const msg=await fn(c.signal);say(msg)}
   run(true);say('準備中…')
   try{
-   if(navigator.locks)await navigator.locks.request('medatlas-local-scan',{ifAvailable:true},async l=>{if(!l)throw Error('另有分析進行中');await work()})
+   if(navigator.locks)await navigator.locks.request('medatlas-local-scan',{ifAvailable:true},async l=>{if(!l)throw Error('另有分析進行中');await navigator.locks.request('medatlas-vision-11435',{ifAvailable:true},async runner=>{if(!runner)throw Error('本機正在判讀其他影像，請完成後重試');await work()})})
    else await work()
   }catch(e){say(c.signal.aborted?'已取消，已完成的結果保留':String(e))}
   finally{ctrl.current=null;run(false);await refresh();await reload()}
@@ -45,6 +45,7 @@ export function TissuePanel({images,src,busy,reload,jump,pending}:{images:Spec[]
  const dirty=lib?.pages.some((p,i)=>p.label!==labels[i])
  return <details className="tissue"><summary>講義輔助辨識 · DINOv2 {ready?'已就緒':'免費本機模型'}</summary>
  <p>先匯入組織學講義，檢查各頁分類，再比對上方範圍。圖片與特徵僅留本機。跨頁比對排除原圖、同頁與近重複圖。講義箭尖單獨列出。所有建議均待核、不計分。</p>
+ {ready&&<button disabled={locked} onClick={()=>void task(async sig=>(await import('../engines/tissueRuntime')).preflight(sig,say))}>預先準備離線判讀 · 下載約 3.83 MB，解壓 14.85 MB</button>}
  {!ready&&<div className="atl-row"><button disabled={locked} onClick={()=>void install()}>下載免費模型（24.5 MB）</button><a href={url} rel="noreferrer" target="_blank">另存權重</a>
  <label>或載入模型<input aria-label="載入 DINOv2" type="file" accept=".onnx" disabled={locked} onChange={e=>{const f=e.target.files?.[0];if(f)void install(f);e.target.value=''}}/></label></div>}
  <fieldset style={{minWidth:0,border:'1px solid #91a7be',borderRadius:10,padding:12}}>

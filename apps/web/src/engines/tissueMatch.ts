@@ -146,5 +146,6 @@ export function candidate(s:Spec,lib:Library,name:string,page:number,rect:Rect,s
    suggestion:{rect,source,book},note}}
 }
 export function currentFinding(f:Finding,s:Spec,lib?:Library){
- return f.algorithm===5&&f.library===lib?.revision&&f.specimen===s.id&&f.fingerprint===fingerprint(s)
+ const expected=f.match?.label==='Blood smear'&&!f.reason&&!s.hasEmbeddedAnswerText?6:5
+ return f.algorithm===expected&&f.library===lib?.revision&&f.specimen===s.id&&f.fingerprint===fingerprint(s)
 }

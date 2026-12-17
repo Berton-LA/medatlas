@@ -1,3 +1,4 @@
+import {GalleryIntake} from './GalleryIntake'
 import {PinReviewQueue} from './PinReviewQueue'
 import {useEffect,useState} from 'react'
 import {db} from '../db/medatlasDb'
@@ -48,9 +49,11 @@ export async function inspectGallery({materials,versions}:Inputs,stop:AbortSigna
   }
   rows.push(row)
  }
+ const keys:Record<string,string[][]>={}
  const details:PinRow[]=[]
  for(const {no,group,p} of numberPoints(points)){
   check()
+  ;(keys[group]??=[]).push([p.id,p.specimenId,p.imageVersionHash,p.updatedAt])
   details.push({no,group,...await diagnosePin(p,specMap.get(p.specimenId),pins.has(p.id))})
   progress(++scans)
  }
@@ -73,13 +76,13 @@ export async function inspectGallery({materials,versions}:Inputs,stop:AbortSigna
  }
  check()
  const counts=queueSummary(current)
- return {rows,details,counts,stale,failed,sheets:sheets.length,scans,
+ return {keys,rows,details,counts,stale,failed,sheets:sheets.length,scans,
   modes:modes.map((name,i)=>({name,count:plan(current,i).cards.length})),
   time:new Date().toISOString()}
 }
 type Result=Awaited<ReturnType<typeof inspectGallery>>
 export function GalleryAudit({materials,versions}:Inputs){
- const [review,begin]=useState(false)
+ const [review,begin]=useState(new URLSearchParams(location.search).get('quick')==='1')
  const [data,done]=useState<Result>(),[error,tell]=useState(''),[n,tick]=useState(0),[run,start]=useState(0)
  useEffect(()=>{
   const c=new AbortController()
@@ -90,11 +93,11 @@ export function GalleryAudit({materials,versions}:Inputs){
  },[materials,versions,run])
  const sum=(k:'images'|'blobs'|'pins'|'original'|'reverse')=>data?.rows.reduce((a,b)=>a+b[k],0)
  function download(){
-  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}))
+  const url=URL.createObjectURL(new Blob([JSON.stringify({...data,keys:undefined},null,2)],{type:'application/json'}))
   const a=document.createElement('a');a.download='MedAtlas-gallery-counts.json';a.href=url;a.click()
   setTimeout(()=>URL.revokeObjectURL(url),1000)
  }
- if(data&&review)return <PinReviewQueue rows={data.details} finish={()=>{begin(false);done(undefined);start(run+1)}}/>
+ if(data&&review&&data.details.some(r=>!r.ready&&r.status!=='已撤銷'))return <PinReviewQueue identities={data.keys} rows={data.details} finish={()=>{begin(false);done(undefined);start(run+1)}}/>
  return <main className="main-content"><section className="card stack-md unit155">
  <h1>本機圖庫可計分題數</h1>
  <small>全部範圍與單元 · 只讀取這個瀏覽器 · 不寫入作答紀錄，不送出圖片或答案</small>
@@ -104,6 +107,7 @@ export function GalleryAudit({materials,versions}:Inputs){
  <button className="btn btn-primary" onClick={()=>begin(true)}>逐圖核對與轉題 · {new Set(data.details.filter(r=>!r.ready&&r.status!=='已撤銷').map(r=>r.group)).size} 張</button>
  <span>優先處理已核答案且通過圖面檢查的 {data.details.filter(r=>!r.ready&&r.status==='已核'&&r.pixels==='通過').length} 筆。未確認不會寫入。</span>
  </div>}
+ <GalleryIntake done={()=>start(run+1)}/>
  {data.rows.map(r=><div key={r.name} className="unit-proof">
  <b>{r.name}　圖庫 {r.images} 筆 · 有圖 {r.blobs} 筆 · 原題 {r.original} 站 · 針點 {r.pins} 站 · 反向 {r.reverse} 站</b>
  <small>原題紀錄 {r.raw} · 延伸標記 {r.marks} · 入選後圖面檢查未通過 {r.failed} 次</small>

@@ -4,7 +4,7 @@ export const visionBase = 'http://127.0.0.1:11435/api/'
 export class ServiceError extends Error {}
 
 // Current Chrome separates loopback from LAN. Ask only about loopback when possible.
-async function loopbackPermission(){
+export async function loopbackPermission(){
  for(const name of ['loopback-network','local-network-access']){
   try{return (await navigator.permissions.query({name:name as PermissionName})).state}
   catch{/* Older browsers may not expose either permission. */}
@@ -93,6 +93,9 @@ export async function visionPost(model:string,route:'show'|'generate'|'chat',dat
    stop.throwIfAborted()
    if(model===four&&reply?.done&&reply.model===model&&reply.response?.trim())record(0)
    return reply
+  }catch(e){
+   if(model===four&&!signal?.aborted&&e instanceof ServiceError&&/中斷|忙碌|未儲存/.test(e.message))slowUntil.set(model,Date.now()+180000)
+   throw e
   }finally{
    if(model===four&&signal?.aborted)slowUntil.set(model,Date.now()+180000)
    stop.removeEventListener('abort',cancel)
@@ -146,6 +149,7 @@ async function sendVision(model:string, route:'show'|'generate'|'chat', data:obj
     '已通過模型檢查，但推論時連線中斷。請檢查 11435 是否仍在執行，或改用 2B。')
  }
  if(!res.ok){
+  if(res.status===429||res.status===503)throw new ServiceError('模型忙碌或正在喚醒，請等本機工作完成再重試。')
   if(res.status===404)throw new ServiceError('11435 未提供 '+model+'，請切換至此服務已安裝的視覺模型。')
   if(res.status===403)throw new ServiceError('11435 拒絕目前的網站來源。請使用 MedAtlas 專用啟動器。')
   const msg=await res.text().catch(()=>'')
@@ -175,6 +179,10 @@ async function sendVision(model:string, route:'show'|'generate'|'chat', data:obj
     }
     if(done)throw new ServiceError('本機判讀中斷，未儲存不完整的結果。')
    }
+  }catch(e){
+   signal?.throwIfAborted()
+   if(e instanceof ServiceError)throw e
+   throw new ServiceError('本機串流中斷或資料不完整。已捨棄本輪輸出，可重新連線後重試。')
   }finally{void reader.cancel().catch(()=>{})}
  }
  return res.json()

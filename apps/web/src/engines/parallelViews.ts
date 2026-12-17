@@ -62,7 +62,7 @@ export async function parallelViews(count:number,make:(i:number)=>Float32Array,w
  }catch{
   stop.abort();dispose()
   signal.throwIfAborted()
-  unavailable=true
+  unavailable=true;window.setTimeout(()=>{unavailable=false},30000)
   return
  }finally{
   signal.removeEventListener('abort',cancel)

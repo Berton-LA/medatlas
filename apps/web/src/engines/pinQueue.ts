@@ -10,12 +10,13 @@ import {validBox,validPin} from './ospeScope'
 import {numberPoints,safeError} from './pinAudit'
 
 export type Group={scope:string;s:Spec;points:Point[];numbers:string[];bank:Question[];revision:number}
-export type Draft={masks:LabImageAnnotation[];excluded:number[];boxes:Record<string,Rect>;moves?:Record<string,XY>}
+export type Draft={masks:LabImageAnnotation[];excluded:number[];boxes:Record<string,Rect>;moves?:Record<string,XY>;cut?:'split'|'shrink';combine?:boolean}
 export type Decision=Draft&{picked:string[];topic:string;inspected:boolean;noText:boolean}
-export async function loadGroup(name:string,scope:string){
+export async function loadGroup(name:string,scope:string,expected?:string){
  const records=numberPoints(await db.labExtendedSpotterPoints.toArray()).filter(row=>row.group===name)
  if(!records.length)throw Error('找不到標記，請重新盤點')
  const id=records[0].p.specimenId
+ if(expected&&JSON.stringify(records.map(x=>[x.p.id,x.p.specimenId,x.p.imageVersionHash,x.p.updatedAt]))!==expected)throw Error('針點清冊已改版，請重新盤點')
  const s=await db.labSpecimens.get(id)
  if(!s||!allowedImage(s)||!s.imageBlob)throw Error('缺原圖或非可考圖版，請回圖庫補件')
  const bank=await db.labOspeQuestions.where('specimenId').equals(id).toArray()
@@ -42,7 +43,8 @@ export async function inspectDraft(group:Group,draft:Draft){
  const s=staged(group.s,draft.masks)
  const scan=await inspect(s)
  const layout=layoutKey(scan)
- const correction=draft.excluded.length?{layout,excluded:draft.excluded}:undefined
+ const tips=positions(s,group.points,draft).filter(p=>compatible(s,p)).flatMap(p=>p.points.map(({u,v})=>({u,v})))
+ const correction=draft.excluded.length||draft.combine||draft.cut?{layout,excluded:draft.excluded,cut:draft.cut,combine:draft.combine,tips}:undefined
  // In-memory raster only. No candidate statuses or stored flags are touched here.
  const preview={...s,spotterSafety:{sha:s.sha256,masks:maskVersion(s),safe:true,correction}}
  const errors=new Map<string,string>()
@@ -55,14 +57,14 @@ export async function inspectDraft(group:Group,draft:Draft){
   }
  }catch(e){problem=safeError(e)}
  if(group.scope!==owner())throw Error('帳號已切換')
- return {scan,layout,blob,errors,problem,correction,revision:JSON.stringify([draft.moves,draft.masks,draft.excluded])}
+ return {scan,layout,blob,errors,problem,correction,revision:JSON.stringify([draft.moves,draft.masks,draft.excluded,...draft.cut||draft.combine?[draft.cut,draft.combine]:[]])}
 }
 export type Preview=Awaited<ReturnType<typeof inspectDraft>>
 const meta=(s:Spec)=>JSON.stringify({...s,imageBlob:[s.imageBlob?.size,s.imageBlob?.type]})
 export function prepare(group:Group,d:Decision,view:Preview,s:Spec,pts:Point[],bank:Question[],now:string){
  if(!view.blob||view.problem||group.scope!==owner()||meta(group.s)!==meta(s)||JSON.stringify(group.bank)!==JSON.stringify(bank))
   throw Error('圖面、帳號或題庫已變更，請重開核對')
- if(view.revision!==JSON.stringify([d.moves,d.masks,d.excluded]))throw Error('調整後請重新檢查預覽')
+ if(view.revision!==JSON.stringify([d.moves,d.masks,d.excluded,...d.cut||d.combine?[d.cut,d.combine]:[]]))throw Error('調整後請重新檢查預覽')
  if(d.picked.some(id=>view.errors.has(id)))throw Error('所選針點仍有阻擋')
  const {updated,changed}=reviewPlan({snapshot:group.s,points:group.points,...d,added:[]},s,pts,bank,now)
  const all=positions(s,pts.map(p=>changed.find(x=>x.id===p.id)||p),d)

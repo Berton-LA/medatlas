@@ -1,3 +1,4 @@
+import {effective,protectedTips} from './maskRepair'
 import type {Spec} from './atlasTargets'
 import type {AuditResult} from './practiceMasks'
 import {withPointers} from './practicePointers'
@@ -16,14 +17,16 @@ export function correctedFrame(s:Spec,frame:PixelFrame,r:AuditResult):AuditResul
  const {excluded,layout}=edit
  const manual=s.annotations.filter(m=>m.kind==='answer_mask')
  if(!safeForNewTarget(s)||r.retry||r.failure||!['ok','check','overlap','excess'].includes(r.issue)||
-    layout!==layoutKey(r)||!excluded.length||new Set(excluded).size!==excluded.length||
+    layout!==layoutKey(r)||(!excluded.length&&!edit.combine&&!edit.cut)||new Set(excluded).size!==excluded.length||
     excluded.some(i=>!Number.isInteger(i)||i<manual.length||i>=r.masks.length)||
     manual.some((m,i)=>!r.masks[i]||(['u','v','w','h'] as const).some(k=>m[k]!==r.masks[i][k])))
   throw Error('遮罩核對版本失效，請重新核對')
- const masks=r.masks.filter((_,i)=>!excluded.includes(i))
+ const tips=[...protectedTips(r),...edit.tips||[]]
+ if(edit.cut&&(!['split','shrink'].includes(edit.cut)||!tips.length))throw Error('請核對調整區域')
+ const masks=effective(r,excluded,tips,edit.cut,edit.combine)
  if(!masks.length||masks.some(m=>!validBox(m))||masks.length>100||masks.reduce((n,m)=>n+m.w*m.h,0)>=.48)
   throw Error('排除後仍須保留有效遮罩，且不能遮蔽過多')
- if(r.arrows.some(a=>masks.some(m=>covers(m,a,.003))))throw Error('遮到箭尖或針點')
+ if(protectedTips(r).some(a=>masks.some(m=>covers(m,a,.003))))throw Error('遮到箭尖或針點')
  const checked={...r,masks,issue:'check' as const}
  return ospeCourses[s.courseId].arrows?withPointers(frame,checked):checked
 }

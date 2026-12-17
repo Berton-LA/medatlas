@@ -44,6 +44,7 @@ import {
 import {SlidePractice} from './SlidePractice'
 import type {SessionKey} from '../engines/slidePractice'
 interface Props {
+  startVerified?:boolean;
   jump?:(id:string,page:number)=>void;
   inventory?:import('../engines/driveMaterialLibrary').DriveInventoryReport|null;
   practiceKey?:SessionKey;
@@ -367,7 +368,7 @@ export function stationPool({questions,extendedPoints,specMap,courseConfig,drill
 }
 
 export const LabOspeSimulator: React.FC<Props> = ({
-  courseConfig,jump,
+  courseConfig,jump,startVerified,
   practiceKey,reviewSlide,
   inventory,
   specimens,
@@ -377,7 +378,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
   onRecordAttempt,
 }) => {
   // Configurable OSPE parameters
-  const [mode, setMode] = useState<'ospe_practice' | 'ospe_exam'>('ospe_practice');
+  const [mode, setMode] = useState<'ospe_practice' | 'ospe_exam'>(startVerified?'ospe_exam':'ospe_practice');
   const [manualDrill, setDrillMode] = useState<OspePracticeDrillMode | null>(null)
   const drillMode=manualDrill ?? (questions.length ? 'original_exam' : 'verified_pins');
   const [secondsPerStation, setSecondsPerStation] = useState<number>(30); // 0 = unlimited
@@ -495,6 +496,13 @@ export const LabOspeSimulator: React.FC<Props> = ({
     return ()=>window.clearInterval(id)
   },[phase,paused,currentIdx,secondsPerStation])
 
+  const began=useRef(false)
+  useEffect(()=>{
+    if(startVerified&&!began.current&&drillMode==='verified_pins'&&eligiblePool.length){
+      began.current=true
+      void handleStartExam()
+    }
+  },[startVerified,drillMode,eligiblePool])
   const handleStartExam = async (again?:ActiveStationItem,legacy=false) => {
     const source=again?[again]:legacy?legacyPool:eligiblePool
     if (!source.length) return

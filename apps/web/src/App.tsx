@@ -592,7 +592,7 @@ export default function App() {
         {!lock.formal&&!lock.error&&<StudioGate tab={tab} active={activeMaterialId} page={activePageNum} materials={materials} versions={versions} videos={videos} questions={questions} papers={examPapers}
          device={settings.deviceId} jump={readAt} play={openMedia} question={q=>{toBank({page:2,cardQuestion:q.id});setTab('qbank')}}/>}
         {lock.error||lock.formal&&!['qbank','sync'].includes(tab)?<section className="card">測驗尚未結束或無法確認狀態，暫停閱讀教材與解析。<button onClick={()=>setTab('qbank')}>回到題庫</button></section>:<>
-        {(tab==='home'||tab==='lab_center')&&<a href="?audit=gallery" target="_blank" rel="noreferrer">查本機圖庫可計分題數</a>}
+        {(tab==='home'||tab==='lab_center')&&<><a href="?audit=gallery&quick=1" target="_blank" rel="noreferrer">優先核對</a> · <a href="?audit=gallery" target="_blank" rel="noreferrer">查本機圖庫可計分題數</a></>}
         {tab==='qbank'&&!lock.formal&&<ContinueInf open={enterUnit}/>}
         {(tab==='home'||tab==='courses')&&<UnitEntry open={enterUnit}/>}
         {unitOrigin&&(tab==='reader'||tab==='media')&&<button className="btn" onClick={enterUnit}>返回 BINF · {concept} 原題</button>}

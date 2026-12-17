@@ -149,7 +149,7 @@ export interface LabSlideSpecimen {
   /** Reviewed raw image and masks, including pre-existing arrows. */
   spotterSafety?: {sha:string; masks:string; safe:boolean;
     held?: string[];
-    correction?: {layout:string; excluded:number[]};
+    correction?: {layout:string; excluded:number[]; cut?:'shrink'|'split'; combine?:boolean; tips?:{u:number;v:number}[]};
   };
   annotations: LabImageAnnotation[];
   /** Stored image binary inside IndexedDB for offline iPad use */

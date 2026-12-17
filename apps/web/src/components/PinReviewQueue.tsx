@@ -1,3 +1,47 @@
+import {db} from '../db/medatlasDb'
+import {LabOspeSimulator,stationPool} from './LabOspeSimulator'
+import {updateLabVisualSrs} from '../engines/labAtlasEngine'
+import {effective,protectedTips,type Cut} from '../engines/maskRepair'
+import {seal} from '../engines/examPixels'
+import {maskVersion} from '../engines/labReview'
+import {type Point,type Spec} from '../engines/atlasTargets'
+import type {LabCourseConfig,LabPracticeAttempt} from '../types/labModels'
+
+type Ticket={s:Spec;points:Point[]}
+const snapshot=(s:Spec)=>JSON.stringify([s.sha256,s.updatedAt,s.spotterSafety,maskVersion(s)])
+async function recheck(ticket:Ticket,scope:string){
+ const s=await db.labSpecimens.get(ticket.s.id)
+ if(!s||scope!==owner()||snapshot(s)!==snapshot(ticket.s))throw Error('圖版或帳號已變更，請重算')
+ const current=await db.labExtendedSpotterPoints.where('specimenId').equals(s.id).toArray()
+ const points=current.filter(p=>ticket.points.some(q=>q.id===p.id&&JSON.stringify(q)===JSON.stringify(p)))
+ const pool=stationPool({questions:[],extendedPoints:points,specMap:new Map([[s.id,s]]),courseConfig:{id:s.courseId},drillMode:'verified_pins'}).eligiblePool
+ if(!pool.length||pool.length!==ticket.points.length)throw Error('題數變動，請重算')
+ for(const x of pool)await seal(s,x.extendedPoint!.points)
+ const course:LabCourseConfig=await db.labCourseConfigs.get(s.courseId)??{id:s.courseId,titleZh:'已核對針點',titleEn:'',driveFolderKeywords:[],examScopes:[],digitalSlidePortals:[],studyTips:[],updatedAt:''}
+ if(scope!==owner())throw Error('帳號已切換')
+ return {course,points,s}
+}
+function Crops({src,t,boxes}:{src?:string;t:XY;boxes?:Rect[]}){
+ const canvas=useRef<HTMLCanvasElement>(null)
+ useEffect(()=>{
+  const c=canvas.current
+  if(!src||!c)return
+  const im=new Image()
+  im.onload=()=>{
+   const g=c.getContext('2d')!,w=im.naturalWidth,h=im.naturalHeight
+   g.fillStyle='#263546';g.fillRect(0,0,320,180)
+   const factor=320/(Math.max(100,Math.min(w,h)*.26))
+   g.save();g.translate(160,90);g.scale(factor,factor);g.translate(-t.u*w,-t.v*h)
+   g.drawImage(im,0,0);g.fillStyle=g.strokeStyle='#152130';g.lineWidth=3
+   for(const m of boxes||[]){g.fillRect(m.u*w,m.v*h,m.w*w,m.h*h);g.strokeRect(m.u*w,m.v*h,m.w*w,m.h*h)}
+   g.restore()
+   for(const color of ['#151624','#ffea64']){g.strokeStyle=color;g.lineWidth=color==='#151624'?4:2;g.beginPath();g.arc(160,90,13,0,Math.PI*2);g.stroke()}
+  }
+  im.src=src
+  return()=>{im.onload=null}
+ },[src,t,boxes])
+ return src?<canvas ref={canvas} width={320} height={180} style={{width:'min(230px,100%)'}} aria-label="局部放大，圈心為待核位置"/>:null
+}
 import {useEffect,useRef,useState} from 'react'
 import type {PointerEvent} from 'react'
 import {bounds,clip,owner} from '../engines/occlusion'
@@ -14,32 +58,50 @@ const toggle=<T,>(a:T[],v:T)=>a.includes(v)?a.filter(x=>x!==v):[...a,v]
 const note=(e:unknown)=>e instanceof Error?e.message:'請重新盤點'
 const pct=(v:number)=>100*v+'%'
 const pos=(b:Rect)=>({left:pct(b.u),top:pct(b.v),width:pct(b.w),height:pct(b.h)})
-type Report={group:string;ms:number;count:number;held:number;added:number}
+type Report={ticket:Ticket;group:string;ms:number;count:number;held:number;added:number}
 function download(rows:Report[]){
  const csv=['圖號,開啟至寫入毫秒,通過針點,隔離,本次核准候選',...rows.map(r=>[r.group,r.ms,r.count,r.held,r.added].join(','))].join('\r\n')
  const url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}))
  const a=document.createElement('a');a.href=url;a.download='MedAtlas-pin-review.csv';a.click()
  setTimeout(()=>URL.revokeObjectURL(url),1000)
 }
-export function PinReviewQueue({rows,finish}:{rows:PinRow[];finish:()=>void}){
+export function PinReviewQueue({rows,finish,identities}:{identities:Record<string,string[][]>;rows:PinRow[];finish:()=>void}){
  const [scope]=useState(owner)
  const groups=[...new Set(rows.filter(r=>!r.ready&&r.status!=='已撤銷').sort((a,b)=>score(b)-score(a)).map(r=>r.group))]
  function score(r:PinRow){return (r.pixels==='通過'?2:0)+(r.status==='已核'?1:0)}
  const [index,go]=useState(0),[log,record]=useState<Report[]>([]),[group,open]=useState<Group>(),[error,tell]=useState('')
  const [busy,lock]=useState(false),[repeat,retry]=useState(0)
+ const [round,play]=useState<Awaited<ReturnType<typeof recheck>>>()
  const name=groups[index]
  useEffect(()=>{
   if(!name)return
   let live=true
   open(undefined);tell('')
-  void loadGroup(name,scope).then(g=>{if(live)open(g)}).catch(e=>{if(live)tell(note(e))})
+  void loadGroup(name,scope,JSON.stringify(identities[name])).then(g=>{if(live)open(g)}).catch(e=>{if(live)tell(note(e))})
   return()=>{live=false}
  },[name,scope,repeat])
  function move(i:number){open(undefined);go(i);retry(x=>x+1);window.scrollTo(0,0)}
  const last=log.at(-1)
+ if(round){
+  const {course,s,points}=round
+  async function recordAttempt(a:LabPracticeAttempt){
+   if(owner()!==scope)throw Error('請重開')
+   await db.transaction('rw',[db.labPracticeAttempts,db.labVisualSrs],async()=>{
+    if(await db.labPracticeAttempts.get(a.id))return
+    await db.labPracticeAttempts.add(a)
+    await db.labVisualSrs.put(updateLabVisualSrs(await db.labVisualSrs.get(s.id),s,a))
+   })
+  }
+  return <main className="main-content"><button onClick={()=>play(undefined)}>離開這輪，返回清冊</button>
+   <LabOspeSimulator courseConfig={course} questions={[]} specimens={[s]} extendedPoints={points} priorAttempts={[]} startVerified onRecordAttempt={recordAttempt}/></main>
+ }
  return <main className="main-content"><section className="card stack-md pin-desk">
  <header className="chooser"><h2>逐圖核對與轉題</h2>
  <button disabled={busy} onClick={finish}>返回並重算題數</button>
+ {last&&<button className="btn btn-primary" disabled={busy} onClick={async()=>{
+ lock(true);tell('')
+ try{play(await recheck(last.ticket,scope));window.scrollTo(0,0)}catch(e){tell(note(e))}finally{lock(false)}
+ }}>開始這 {Math.min(10,last.count)} 站</button>}
  {last&&<button onClick={()=>download(log)}>下載本輪核對時間 CSV</button>}</header>
  {last&&<p role="status">{last.group} 已儲存 · 通過 {last.count} 站 · 隔離 {last.held} 筆 · 新核 {last.added} 筆 · {(last.ms/1000).toFixed(1)} 秒</p>}
  <div className="chooser">{groups.map((v,i)=><button key={v} disabled={busy||name===v} onClick={()=>move(i)}>{v}{log.some(x=>x.group===v)?' 已存':''}</button>)}</div>
@@ -73,6 +135,12 @@ function Review({group,busy,lock,saved}:{group:Group;busy:boolean;lock:(v:boolea
  const raw=useUrl(s.imageBlob),raster=useUrl(view?.blob)
  const manual=s.annotations.filter(a=>a.kind==='answer_mask').length+draft.masks.length
  const redundant=view?redundantMasks(view.scan,manual,draft.excluded):[]
+ const tips=view?[...protectedTips(view.scan),...points.filter(p=>compatible(s,p)).flatMap(p=>p.points)]:[]
+ const collisions=view?tips.filter(t=>view.scan.masks.some(m=>covers(m,t,.003))):[]
+ const [focus,setFocus]=useState(0)
+ const center=collisions[focus]||collisions[0]
+ const boxes=(mode?:Cut)=>view?effective(view.scan,draft.excluded,tips,mode,draft.combine):[]
+ const [history,remember]=useState<Draft[]>([])
  const active=points.filter(p=>!view?.errors.has(p.id)&&compatible(s,p)&&(p.verificationStatus==='verified'||picked.includes(p.id)))
  const ok=!!view?.blob&&!!raster&&loaded===raster&&original&&active.length>0&&!draw&&!!topic.trim()&&topic.trim()!=='未分類／待核對'&&(manual>0||noText&&!s.hasEmbeddedAnswerText)
  useEffect(()=>{
@@ -80,7 +148,8 @@ function Review({group,busy,lock,saved}:{group:Group;busy:boolean;lock:(v:boolea
   void inspectDraft(group,draft).then(v=>{if(live)show(v)}).catch(e=>{if(live)tell(note(e))})
   return()=>{live=false}
  },[group,draft])
- function revise(next:Draft){
+ function revise(next:Draft,undo=false){
+  remember(undo?history.slice(0,-1):[...history,draft]);setFocus(0)
   confirm(false);none(false);pick([]);tell('');show(undefined);seen('');change(next);tool('')
  }
  function at(e:PointerEvent){
@@ -110,7 +179,7 @@ function Review({group,busy,lock,saved}:{group:Group;busy:boolean;lock:(v:boolea
   sending.current=true;lock(true);tell('')
   try{
    const result=await commitGroup(group,{...draft,topic,inspected,noText,picked},view)
-   saved({ms:Math.round(performance.now()-start),count:result.ready.length,held:result.held.length,added:picked.length})
+   saved({ticket:{s:result.updated,points:result.ready},ms:Math.round(performance.now()-start),count:result.ready.length,held:result.held.length,added:picked.length})
   }catch(e){tell(note(e));confirm(false)}
   finally{sending.current=false;lock(false)}
  }
@@ -119,6 +188,7 @@ function Review({group,busy,lock,saved}:{group:Group;busy:boolean;lock:(v:boolea
  <label>考試單元 <input value={topic} placeholder="填入本圖單元" onChange={e=>{unit(e.target.value);confirm(false)}}/></label>
  <button onClick={()=>zoom(!large)}>{large?'並排對照':'放大對照'}</button>
  <button disabled={!view} onClick={()=>{tool(draw?'':'mask');confirm(false)}}>{draw?'取消畫框':'補畫答案遮罩'}</button>
+ <button disabled={!history.length} onClick={()=>revise(history[history.length-1],true)}>撤銷上次調整</button>
  <button disabled={!draft.masks.length} onClick={()=>revise({...draft,excluded:[],masks:draft.masks.slice(0,-1)})}>復原補框</button>
  </div>
  <small>原圖 · {s.sourceMaterialTitle} {s.sourcePageOrSlideNum?'第 '+s.sourcePageOrSlideNum+' 頁':''} · 切圖將捨棄未儲存的調整。計時從本張載入至儲存，含停留時間。</small>
@@ -139,6 +209,15 @@ function Review({group,busy,lock,saved}:{group:Group;busy:boolean;lock:(v:boolea
  {raster?<img src={raster} alt="正式遮字預覽" onLoad={()=>seen(raster)}/>:<p role="status">{view?.problem||error||'正在檢查圖版與遮罩…'}</p>}</div></div>
  {view&&<div className="pin-help">原始檢測 · {labels[view.scan.issue]} · 共 {view.scan.masks.length} 框 · 手繪 {manual} · 明確排除 {draft.excluded.length}
  <p><strong>{explainMasks(view.scan,manual,draft.excluded)}</strong></p>
+ <p>自動框 {view.scan.masks.length-manual} · 完全包含 {redundant.length} · 靠近目標 {collisions.length} 處 · 本版 {boxes(draft.cut).length} 框</p>
+ {view.scan.masks.length>100&&<button disabled={!!draw} onClick={()=>revise({...draft,combine:!draft.combine})}>{draft.combine?'撤回合併':'合併相鄰碎框，保留全部已遮像素'}</button>}
+ {center&&<div>
+ <label>檢查遮擋 <select value={focus} onChange={e=>setFocus(+e.target.value)}>{collisions.map((_,i)=><option key={i} value={i}>第 {i+1} 處</option>)}</select></label>
+ <p>黃圈內為待核位置。下列方案套用至本圖衝突處，請逐處比對殘字。若露出任何答案或仍有箭頭提示，請勿通過。原手繪框保留。</p>
+ <div className="chooser">
+ {([undefined,'shrink','split'] as const).map((cut,i)=><div key={i}><Crops src={raw} t={center} boxes={boxes(cut)}/><br/>
+ <button disabled={!!draw||cut===draft.cut} onClick={()=>revise({...draft,cut})}>{['原框','縮框','拆框'][i]}{cut===draft.cut?' · 目前':'預覽'}</button></div>)}
+ </div></div>}
  {redundant.length>0&&<button disabled={!!draw} onClick={()=>revise({...draft,excluded:[...draft.excluded,...redundant]})}>合併完全重疊的 {redundant.length} 個自動框，保留全部遮蔽範圍</button>}
  {!!draft.excluded.length&&<button disabled={!!draw} onClick={()=>revise({...draft,excluded:[]})}>恢復全部自動框</button>}
  <p>橘框是自動遮罩。點框可逐一排除誤認的非文字區域。若框內有字，請先補畫較精確的遮罩，再核對重疊框。改遮罩會重設勾選，增減手繪框也會重算自動框。</p>
@@ -154,6 +233,7 @@ function Review({group,busy,lock,saved}:{group:Group;busy:boolean;lock:(v:boolea
   const on=picked.includes(p.id)
   return <div className="pin-record" key={p.id}>
   <strong>{numbers[i]} · {stageNames[p.verificationStatus]} · {[p.nameZh,p.nameEn].filter(Boolean).join(' / ')}</strong>
+  {compatible(s,p)&&p.points.map(t=><div key={t.id}><Crops src={raw} t={t}/><Crops src={raster} t={t}/></div>)}
   <small>{p.identificationClues} {warning||(!view?'檢查中':p.verificationStatus==='verified'?'沿用已核答案':'可逐項核對')}</small>
   {p.verificationStatus==='pending'&&<label><input type="checkbox" disabled={!view?.blob||!!warning||!!draw} checked={on}
    onChange={()=>{pick(toggle(picked,p.id));confirm(false)}}/>我已對照教材，確認 {numbers[i]} 答案及針尖</label>}

@@ -1,3 +1,5 @@
+import {runtimeAsset} from './runtimeAsset'
+import {reviewNuclei} from './nucleus'
 import {parallelViews} from './parallelViews'
 import {stableStain} from './stainConsensus'
 import {corroborated,multiReference} from './multiReference'
@@ -45,11 +47,24 @@ async function verifiedWeights(){
  await verify(local.blob)
  return local.blob
 }
+export async function preflight(signal:AbortSignal,show:Progress){
+ const url=new URL(wasm,document.baseURI).href
+ show('驗證已安裝權重 24.45 MB')
+ await verifiedWeights()
+ const data=await runtimeAsset(url,signal,show,true)
+ signal.throwIfAborted()
+ show('正在初始化本機運算，無需上傳圖片')
+ const ok=await parallelViews(3,()=>new Float32Array(224*224*3),verifiedWeights,url,signal,async()=>data)
+ signal.throwIfAborted()
+ if(!ok)await model()
+ signal.throwIfAborted()
+ return '離線運算檔已就緒 · '+(ok?'並行':'循序')+' · 另需本機講義索引，請在離線前重開實測'
+}
 async function loadModel(){
  if(session)return session
  const blob=await verifiedWeights()
  ort.env.wasm.numThreads=1
- ort.env.wasm.wasmPaths={wasm:new URL(wasm,document.baseURI).href}
+ ort.env.wasm.wasmBinary=await (await runtimeAsset(wasm,AbortSignal.timeout(60000))).arrayBuffer()
  session=await ort.InferenceSession.create(new Uint8Array(await blob.arrayBuffer()),{executionProviders:['wasm']})
  return session
 }
@@ -244,10 +259,13 @@ async function infer(s:Spec,lib:Library,signal:AbortSignal,f:Finding,blob:Blob,h
   if(blood&&!s.hasEmbeddedAnswerText){
    const stable=localOnly||stain.blue||stain.cells.length>0&&match?.review
    const visible=stable?stableStain(frame,masks,[]).cells:cellReview(frame,masks,[])
-   for(const rect of stable?stain.cells:cellReview(frame,hard,auto)){
+   const baseline=stable?stain.cells:cellReview(frame,hard,auto)
+   const refined=blood===ref&&!f.reason&&match?.label==='Blood smear'
+   if(refined)f.algorithm=6
+   for(const rect of refined?reviewNuclei(frame,masks,baseline):baseline){
     const flag=visible.some(r=>r.u===rect.u&&r.v===rect.v)?'':'自動遮字可能與染色區重疊，僅供對照原圖，遮罩與計分均不變。'
     const t=candidate(s,lib,'Leukocyte',blood.page,rect,'focus',
-     flag+(stable?'雙閾值複核染色區與局部清晰度。':'')+(blood===page?'同圖教材':'跨頁相似圖')+'支持血液抹片背景。依本圖染色區自動定位白血球候選，請人工核對。無法判定亞型或細胞邊界。',blood)
+     flag+(!baseline.includes(rect)?'雙尺度染色密度峰值，僅為待核區。':stable?'雙閾值複核染色區與局部清晰度。':'')+(blood===page?'同圖教材':'跨頁相似圖')+'支持血液抹片背景。依本圖染色區自動定位白血球候選，請人工核對。無法判定亞型或細胞邊界。',blood)
     t.atlas!.levels=['cell']
     f.targets.push(t)
    }
