@@ -325,6 +325,26 @@ describe('Unified Drive Inventory, Dynamic 11-State Knowledge Index, MHC Verific
     expect(slideNode.evidenceHits.map((h) => h.pageNum).sort((a, b) => a - b)).toEqual([28, 36, 37, 38]);
     expect(coNoteNode.status).toBe('verified_evidence');
     expect(coNoteNode.bestPageNum).toBe(12);
+
+    // A lecture is not an exam, regardless of how many concepts match.
+    const local = {id:slideIndex.materialId,subject:mhcUnit.course,title:'MHC 免疫04 抗原呈現',sourceType:'local_upload'}
+    const candidate = resolveDynamicUnitGraph({
+      unit:mhcUnit,authSnapshot:makeAuthSnap(),inventory:null,
+      materials:[local as import('../types/models').Material],versions:[],
+      knowledgeIndices:[slideIndex],manualOverrides:[],questions:[],
+      attempts:[],srsStates:[],ankiCards:[]
+    })
+    expect(candidate.nodes.filter(n=>n.evidenceHits.length).map(n=>n.stage)).toEqual(['teacher_slide'])
+    expect(candidate.nodes.filter(n=>n.stage.endsWith('_exam')).every(n=>!n.targetQuestionId&&!n.selectedMaterialId)).toBe(true)
+    expect(candidate.verifiedNodeCount).toBe(1)
+    const inspect = (item: DriveInventoryItem) => resolveDynamicUnitGraph({
+      unit:mhcUnit,authSnapshot:makeAuthSnap(),inventory:{...invReport,items:[item]},
+      materials:[],versions:[],knowledgeIndices:[slideIndex],manualOverrides:[],
+      questions:[],attempts:[],srsStates:[],ankiCards:[]
+    }).nodes.find(n=>n.stage==='teacher_slide')!
+    expect(inspect({...slideItem,courseBucket:'MUS'}).selectedDriveItem).toBeUndefined()
+    expect(inspect({...slideItem,version:'4'}).evidenceHits).toEqual([])
+    expect(inspect({...slideItem,folderPath:'',name:'unrelated.pdf'}).selectedDriveItem).toBeUndefined()
   });
 
   it('detects qwen3:4b thinking capability, streams thinking + content separately, and expires failed probe cache after 10s', async () => {

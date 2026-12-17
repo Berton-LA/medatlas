@@ -947,9 +947,11 @@ export interface ResolvedDynamicUnitGraph {
 
 function scoreDriveCandidate(item: DriveInventoryItem, rule: UnitStageSearchRule, course: DriveCourseBucket): number {
   if (!rule.categories.includes(item.category)) return 0;
-  let score = 25;
-  if (item.courseBucket === course) score += 20;
   const hay = `${item.folderPath} ${item.name}`.toLowerCase();
+  // Only the same course can be assigned automatically. Shared references
+  // remain searchable and can be explicitly linked by the reviewer.
+  if (item.courseBucket !== course || !rule.fileNameKeywords.some(kw=>hay.includes(kw.toLowerCase()))) return 0;
+  let score = 45;
   for (const kw of rule.fileNameKeywords) {
     if (hay.includes(kw.toLowerCase())) {
       score += kw.length >= 4 ? 12 : 7;
@@ -1060,7 +1062,7 @@ export function resolveDynamicUnitGraph(params: {
     if (manual?.driveFileId) {
       selectedDriveItem = driveItems.find((i) => i.id === manual.driveFileId);
     }
-    if (!selectedDriveItem) {
+    if (!selectedDriveItem && !manual) {
       selectedDriveItem = scoredCandidates[0];
     }
 
@@ -1069,12 +1071,29 @@ export function resolveDynamicUnitGraph(params: {
       (manual?.materialId ? realMatById.get(manual.materialId) : undefined) ??
       (selectedDriveItem ? realMatByExternalId.get(selectedDriveItem.id) : undefined);
 
-    if (!selectedMaterial && !selectedDriveItem) {
+    const exam = templateNode.stage === 'school_past_exam' || templateNode.stage === 'moex_exam'
+    let unknownSource = false
+    if (!manual && !selectedMaterial && !selectedDriveItem) {
       const localRealForCourse = realMaterials.filter((m) => m.subject === unit.course);
       if (localRealForCourse.length > 0 && rule) {
-        selectedMaterial = localRealForCourse.find((m) =>
-          rule.fileNameKeywords.some((kw) => m.title.toLowerCase().includes(kw.toLowerCase()))
-        );
+        // Subject terms identify the topic, never the document's role.
+        const eligible=localRealForCourse.filter(m=>rule.fileNameKeywords.some(kw=>m.title.toLowerCase().includes(kw.toLowerCase())))
+        const role=(m: Material)=>{
+          const index=indexByMatId.get(m.id)
+          if(index?.category)return index.category
+          const title=m.title
+          if(/國考|MOEX/i.test(title))return 'moex_prep'
+          if(/考古|考題|歷屆試題|past.exam/i.test(title))return 'past_exams'
+          if(/共筆|co.notes/i.test(title))return 'co_notes'
+          if(/筆記|長頸鹿|notion/i.test(title))return 'personal_notes'
+          if(/簡報|投影片|slides?|教授/i.test(title))return 'teacher_slides'
+          return undefined
+        }
+        selectedMaterial=eligible.find(m=>rule.categories.some(c=>c===role(m)))
+        if(!selectedMaterial&&templateNode.stage==='teacher_slide'){
+          selectedMaterial=eligible.find(m=>!role(m))
+          unknownSource=!!selectedMaterial
+        }
       }
     }
 
@@ -1082,14 +1101,18 @@ export function resolveDynamicUnitGraph(params: {
       ? versions.find((v) => v.versionId === selectedMaterial!.currentVersionId)
       : undefined;
 
-    const kIndex =
-      (selectedDriveItem ? indexByFileId.get(selectedDriveItem.id) : undefined) ??
-      (selectedMaterial ? indexByMatId.get(selectedMaterial.id) : undefined);
+    const index = selectedDriveItem ? indexByFileId.get(selectedDriveItem.id) :
+      selectedMaterial ? indexByMatId.get(selectedMaterial.id) : undefined;
+    // Avoid attributing pages from an earlier Drive revision to a new one.
+    const staleIndex = !!selectedDriveItem && index?.status === 'indexed' &&
+      (!isKnowledgeIndexUpToDate(index,selectedDriveItem) ||
+       index.category !== selectedDriveItem.category || index.courseBucket !== selectedDriveItem.courseBucket);
+    const kIndex = staleIndex ? undefined : index;
 
     // Search real text index for unit concepts (also falls back to version.pageTextIndex if opened in reader)
     let effectiveIndexRecord: MaterialKnowledgeIndexRecord | undefined = kIndex;
     if (
-      (!effectiveIndexRecord || effectiveIndexRecord.status !== 'indexed') &&
+      !staleIndex && (!effectiveIndexRecord || effectiveIndexRecord.status !== 'indexed') &&
       matVer?.pageTextIndex &&
       Object.keys(matVer.pageTextIndex).length > 0
     ) {
@@ -1128,7 +1151,7 @@ export function resolveDynamicUnitGraph(params: {
     // Check real (non-fixture) questions in IndexedDB for past_exam / moex_exam stages
     const realQuestionsForUnit = params.questions.filter(
       (q) =>
-        !q.isTestFixture &&
+        !q.isTestFixture && q.reviewStatus==='approved' && !q.parentQuestionId &&
         q.knowledgePointIds.includes(unit.knowledgePointId) &&
         ((templateNode.stage === 'school_past_exam' && q.sourceCategory === 'school_past') ||
           (templateNode.stage === 'moex_exam' && q.sourceCategory === 'moex_official'))
@@ -1144,6 +1167,9 @@ export function resolveDynamicUnitGraph(params: {
     } else if (selectedDriveItem?.viewOnlyRestricted || selectedMaterial?.accessPolicy === 'view_only' || kIndex?.status === 'view_only') {
       status = 'view_only';
       notice = '此檔案於 Google Drive 設為僅供檢視（canDownload=false），無法建立文字索引，請點原頁連結檢視。';
+    } else if (staleIndex) {
+      status = 'material_found';
+      notice = '教材版本或類別已變更，請重新建立索引並核對原頁。';
     } else if (manual?.verifiedByUser && (selectedDriveItem || selectedMaterial)) {
       status = 'verified_evidence';
     } else if (evidenceHits.length > 0) {
@@ -1174,7 +1200,12 @@ export function resolveDynamicUnitGraph(params: {
           : '已掃描目前核准的 Drive 目錄，但尚未找到符合此階段的真實教材（可手動指定檔案或上傳本機 PDF）。';
     }
 
-    const bestPageNum = manual?.pageNum ?? evidenceHits[0]?.pageNum;
+    if(exam&&!realQuestionsForUnit.length&&(status==='verified_evidence'||status==='passages_found')){
+      status='passages_found'
+      notice='此處僅供查閱對照，尚無已核對原題。'
+    }
+    if(unknownSource&&evidenceHits.length)status='passages_found'
+    const bestPageNum = staleIndex ? undefined : manual?.pageNum ?? evidenceHits[0]?.pageNum;
     const displayTitle =
       manual?.customTitle ??
       selectedDriveItem?.name ??
@@ -1195,7 +1226,7 @@ export function resolveDynamicUnitGraph(params: {
 
     return {
       stage: templateNode.stage,
-      stageLabel: templateNode.stageLabel,
+      stageLabel: unknownSource?'本機參考 · 類型待核':templateNode.stageLabel,
       credibilityTier: templateNode.credibilityTier,
       status,
       title: displayTitle,
@@ -1212,7 +1243,7 @@ export function resolveDynamicUnitGraph(params: {
             : selectedDriveItem?.modifiedTime?.slice(0, 10),
       evidenceHits,
       bestPageNum,
-      verifiedByManualOverride: Boolean(manual?.verifiedByUser),
+      verifiedByManualOverride: Boolean(!staleIndex && manual?.verifiedByUser && (selectedMaterial || selectedDriveItem)),
       isTestFixtureFallback: false,
       notice,
       targetQuestionId: realQuestionsForUnit[0]?.id,
@@ -1226,7 +1257,8 @@ export function resolveDynamicUnitGraph(params: {
     (k) => k.courseBucket === unit.course && k.status === 'indexed'
   ).length;
   const verifiedNodeCount = resolvedNodes.filter(
-    (n) => n.status === 'verified_evidence' || n.status === 'passages_found'
+    (n) => n.stage==='school_past_exam'||n.stage==='moex_exam' ? !!n.targetQuestionId :
+      n.status === 'verified_evidence' || n.status === 'passages_found'
   ).length;
 
   return {

@@ -1,4 +1,5 @@
 import { materialAction } from '../engines/driveAction';
+import {usable} from '../engines/unitEvidence'
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -28,6 +29,7 @@ import type {
   KnowledgePoint,
   Material,
   MaterialVersion,
+  ExamPaper,
   Question,
   SrsState,
   SubjectCode,
@@ -75,6 +77,7 @@ interface Props {
   versions: MaterialVersion[];
   knowledgePoints: KnowledgePoint[];
   questions: Question[];
+  examPapers: ExamPaper[];
   attempts: AttemptRecord[];
   srsStates: SrsState[];
   ankiCards: AnkiCardRecord[];
@@ -96,6 +99,7 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
   materials,
   versions,
   knowledgePoints,
+  examPapers,
   questions,
   attempts,
   srsStates,
@@ -217,6 +221,10 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
   );
 
   // Dynamically resolve ALL unit nodes strictly from live OAuth + IndexedDB inventory + real PDF text indices
+  const approvedQuestions = useMemo(() => {
+    const papers = new Map(examPapers.map(p => [p.id,p]))
+    return questions.filter(q => usable(q,papers.get(q.examPaperId)))
+  },[questions,examPapers])
   const resolvedUnitGraphs = useMemo(() => {
     const targetUnits = courseUnits.length > 0 ? courseUnits : CORE_THREE_UNIT_GRAPHS;
     return targetUnits.map((unit) =>
@@ -228,7 +236,7 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
         versions,
         knowledgeIndices,
         manualOverrides,
-        questions,
+        questions: approvedQuestions,
         attempts,
         srsStates,
         ankiCards,
@@ -242,7 +250,7 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
     versions,
     knowledgeIndices,
     manualOverrides,
-    questions,
+    approvedQuestions,
     attempts,
     srsStates,
     ankiCards,
@@ -850,7 +858,12 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
                 {/* 7-Stage Dynamic Nodes with 11-State Verification Badges */}
                 <div className="grid-2">
                   {nodes.map((node, idx) => {
-                    const stMeta = MATERIAL_LINK_STATUS_META[node.status];
+                    const meta = MATERIAL_LINK_STATUS_META[node.status];
+                    const exam = node.stage==='moex_exam'||node.stage==='school_past_exam'
+                    const stMeta = exam && !node.targetQuestionId && !node.evidenceHits.length ? {...meta,label:'缺已核原題',description:'尚無已核對試題。',badgeClass:'badge-warn'} :
+                      exam && node.targetQuestionId ? {...meta,label:'有已核對原題',description:'已核題庫中有同知識點的原題。教材段落須另行核對。'} :
+                      exam && node.evidenceHits.length ? {...meta,label:'參考段落 · 缺已核原題',description:'教材或題解僅供對照，不能當作原題。',badgeClass:'badge-warn'} :
+                      !node.verifiedByManualOverride && node.evidenceHits.length ? {...meta,label:'段落命中 · 待核對',description:'僅依關鍵字比對原頁，尚無人工確認。',badgeClass:'badge-warn'} : meta;
                     const nodeKey = `${unit.unitId}::${node.stage}`;
                     const cardOp = nodeOpStates[nodeKey];
                     const cardBusy =
@@ -870,10 +883,10 @@ export const CourseKnowledgeBase: React.FC<Props> = ({
                           </span>
                           <div className="row" style={{ gap: 4 }}>
                             <span className={`badge ${CREDIBILITY_TIER_META[node.credibilityTier].badgeClass}`}>
-                              可信度 {node.credibilityTier}
+                              {node.stageLabel.includes('類型待核')?'來源待核':'可信度 '+node.credibilityTier}
                             </span>
                             <span className={`badge ${stMeta.badgeClass}`} title={stMeta.description}>
-                              {node.status === 'verified_evidence' || node.status === 'passages_found' ? (
+                              {(exam ? !!node.targetQuestionId : node.status === 'verified_evidence' && (!node.evidenceHits.length || node.verifiedByManualOverride)) ? (
                                 <CheckCircle2 size={12} />
                               ) : (
                                 <AlertTriangle size={12} />

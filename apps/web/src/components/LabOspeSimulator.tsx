@@ -228,96 +228,13 @@ function buildStationFromExtendedPoint(
   };
 }
 
-export const LabOspeSimulator: React.FC<Props> = ({
-  courseConfig,jump,
-  practiceKey,reviewSlide,
-  inventory,
-  specimens,
-  questions,
-  extendedPoints = [],
-  priorAttempts,
-  onRecordAttempt,
-}) => {
-  // Configurable OSPE parameters
-  const [mode, setMode] = useState<'ospe_practice' | 'ospe_exam'>('ospe_practice');
-  const [manualDrill, setDrillMode] = useState<OspePracticeDrillMode | null>(null)
-  const drillMode=manualDrill ?? (questions.length ? 'original_exam' : 'verified_pins');
-  const [secondsPerStation, setSecondsPerStation] = useState<number>(30); // 0 = unlimited
-  const [customSeconds, setCustomSeconds] = useState<string>('30');
-  const [stationCount, setStationCount] = useState<number>(10);
-  const [customStations, setCustomStations] = useState<string>('10');
-  const [selectedTopics,setSelectedTopics]=useState<string[]|null>(null);
-  const topics=[...new Set([...(courseConfig.id==='histology'?HISTO_TOPICS:[]),
-    ...questions.flatMap(q=>q.subQuestions.map(s=>s.topic)),...extendedPoints.filter(p=>p.courseId===courseConfig.id).map(p=>p.topic)
-  ].filter((s):s is string=>!!s))];
-  const [selectedScopeId, setSelectedScopeId] = useState<string>('all');
-  const [practiceFocus, setPracticeFocus] = useState<
-    'all' | 'unseen_only' | 'wrong_only' | 'confusable_only'
-  >('all');
-  const [randomizeOrder, setRandomizeOrder] = useState<boolean>(true);
-  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
-
-  // Live exam session state
-  const [practice,setPractice]=useState<'free'|'ai'|'formal'>('formal')
-  const [phase, setPhase] = useState<'setup' | 'running' | 'summary'>('setup');
-  const [stations, setStations] = useState<ActiveStationItem[]>([]);
-  const [currentIdx, setCurrentIdx] = useState(0);
-  const [remainingSec, setRemainingSec] = useState(30);
-  const [paused, setPaused] = useState(false);
-  const [preview, setStationImgUrl] = useState<{blob:Blob;url:string} | null>(null);
-  const [subInputs, setSubInputs] = useState<Record<string, string>>({});
-  const [subClickCoords, setSubClickCoords] = useState<Record<string, { u: number; v: number }>>({});
-  const [activeSubQuestionId, setActiveSubQuestionId] = useState<string | null>(null);
-  const [confidence, setConfidence] = useState<1 | 2 | 3>(2);
-  const [results, setResults] = useState<StationAnswerRecord[]>([]);
-  const stationStartMsRef = useRef<number>(Date.now());
-  const imgRef = useRef<HTMLImageElement | null>(null);
-  const [manualSandbox,setSandbox]=useState(false)
-  const [legacyRound,setLegacyRound]=useState(false)
-  const sandbox=legacyRound||manualSandbox
-  const [single,setSingle]=useState(false)
-  const [cross,setCross]=useState(false)
-  const [structure,choose]=useState('')
-  const [wrongOnly,filterErrors]=useState(false)
-  const [zoom,setZoom]=useState(1)
-  const [wide,full]=useState(false)
-  const [failed,setFailed]=useState(0)
-  const screen=useRef<HTMLDivElement>(null)
-  const advanceLock=useRef(false)
-  const examWrites=useRef<Array<{attempt:LabPracticeAttempt;specimen:LabSlideSpecimen}>>([])
-  const latest=useRef<()=>void>(()=>{})
-  const showWide=async()=>{
-    if(wide){
-      if(document.fullscreenElement===screen.current&&screen.current)await document.exitFullscreen().catch(()=>{})
-      full(false)
-    }else{
-      full(true)
-      try{await screen.current?.requestFullscreen?.()}catch{/* Fixed viewport fallback */}
-    }
-  }
-  useEffect(()=>{
-    if(!wide)return
-    const escape=(e:KeyboardEvent)=>{if(e.key==='Escape')full(false)}
-    const exit=()=>{if(!document.fullscreenElement)full(false)}
-    document.addEventListener('keydown',escape)
-    document.addEventListener('fullscreenchange',exit)
-    return ()=>{document.removeEventListener('keydown',escape);document.removeEventListener('fullscreenchange',exit)}
-  },[wide])
-  const specMap = useMemo(() => new Map(specimens.map((s) => [s.id, s])), [specimens]);
-
-  // Build eligible question pool according to drillMode
-  const legacyPool = useMemo(()=>extendedPoints.flatMap(pt=>{
-    const spec=specMap.get(pt.specimenId)
-    if(!spec||spec.courseId!==courseConfig.id||!legacyPracticePoints(spec,[pt]).length||
-       (selectedScopeId!=='all'&&spec.examScopeId!==selectedScopeId)||
-       (selectedTopics&&(!selectedTopics.length||!matchesTopic(selectedTopics,pt.topic))))return []
-    if(practiceFocus==='unseen_only'&&!isUnseenTransferSpecimen(spec,priorAttempts))return []
-    if(practiceFocus==='wrong_only'&&!priorAttempts.some(a=>a.specimenId===spec.id&&a.outcome!=='correct'))return []
-    if(practiceFocus==='confusable_only'&&!spec.differentialPoints?.trim()&&!pt.differentialPoints?.trim())return []
-    return [buildStationFromExtendedPoint(pt,spec,false)]
-  }),[extendedPoints,specMap,courseConfig.id,selectedScopeId,selectedTopics,practiceFocus,priorAttempts])
-  const legacyImages=[...new Set(legacyPool.map(item=>item.specimen.id))]
-  const { eligiblePool:basePool, blockedReasons } = useMemo(() => {
+// Both the inventory and the exam must apply exactly the same eligibility rules.
+export function stationPool({questions,extendedPoints,specMap,courseConfig,drillMode,selectedScopeId='all',selectedTopics=null,
+  single=false,cross=false,practiceFocus='all',priorAttempts=[]}:{
+  questions:LabOspeQuestion[];extendedPoints:LabExtendedSpotterPoint[];specMap:Map<string,LabSlideSpecimen>;
+  courseConfig:Pick<LabCourseConfig,'id'>;drillMode:OspePracticeDrillMode;selectedScopeId?:string;selectedTopics?:string[]|null;
+  single?:boolean;cross?:boolean;practiceFocus?:'all'|'unseen_only'|'wrong_only'|'confusable_only';priorAttempts?:LabPracticeAttempt[]
+}){
     const ok: ActiveStationItem[] = [];
     const byImage=new Map<string,LabExtendedSpotterPoint[]>()
     for(const p of extendedPoints){
@@ -447,7 +364,100 @@ export const LabOspeSimulator: React.FC<Props> = ({
     });
 
     return { eligiblePool: filteredOk, blockedReasons: blocked };
-  }, [cross,questions, extendedPoints, specMap, selectedScopeId, selectedTopics, single, drillMode, practiceFocus, priorAttempts, courseConfig.id]);
+}
+
+export const LabOspeSimulator: React.FC<Props> = ({
+  courseConfig,jump,
+  practiceKey,reviewSlide,
+  inventory,
+  specimens,
+  questions,
+  extendedPoints = [],
+  priorAttempts,
+  onRecordAttempt,
+}) => {
+  // Configurable OSPE parameters
+  const [mode, setMode] = useState<'ospe_practice' | 'ospe_exam'>('ospe_practice');
+  const [manualDrill, setDrillMode] = useState<OspePracticeDrillMode | null>(null)
+  const drillMode=manualDrill ?? (questions.length ? 'original_exam' : 'verified_pins');
+  const [secondsPerStation, setSecondsPerStation] = useState<number>(30); // 0 = unlimited
+  const [customSeconds, setCustomSeconds] = useState<string>('30');
+  const [stationCount, setStationCount] = useState<number>(10);
+  const [customStations, setCustomStations] = useState<string>('10');
+  const [selectedTopics,setSelectedTopics]=useState<string[]|null>(null);
+  const topics=[...new Set([...(courseConfig.id==='histology'?HISTO_TOPICS:[]),
+    ...questions.flatMap(q=>q.subQuestions.map(s=>s.topic)),...extendedPoints.filter(p=>p.courseId===courseConfig.id).map(p=>p.topic)
+  ].filter((s):s is string=>!!s))];
+  const [selectedScopeId, setSelectedScopeId] = useState<string>('all');
+  const [practiceFocus, setPracticeFocus] = useState<
+    'all' | 'unseen_only' | 'wrong_only' | 'confusable_only'
+  >('all');
+  const [randomizeOrder, setRandomizeOrder] = useState<boolean>(true);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+
+  // Live exam session state
+  const [practice,setPractice]=useState<'free'|'ai'|'formal'>('formal')
+  const [phase, setPhase] = useState<'setup' | 'running' | 'summary'>('setup');
+  const [stations, setStations] = useState<ActiveStationItem[]>([]);
+  const [currentIdx, setCurrentIdx] = useState(0);
+  const [remainingSec, setRemainingSec] = useState(30);
+  const [paused, setPaused] = useState(false);
+  const [preview, setStationImgUrl] = useState<{blob:Blob;url:string} | null>(null);
+  const [subInputs, setSubInputs] = useState<Record<string, string>>({});
+  const [subClickCoords, setSubClickCoords] = useState<Record<string, { u: number; v: number }>>({});
+  const [activeSubQuestionId, setActiveSubQuestionId] = useState<string | null>(null);
+  const [confidence, setConfidence] = useState<1 | 2 | 3>(2);
+  const [results, setResults] = useState<StationAnswerRecord[]>([]);
+  const stationStartMsRef = useRef<number>(Date.now());
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const [manualSandbox,setSandbox]=useState(false)
+  const [legacyRound,setLegacyRound]=useState(false)
+  const sandbox=legacyRound||manualSandbox
+  const [single,setSingle]=useState(false)
+  const [cross,setCross]=useState(false)
+  const [structure,choose]=useState('')
+  const [wrongOnly,filterErrors]=useState(false)
+  const [zoom,setZoom]=useState(1)
+  const [wide,full]=useState(false)
+  const [failed,setFailed]=useState(0)
+  const screen=useRef<HTMLDivElement>(null)
+  const advanceLock=useRef(false)
+  const examWrites=useRef<Array<{attempt:LabPracticeAttempt;specimen:LabSlideSpecimen}>>([])
+  const latest=useRef<()=>void>(()=>{})
+  const showWide=async()=>{
+    if(wide){
+      if(document.fullscreenElement===screen.current&&screen.current)await document.exitFullscreen().catch(()=>{})
+      full(false)
+    }else{
+      full(true)
+      try{await screen.current?.requestFullscreen?.()}catch{/* Fixed viewport fallback */}
+    }
+  }
+  useEffect(()=>{
+    if(!wide)return
+    const escape=(e:KeyboardEvent)=>{if(e.key==='Escape')full(false)}
+    const exit=()=>{if(!document.fullscreenElement)full(false)}
+    document.addEventListener('keydown',escape)
+    document.addEventListener('fullscreenchange',exit)
+    return ()=>{document.removeEventListener('keydown',escape);document.removeEventListener('fullscreenchange',exit)}
+  },[wide])
+  const specMap = useMemo(() => new Map(specimens.map((s) => [s.id, s])), [specimens]);
+
+  // Build eligible question pool according to drillMode
+  const legacyPool = useMemo(()=>extendedPoints.flatMap(pt=>{
+    const spec=specMap.get(pt.specimenId)
+    if(!spec||spec.courseId!==courseConfig.id||!legacyPracticePoints(spec,[pt]).length||
+       (selectedScopeId!=='all'&&spec.examScopeId!==selectedScopeId)||
+       (selectedTopics&&(!selectedTopics.length||!matchesTopic(selectedTopics,pt.topic))))return []
+    if(practiceFocus==='unseen_only'&&!isUnseenTransferSpecimen(spec,priorAttempts))return []
+    if(practiceFocus==='wrong_only'&&!priorAttempts.some(a=>a.specimenId===spec.id&&a.outcome!=='correct'))return []
+    if(practiceFocus==='confusable_only'&&!spec.differentialPoints?.trim()&&!pt.differentialPoints?.trim())return []
+    return [buildStationFromExtendedPoint(pt,spec,false)]
+  }),[extendedPoints,specMap,courseConfig.id,selectedScopeId,selectedTopics,practiceFocus,priorAttempts])
+  const legacyImages=[...new Set(legacyPool.map(item=>item.specimen.id))]
+  const { eligiblePool:basePool, blockedReasons } = useMemo(() => stationPool({
+    questions,extendedPoints,specMap,courseConfig:{id:courseConfig.id},drillMode,selectedScopeId,selectedTopics,single,cross,practiceFocus,priorAttempts
+  }), [cross,questions, extendedPoints, specMap, selectedScopeId, selectedTopics, single, drillMode, practiceFocus, priorAttempts, courseConfig.id]);
   const groups=useMemo(()=>independentGroups(basePool.filter(item=>!item.isReverseLocate)),[basePool])
   const target=groups.has(structure)?structure:[...groups.keys()][0]||''
   const eligiblePool=cross?groups.get(target)||[]:basePool

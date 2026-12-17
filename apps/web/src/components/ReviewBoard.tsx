@@ -97,7 +97,7 @@ export function ReviewBoard({data,edit,ctx,change,practice,books}:{data:Sheet[];
  <div className="rq-counts">{['原圖','文字框','遮罩','標記','可考目標','已核考點','可出題'].map((label,i)=><div key={label}>{label}<strong>{counts[i]}</strong></div>)}</div>
  <p>{deck.map((n,i)=>modes[i]+' '+n).join(' · ')}</p>
  <div className="oc-row"><select aria-label="待核原因" value={reason} onChange={e=>set(e.target.value)}><option>全部</option>{issues.map(x=><option value={x} key={x}>{x} · {rows.filter(r=>r.flags.includes(x)).length}</option>)}</select>
- {first&&<button onClick={()=>edit(first.s.id)}>從第一張可修正圖開始</button>}</div>
+ {first&&<button onClick={()=>edit(first.s.id,first.s.marks.find(m=>!m.ignore&&!ready(m))?.id)}>從第一張可修正圖開始</button>}</div>
  <div className="rq-grid"><aside>{active.map(x=><button key={x.s.id} aria-pressed={x===current} onClick={()=>select(x.s.id)}>
  <b>{x.s.title} · p.{x.s.page}</b><small>{x.v.masks} 遮罩 · {x.v.marks} 標記 · {x.v.approved} 核准 · 可出 {x.invalid?0:x.v.questions} 題</small>
  <small>{x.flags.join(' · ')||'已通過'}</small></button>)}</aside>

@@ -3,6 +3,8 @@ import 'fake-indexeddb/auto'
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach,expect,it,vi} from 'vitest'
+import {inspectGallery} from '../components/GalleryAudit'
+import {db} from '../db/medatlasDb'
 import {LabOspeSimulator} from '../components/LabOspeSimulator'
 import {SlidePractice} from '../components/SlidePractice'
 import {StudyPlan} from '../components/StudyPlan'
@@ -41,6 +43,26 @@ it('uses one validated point with no originals and conceals the answer',async()=
     expect(host.textContent).not.toContain('秘密標字')
     expect(host.textContent).not.toContain('hidden filename')
   }finally{await act(async()=>root.unmount())}
+})
+it('counts only stations that can open, without submitting answers or leaking private labels',async()=>{
+  const seal=vi.spyOn(pixels,'seal').mockResolvedValue(new Blob(['checked']))
+  // jsdom loses Blob.size on IndexedDB cloning. Keep the original image object in this unit test.
+  vi.spyOn(db.labSpecimens,'toArray').mockResolvedValue([s])
+  await db.labExtendedSpotterPoints.bulkPut([pt,{...pt,id:'stale',imageVersionHash:'old'},{...pt,id:'new',verificationStatus:'pending'}])
+  const read=()=>inspectGallery({materials:[],versions:[]},new AbortController().signal,()=>{})
+  try{
+   const result=await read()
+   expect(result.rows.find(r=>r.name==='組織學')).toMatchObject({images:1,blobs:1,pins:1,marks:3,original:0,reverse:0})
+   expect(JSON.stringify(result)).not.toMatch(/秘密標字|hidden filename|imageVersionHash/)
+   seal.mockRejectedValue(new Error('mask blocks tip'))
+   const blocked=await read()
+   expect(blocked.rows.find(r=>r.name==='組織學')).toMatchObject({pins:0,failed:1})
+   expect(await db.labPracticeAttempts.count()).toBe(0)
+   expect(await db.labExtendedSpotterPoints.count()).toBe(3)
+  }finally{
+   await db.labExtendedSpotterPoints.bulkDelete(['one','stale','new'])
+   vi.restoreAllMocks()
+  }
 })
 it('never promotes unreviewed images, stale tips or missing masks',()=>{
   expect(eligiblePoints(s,[pt])).toHaveLength(1)
