@@ -1,4 +1,4 @@
-import {visiblePointers,unitKey} from '../engines/unitExam'
+import {visiblePointers,unitKey,unitRenderSafe} from '../engines/unitExam'
 import {computeBytesSha256} from '../engines/materialBlobSync'
 import {covers} from '../engines/labReview'
 import {decoded} from '../engines/examPixels'
@@ -48,7 +48,7 @@ export async function preparePractice(card:Card,raw:HTMLImageElement,scope:Scope
 export async function unitRaster(s:Spec,scope:Scope){
  if(!unitKey(s)||!s.imageBlob||await computeBytesSha256(new Uint8Array(await s.imageBlob.arrayBuffer()))!==s.sha256.toLowerCase())throw Error('缺少單元或圖版不符')
  const result=await decoded(s.imageBlob,im=>preparePractice({s},im,scope))
- if(result.blocked||!result.blob)throw Error('遮罩尚未通過')
+ if(result.blocked||!result.blob||!unitRenderSafe(s,result.masks))throw Error('遮罩尚未通過')
  return result.blob
 }
 

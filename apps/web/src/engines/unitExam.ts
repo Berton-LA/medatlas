@@ -12,9 +12,21 @@ export function visiblePointers(r:AuditResult,masks:PracticeMask[]){
     !Number.isFinite(r.coverage)||r.coverage>=48||masks.some(m=>!validBox(m)))return
  return r.arrows.filter(a=>validPin(a)&&!masks.some(m=>covers(m,a,.009)))
 }
+// This tests only the catalogue label. Unit scoring also requires
+// a successful masked render, independently of anatomical approval.
+export function unitRenderSafe(s:Spec,masks:PracticeMask[]){
+ if(s.hasEmbeddedAnswerText&&!masks.length)return false
+ return masks.length<=100&&masks.every(m=>validBox(m))
+}
+export function unitExclusion(s:Spec){
+ if(!allowedImage(s))return s.isReferenceOnly?'僅供參考':'圖片或指紋不足'
+ if(s.spotterSafety?.safe===false)return '圖面已標為不安全'
+ if(!assignedUnit(s.unitName))return '未指定單元'
+ if(!/^[0-9a-f]{64}$/i.test(s.sha256))return '缺少完整圖版指紋'
+ return ''
+}
 export function unitKey(s:Spec){
- if(!allowedImage(s)||(s.hasEmbeddedAnswerText&&!s.answerMaskConfirmed)||s.spotterSafety?.safe===false||!assignedUnit(s.unitName)||
-    !/^[0-9a-f]{64}$/i.test(s.sha256))return ''
+ if(unitExclusion(s))return ''
  const key=canonicalUnit(s.unitName)
  if(/^(全部|綜合|其他|未知|待分類|不限|未歸類|unknown|other|unclassified)/i.test(key))return ''
  return key

@@ -1,13 +1,19 @@
 import {describe,expect,it} from 'vitest'
-import {unitKey,distinctUnits,balanced,visiblePointers} from '../engines/unitExam'
+import {unitKey,unitRenderSafe,distinctUnits,balanced,visiblePointers} from '../engines/unitExam'
 import type {LabSlideSpecimen as Spec} from '../types/labModels'
 import type {AuditResult,PracticeMask} from '../engines/practiceMasks'
 const slide=(id='1',unitName='軟骨與骨')=>({id,sha256:id.repeat(64),unitName,courseId:'histology',imageAssetRole:'handout_figure',imageBlob:new Blob(['x']),annotations:[]} as unknown as Spec)
 describe('mixed unit scoring',()=>{
  it('requires explicit eligible labels and current images',()=>{
   expect(unitKey(slide())).toBe('軟骨與骨')
-  for(const patch of [{isReferenceOnly:true},{sha256:'bad'},{unitName:'未分類／待核對'},{hasEmbeddedAnswerText:true,answerMaskConfirmed:false},{imageAssetRole:'answer_sheet'}])
+  for(const patch of [{isReferenceOnly:true},{sha256:'bad'},{unitName:'未分類／待核對'},{imageAssetRole:'answer_sheet'}])
    expect(unitKey({...slide(),...patch} as Spec)).toBe('')
+ })
+ it('requires rendered masks on embedded labels without changing approval',()=>{
+  const s={...slide(),hasEmbeddedAnswerText:true,answerMaskConfirmed:false}
+  expect(unitRenderSafe(s,[])).toBe(false)
+  expect(unitRenderSafe(s,[{u:.1,v:.1,w:.2,h:.1}])).toBe(true)
+  expect(s.answerMaskConfirmed).toBe(false)
  })
  it('does not count duplicates or conflicting labels',()=>{
   expect(distinctUnits([slide(),slide()])).toHaveLength(1)
