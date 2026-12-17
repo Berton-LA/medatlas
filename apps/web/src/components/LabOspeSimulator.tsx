@@ -4,7 +4,9 @@ import {practiceImage,supportsOspe} from '../engines/ospeCourses'
 import {ExplanationCard,stationLesson} from './ExplanationCard'
 import { alternatives,eligiblePoints,legacyPracticePoints,namesOf,safeForNewTarget,independentGroups, maskBlocks, recordIfLearning } from '../engines/labReview'
 import {PairQuiz} from './PathPairs'
-import {unitImages} from '../engines/unitPractice'
+import {balanced,distinctUnits,unitKey,unitChoices} from '../engines/unitExam'
+import {unitRaster} from './qwenPractice'
+import {unitImages,chooseRound} from '../engines/unitPractice'
 import {UnitDeck} from './UnitDeck'
 import { assignedUnit, canonicalUnit, allowedSub, validBox, HISTO_TOPICS, matchesTopic, validPin, validRegion } from '../engines/ospeScope';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -62,6 +64,7 @@ interface Props {
 }
 
 interface ActiveStationItem {
+  unitOptions?:string[]
   question: LabOspeQuestion;
   specimen: LabSlideSpecimen;
   extendedPoint?: LabExtendedSpotterPoint;
@@ -389,6 +392,8 @@ export const LabOspeSimulator: React.FC<Props> = ({
   const [customSeconds, setCustomSeconds] = useState<string>('30');
   const [stationCount, setStationCount] = useState<number>(10);
   const [customStations, setCustomStations] = useState<string>('10');
+  const [scanAll,requestAll]=useState(()=>new URLSearchParams(location.search).get('unit')==='HISTO-ALL')
+  const [building,setBuilding]=useState(false)
   const [selectedTopics,setSelectedTopics]=useState<string[]|null>(()=>courseConfig.id==='histology'&&new URLSearchParams(location.search).get('unit')==='HISTO-BONE'?['軟骨與骨']:null);
   const topics=[...new Set([...(courseConfig.id==='histology'?HISTO_TOPICS:[]),
     ...questions.flatMap(q=>q.subQuestions.map(s=>s.topic)),...extendedPoints.filter(p=>p.courseId===courseConfig.id).map(p=>p.topic)
@@ -467,13 +472,16 @@ export const LabOspeSimulator: React.FC<Props> = ({
   const groups=useMemo(()=>independentGroups(basePool.filter(item=>!item.isReverseLocate)),[basePool])
   const target=groups.has(structure)?structure:[...groups.keys()][0]||''
   const eligiblePool=cross?groups.get(target)||[]:basePool
-  const unitPool=useMemo(()=>selectedTopics?.length?unitImages(specimens,courseConfig.id,selectedScopeId,selectedTopics,questions,extendedPoints)
+  const universe=useMemo(()=>specimens.filter(s=>s.courseId===courseConfig.id&&practiceImage(s)&&(selectedScopeId==='all'||s.examScopeId===selectedScopeId))
+    .filter(s=>practiceFocus==='all'||(practiceFocus==='unseen_only'?isUnseenTransferSpecimen(s,priorAttempts):practiceFocus==='wrong_only'?priorAttempts.some(a=>a.specimenId===s.id&&a.outcome!=='correct'):!!s.differentialPoints?.trim()||extendedPoints.some(p=>p.specimenId===s.id&&p.differentialPoints?.trim())))
+    ,[specimens,courseConfig.id,selectedScopeId,practiceFocus,priorAttempts,extendedPoints])
+  const unitPool=useMemo(()=>selectedTopics===null&&scanAll?universe.map(s=>({s,inferred:false})):selectedTopics?.length?unitImages(specimens,courseConfig.id,selectedScopeId,selectedTopics,questions,extendedPoints)
     .filter(({s})=>{
       if(practiceFocus==='unseen_only')return isUnseenTransferSpecimen(s,priorAttempts)
       if(practiceFocus==='wrong_only')return priorAttempts.some(a=>a.specimenId===s.id&&a.outcome!=='correct')
       if(practiceFocus==='confusable_only')return !!s.differentialPoints?.trim()||extendedPoints.some(p=>p.specimenId===s.id&&p.differentialPoints?.trim())
       return true
-    }):[],[specimens,courseConfig.id,selectedScopeId,selectedTopics,questions,extendedPoints,practiceFocus,priorAttempts])
+    }):[],[scanAll,universe,specimens,courseConfig.id,selectedScopeId,selectedTopics,questions,extendedPoints,practiceFocus,priorAttempts])
   const pinCount=useMemo(()=>selectedTopics?.length&&!eligiblePool.length&&drillMode!=='verified_pins'?stationPool({
     questions,extendedPoints,specMap,courseConfig:{id:courseConfig.id},drillMode:'verified_pins',selectedScopeId,selectedTopics,single,cross:false,practiceFocus,priorAttempts
   }).eligiblePool.length:0,[eligiblePool.length,questions,extendedPoints,specMap,courseConfig.id,selectedScopeId,selectedTopics,single,practiceFocus,priorAttempts,drillMode])
@@ -521,6 +529,52 @@ export const LabOspeSimulator: React.FC<Props> = ({
       void handleStartExam()
     }
   },[startVerified,drillMode,eligiblePool])
+  async function startUnits(ready:LabSlideSpecimen[],others:LabSlideSpecimen[]){
+    if(starting.current||stationCount<2)return
+    starting.current=true
+    setBuilding(true)
+    const frames=new Map<string,Blob>()
+    const wanted=others.length?Math.min(Math.floor(stationCount/2),ready.length):stationCount
+    const collect=async(list:LabSlideSpecimen[],limit:number)=>{
+      const found:LabSlideSpecimen[]=[]
+      const groups=new Set<string>()
+      for(const s of list){
+        if(found.length>=limit)break
+        if(groups.has(s.originImageGroupId||s.sha256))continue
+        auditMessage('正在核對圖版與遮字 · 已備妥 '+frames.size+' 張')
+        try{
+          const image=await unitRaster(s,{questions,points:extendedPoints})
+          frames.set(s.id,image)
+          groups.add(s.originImageGroupId||s.sha256)
+          found.push(s)
+        }catch{continue}
+      }
+      return found
+    }
+    try{
+      const candidates=others.length?chooseRound(ready,ready.length,true):balanced(ready,ready.length)
+      const targets=await collect(candidates,wanted)
+      const grouped=new Set(targets.map(s=>s.originImageGroupId||s.sha256))
+      const distractors=await collect(chooseRound(others,others.length,true).filter(s=>!grouped.has(s.originImageGroupId||s.sha256)),targets.length)
+      const n=Math.min(targets.length,distractors.length)
+      const chosen=others.length?chooseRound([...targets.slice(0,n),...distractors.slice(0,n)],n*2,true):chooseRound(targets,targets.length,true)
+      const options=unitChoices(chosen)
+      if(options.length<2){auditMessage('沒有兩個通過檢查的不同單元，請擴大範圍。');return}
+      const items:ActiveStationItem[]=chosen.map(s=>({
+        specimen:s,isReverseLocate:false,unitOptions:options,
+        question:{id:'unit_'+s.id,specimenId:s.id,courseId:s.courseId,unitName:unitKey(s),questionType:'identify_tissue',
+          imageVersionHash:s.sha256,createdAt:s.createdAt,updatedAt:s.updatedAt,
+          subQuestions:[{id:'unit_'+s.id,promptZh:'依圖庫分類，這張實驗圖屬於哪個單元？',
+            acceptedAnswers:[unitKey(s)],verifiedByUser:false,explanation:'依出題時的圖庫單元計分，不代表個別構造已核答。'}]}
+      }))
+      setMode('ospe_exam');setLegacyRound(false);setFailed(0);filterErrors(false)
+      setSealed(chosen.map(s=>frames.get(s.id)!));auditMessage('');examWrites.current=[]
+      setStations(items);setCurrentIdx(0);setRemainingSec(secondsPerStation);setPaused(false)
+      setSubInputs({});setSubClickCoords({});setActiveSubQuestionId(items[0].question.subQuestions[0].id)
+      setConfidence(2);setResults([]);stationStartMsRef.current=Date.now();setPhase('running')
+      window.scrollTo(0,0)
+    }finally{starting.current=false;setBuilding(false)}
+  }
   const handleStartExam = async (again?:ActiveStationItem,legacy=false) => {
     const source=again?[again]:legacy?legacyPool:eligiblePool
     if (!source.length) return
@@ -601,7 +655,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
           }
         }
       } else {
-        const graded = gradeOspeTextAnswer(userText, sq.acceptedAnswers);
+        const graded = st.unitOptions?{outcome:!userText?'blank' as const:userText===sq.acceptedAnswers[0]?'correct' as const:'incorrect' as const,needsManualReview:false}:gradeOspeTextAnswer(userText, sq.acceptedAnswers);
         outcome = graded.outcome === 'blank' && timedOut ? 'timeout' : graded.outcome;
         needsManualReview = graded.needsManualReview;
       }
@@ -629,7 +683,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
         id: `ospe_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         specimenId: st.specimen.id,
         originImageGroupId: st.specimen.originImageGroupId,
-        structureKey: st.extendedPoint
+        structureKey: st.unitOptions?st.specimen.courseId+'::unit::'+sq.acceptedAnswers[0]:st.extendedPoint
           ? `${st.specimen.courseId}::${st.extendedPoint.nameEn || st.extendedPoint.nameZh || st.extendedPoint.id}`
           : `${st.specimen.courseId}::${st.specimen.nameEn || st.specimen.nameZh || st.specimen.id}`,
         questionId: st.question.id,
@@ -638,7 +692,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
         courseId: st.specimen.courseId,
         unitName: st.extendedPoint?.topic || sq.topic || st.specimen.unitName,
         mode,
-        drillMode,
+        drillMode:st.unitOptions?undefined:drillMode,
         assessmentKind:
           mode === 'ospe_exam'
             ? 'formal_ospe'
@@ -684,6 +738,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
   useEffect(()=>{
     if(phase==='running'&&!paused&&remainingSec===0&&secondsPerStation>0)latest.current()
   },[phase,paused,remainingSec,secondsPerStation,currentIdx])
+  if(building)return <div className="card" role="status">{auditNote||'正在準備跨單元辨識…'}</div>
   if(phase==='setup'&&unitRound.length)return <SlidePractice fromGallery unitLimit={secondsPerStation} mode="free"
     specimens={unitRound} questions={questions} points={extendedPoints} inventory={inventory} answerSheet={practiceKey} exit={()=>startUnit([])}/>
   if(phase==='setup'&&supportsOspe(courseConfig.id)&&practice!=='formal'){
@@ -705,8 +760,10 @@ export const LabOspeSimulator: React.FC<Props> = ({
             {DRILL_MODE_LABELS[drillMode]} · 可計分 {eligiblePool.length} 站
           </span>
         </div>
-        {!!selectedTopics?.length&&!!unitPool.length&&<UnitDeck items={unitPool} count={stationCount} random={randomizeOrder}
-          start={startUnit} review={reviewSlide} questions={questions} points={extendedPoints} topics={selectedTopics}/>}
+        {selectedTopics===null&&!scanAll&&universe.length>0&&<button className="btn" onClick={()=>requestAll(true)}>檢查本範圍全部 {universe.length} 張 · 開啟單元辨識計分</button>}
+        {auditNote&&<small role="status">{auditNote}</small>}
+        {!!unitPool.length&&<UnitDeck other={distinctUnits(universe)} sandbox={sandbox} exam={startUnits} items={unitPool} count={stationCount} random={randomizeOrder}
+          start={startUnit} review={reviewSlide} questions={questions} points={extendedPoints} topics={selectedTopics||[]}/>}
         {courseConfig.id==='histology'&&<VisionBenchmark specimens={specimens} points={extendedPoints}/>}
         {!!legacyPool.length&&<div className="card-subtle stack-sm">
           <div className="row" style={{gap:8,flexWrap:'wrap'}}>
@@ -726,7 +783,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
           </div>
           <small>圖庫有 {specimens.filter(practiceImage).length} 張可讀圖片。未核對切片可直接自由練習，不計分。</small>
           {!eligiblePool.length&&<div role="status">
-            {drillMode==='original_exam'&&!questions.length?'此科尚未建立原題。':'目前模式與範圍沒有合格題目。'}
+            {drillMode==='original_exam'&&!questions.length?'此科尚未建立原題。':'目前針點／原題模式沒有合格題目，另可查看上方單元辨識。'}
             {drillMode!=='verified_pins'&&<button className="btn btn-sm" onClick={()=>{setCross(false);setDrillMode('verified_pins')}}>改用已核對針點</button>}
             <button className="btn btn-sm" onClick={()=>{setCross(false);setSelectedScopeId('all');setSelectedTopics(null);setPracticeFocus('all');setSingle(false)}}>清除出題篩選</button>
           </div>}
@@ -887,7 +944,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
                   {reviewSlide&&<button className="btn btn-sm" onClick={()=>reviewSlide(unitPool[0].s.id)}>到圖庫核對首張圖片</button>}</>:
                   <small>目前的單元、範圍與練習條件下找不到相符圖片。可清除篩選，或到切片圖庫批次指定單元。</small>}
                 {classifySlides&&selectedTopics.length===1&&<button className="btn btn-sm" onClick={()=>classifySlides(selectedTopics[0])}>到圖庫勾選圖片並指定「{selectedTopics[0]}」</button>}
-                {!eligiblePool.length&&!alternateCount&&!pinCount&&<small>正式計分須有符合範圍的已核對考點、有效座標及安全圖面。自測不會變更核對狀態。</small>}
+                {!eligiblePool.length&&!alternateCount&&!pinCount&&<small>針點計分須有符合範圍的已核對考點、有效座標及安全圖面。自測不會變更核對狀態。</small>}
               </div>}
             </fieldset>
             <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
@@ -969,9 +1026,9 @@ export const LabOspeSimulator: React.FC<Props> = ({
             <span className="badge badge-navy">
               第 {sanitized.stationNumber} / {stations.length} 站
             </span>
-            <span className="badge">{legacyRound?'舊版針點自測':DRILL_MODE_LABELS[drillMode]}</span>
+            <span className="badge">{activeStation.unitOptions?'圖庫單元辨識':legacyRound?'舊版針點自測':DRILL_MODE_LABELS[drillMode]}</span>
             <span className="badge">
-              {OSPE_QUESTION_TYPE_LABELS[activeStation.question.questionType]}
+              {activeStation.unitOptions?'依既有分類計分':OSPE_QUESTION_TYPE_LABELS[activeStation.question.questionType]}
             </span>
             <span className="badge">🔬 光學倍率：{sanitized.opticalMagnification}</span>
           </div>
@@ -1050,7 +1107,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
                 pointerEvents: 'none',
               }}
             >
-              {sanitized.examAnnotations.filter(a=>a.kind==='answer_mask'||(!isClickStation&&!activeStation.extendedPoint&&!selectedTopics&&!single)).map((ann) =>
+              {sanitized.examAnnotations.filter(a=>a.kind==='answer_mask'||(!activeStation.unitOptions&&!isClickStation&&!activeStation.extendedPoint&&!selectedTopics&&!single)).map((ann) =>
                 ann.kind === 'answer_mask' ? (
                   <rect
                     key={ann.id}
@@ -1154,7 +1211,10 @@ export const LabOspeSimulator: React.FC<Props> = ({
                     </span>
                   )}
                 </div>
-                {isClickStation ? (
+                {activeStation.unitOptions?<div className="row" style={{flexWrap:'wrap',gap:8}}>
+                  {activeStation.unitOptions.map(option=><button key={option} aria-pressed={subInputs[sq.id]===option}
+                    className={'btn '+(subInputs[sq.id]===option?'btn-primary':'')} onClick={()=>setSubInputs({[sq.id]:option})}>{option}</button>)}
+                </div>:isClickStation ? (
                   <div className="small muted">
                     {subClickCoords[sq.id]
                       ? `已點選座標：(${(subClickCoords[sq.id].u * 100).toFixed(0)}%, ${(subClickCoords[sq.id].v * 100).toFixed(0)}%)`
@@ -1204,7 +1264,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
             <CheckCircle2 size={18} style={{ verticalAlign: 'middle' }} /> OSPE 模擬跑台成績與答案揭曉
           </h2>
           <div className="small muted">
-            {legacyRound?<>本輪自測 {correctCount} / {results.length} · 未寫入學習紀錄</>:sandbox?'測試完成 · 本輪不計分、不寫入學習紀錄':<>得分 {correctCount} / {results.length} ｜ {failed?'有 '+failed+' 筆紀錄或排程未完整儲存':'已記錄作答及複習排程'}</>}
+            {legacyRound?<>本輪自測 {correctCount} / {results.length} · 未寫入學習紀錄</>:sandbox?'測試完成 · 本輪不計分、不寫入學習紀錄':<>得分 {correctCount} / {results.length} ｜ {failed?'有 '+failed+' 筆紀錄或排程未完整儲存':stations[0]?.unitOptions?'已記錄單元辨識成績，未變更針點排程':'已記錄作答及複習排程'}</>}
             <label><input type="checkbox" checked={wrongOnly} onChange={e=>filterErrors(e.target.checked)}/>只看錯題、空白及待覆核</label>
           </div>
         </div>
@@ -1254,7 +1314,7 @@ export const LabOspeSimulator: React.FC<Props> = ({
               </div>
               {r.selfEvalNote && <div className="notice-banner notice-warn small">{r.selfEvalNote}</div>}
               <StationReview s={s} r={snap}/>
-              <ExplanationCard jump={jump} lesson={stationLesson(s,st.question,sub,st.extendedPoint,snap,r.userAnswer)}/>
+              {st.unitOptions?<p>{sub.explanation}</p>:<ExplanationCard jump={jump} lesson={stationLesson(s,st.question,sub,st.extendedPoint,snap,r.userAnswer)}/>} 
               {!legacyRound&&again.length?<button className="btn btn-sm" onClick={()=>{setDrillMode('same_image_alt_structure');handleStartExam(buildStationFromExtendedPoint(again[0],s,false))}}>再考同圖其他位置</button>:
                <small>略過換題 · 同圖沒有另一個已核對且可安全出題的構造。</small>}
               {(r.needsManualReview || r.outcome === 'partial' || r.outcome === 'incorrect') && (

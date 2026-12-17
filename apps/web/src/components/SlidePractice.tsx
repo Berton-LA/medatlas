@@ -182,7 +182,7 @@ function PracticeImage({useText,model,round,points,inventory,card,questions,shee
  }))]
  return <>
   <div className="row-between" style={{flexWrap:'wrap',gap:6}}>
-   <strong>{multiple?fields.join('、')+' 分別指的是什麼構造或組織？':s.courseId==='histology'?'針指構造或組織為何？':'請辨認圖中標示的目標'}</strong>
+   <strong>{multiple?fields.join('、')+' 分別指的是什麼構造或組織？':issue==='overlap'&&!targets.length?'請根據未遮住的視野辨識主題或可見構造':s.courseId==='histology'?'針指構造或組織為何？':'請辨認圖中標示的目標'}</strong>
    <div className="row">
     {!!limit&&!expired&&!blocked&&<button className="btn btn-sm" disabled={!ready||reveal} onClick={()=>pause(!paused)}>{left} 秒 · {paused?'繼續':'暫停'}</button>}
     {reveal&&!bad&&toggleLabels}
@@ -191,6 +191,7 @@ function PracticeImage({useText,model,round,points,inventory,card,questions,shee
   </div>
   {expired&&!reveal&&<strong role="status">時間到，按「查看對照」核對本題。</strong>}
   {!ready&&!bad&&<small role="status">正在檢查圖上文字…</small>}
+  {issue==='overlap'&&!blocked&&ready&&<small>已保留全部遮字並略過衝突針點。本題只看其餘標記或整體視野，原衝突點不計分。</small>}
   {blocked&&!expose&&<p role="alert">{issue==='error'?'圖片或遮罩檢查失敗':issue==='overlap'?'遮罩可能蓋到箭尖或針點':issue==='excess'?'遮罩可能蓋住過多組織':'無法可靠遮住圖上文字'}，已隱藏本圖。可跳過或在查看對照後按「顯示原圖標字」。</p>}
   {bad?<p role="alert">圖片無法讀取，請跳過本張。</p>:<div style={{overflow:'auto',maxHeight:'58vh',display:hidden?'none':'block'}}>
    <div style={{width:zoom?'200%':'100%',position:'relative'}}>

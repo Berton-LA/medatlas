@@ -333,6 +333,8 @@ export const MedicalLabCenter: React.FC<Props> = ({
   const handleRecordPracticeAttempt = async (attempt: LabPracticeAttempt, specimen: LabSlideSpecimen) => {
     await db.transaction('rw',[db.labPracticeAttempts,db.labVisualSrs],async()=>{
     await db.labPracticeAttempts.put(attempt);
+    // Unit recognition is a separate score, never advance anatomical recall.
+    if(attempt.questionId?.startsWith('unit_'))return;
     const prevSrs = await db.labVisualSrs.get(specimen.id);
     const nextSrs = updateLabVisualSrs(prevSrs, specimen, attempt);
     await db.labVisualSrs.put(nextSrs);

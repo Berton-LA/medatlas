@@ -1,3 +1,7 @@
+import {visiblePointers,unitKey} from '../engines/unitExam'
+import {computeBytesSha256} from '../engines/materialBlobSync'
+import {covers} from '../engines/labReview'
+import {decoded} from '../engines/examPixels'
 import {raster,reviewedMasks} from '../engines/examPixels'
 import {questionCaption,rejectHistology} from '../engines/histologyEvidence'
 import {VisionTimeout,ServiceError,visionPost} from './VisionConnection'
@@ -25,12 +29,27 @@ export function inspectCard({s,hint}:Card,img:HTMLImageElement,{questions,points
 
 
 export async function preparePractice(card:Card,raw:HTMLImageElement,scope:Scope){
- const result=inspectCard(card,raw,scope)
- if(result.blocked||result.issue==='textPage')return {...result,blocked:true,blob:null}
- const reviewed=await reviewedMasks(card.s)
+ const {s,hint}=card
+ const {frame,result}=inspectFrame(s,raw,hint?.pin)
+ const repaired=result.issue==='overlap'&&!hint
+ const held={s,...result,targets:[] as Target[],blocked:true,blob:null,repaired:false}
+ if(!repaired&&isHeld(result.issue))return held
+ const reviewed=await reviewedMasks(s)
  const masks=[...result.masks,...reviewed.masks]
- if(result.targets.some(t=>reviewed.masks.some(b=>t.u>=b.u&&t.v>=b.v&&t.u<=b.u+b.w&&t.v<=b.v+b.h)))throw Error('遮罩與目標重疊')
- return {...result,masks,blob:await raster(raw,masks)}
+ const arrows=repaired?visiblePointers(result,masks):result.arrows
+ if(!arrows)return held
+ let targets:Target[]=hint?.pin?[{u:hint.pin[0],v:hint.pin[1],kind:'draft'}]:
+  targetsFor(s,scope.questions,scope.points,frame,masks,arrows)
+ if(repaired)targets=targets.filter(t=>!masks.some(m=>covers(m,t,.009)))
+ if(targets.some(t=>reviewed.masks.some(b=>covers(b,t))))throw Error('遮罩與目標重疊')
+ return {s,targets,masks,arrows,blocked:false,issue:result.issue,repaired,blob:await raster(raw,masks)}
+}
+
+export async function unitRaster(s:Spec,scope:Scope){
+ if(!unitKey(s)||!s.imageBlob||await computeBytesSha256(new Uint8Array(await s.imageBlob.arrayBuffer()))!==s.sha256.toLowerCase())throw Error('缺少單元或圖版不符')
+ const result=await decoded(s.imageBlob,im=>preparePractice({s},im,scope))
+ if(result.blocked||!result.blob)throw Error('遮罩尚未通過')
+ return result.blob
 }
 
 export async function localRequest(model:LocalModel,route:'show'|'generate',data:object,signal:AbortSignal){

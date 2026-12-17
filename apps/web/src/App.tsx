@@ -77,7 +77,7 @@ type LabCenterSubTab = 'import_drive' | 'gallery' | 'ospe' | 'compare' | 'offlin
 
 export default function App() {
   useEffect(watchWindowsCatalog, []);
-  const [tab, setTab] = useState<NavTab>(new URLSearchParams(location.search).get('unit')==='BPUL'?'pul':new URLSearchParams(location.search).get('unit')==='PATH'?'path':new URLSearchParams(location.search).get('unit')==='HISTO-BONE'?'lab_center':'home')
+  const [tab, setTab] = useState<NavTab>(new URLSearchParams(location.search).get('unit')==='BPUL'?'pul':new URLSearchParams(location.search).get('unit')==='PATH'?'path':['HISTO-BONE','HISTO-ALL'].includes(new URLSearchParams(location.search).get('unit')||'')?'lab_center':'home')
   const [pulMode,beginPul]=useState<'first'|'due'|'wrong'|'recent'>('recent')
   const resumePul=useRef<Session|undefined>(undefined)
   const enterPul=(mode:typeof pulMode)=>{resumePul.current=undefined;beginPul(mode);setTab('pul');fromUnit(false);focus('')}
