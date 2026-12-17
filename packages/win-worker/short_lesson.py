@@ -70,7 +70,7 @@ def submitted_recall(stage, scenes):
     for session in reversed(sessions):
         if session.get('kind')!='quizAttempt' or session.get('stageId')!=stage:continue
         sid=session['id']
-        if not re.fullmatch('[a-zA-Z0-9_:-]{1,180}',sid):continue
+        if not isinstance(sid,str) or not 1<=len(sid)<=512 or sid in ('.','..'):continue
         records=call(3218,prefix+'runtime/sessions/'+quote(sid,safe='')+'/records')
         for record in reversed(records):
             data=record.get('payload',{})
@@ -96,6 +96,7 @@ def lesson(root,msg):
         db.execute('BEGIN IMMEDIATE')
         old=db.execute('SELECT draft,stage FROM lessons WHERE id=?',(key,)).fetchone()
         if not old and msg['type']=='LESSON_READ':return []
+        if msg['type']=='LESSON_READ' and (not old or not old[1]):raise ValueError('no linked stage')
         if old:draft,stage=json.loads(old[0]),old[1]
         else:
             draft,stage=write_lesson(source),None

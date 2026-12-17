@@ -151,6 +151,11 @@ export function catalogue(questions:Question[],papers:ExamPaper[],points:Knowled
   const paper=pm.get(q.examPaperId),note=j.notes.get(q.id)||blank(),kp=q.knowledgePointIds.map(id=>km.get(id)).filter(p=>!!p)
   const paths=uniq([...(q.studyPaths||[]),...note.paths]).filter(v=>splitPath(v).length>=3)
   const subject=({INT:'人體導論',MUS:'肌肉骨骼系統',IMMUNO_MICRO:'微免整合'} as Record<string,string>)[q.subject]||q.subject||'待分類'
+  if(!paths.length&&q.sourceCategory==='school_past'&&q.id.startsWith('school-')&&q.studyPaths?.length===2){
+   const [sitting,topic]=q.studyPaths
+   const course=sitting.match(/^\d{4}\s+([^/]+?)\s+第/)?.[1]||'校內原題'
+   paths.push([course,sitting,topic,topic].map(v=>v.replaceAll('/','／')).join('/'))
+  }
   if(!paths.length)paths.push(subject+'/待分類/待分類')
   const courses=uniq(paths.map(v=>splitPath(v)[0])),chapters=uniq(paths.map(v=>splitPath(v).slice(0,3).join(' / ')))
   const concepts=uniq([...kp.flatMap(k=>[k.titleZh,k.titleEn]),...q.knowledgePointIds,...paths.map(v=>splitPath(v)[3])])

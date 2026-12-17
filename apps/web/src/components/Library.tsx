@@ -173,7 +173,7 @@ export function Library({ctx}:{ctx:UnitProps}){
     count++;set([...version])
    }
    say((ctrl.signal.aborted?'已停止':'本輪結束')+' · 本機完成 '+count+' 段，請核對並另存私人版本')
-  }catch{say('已保留完成的 '+count+' 段。請核對同步助手、Ollama 與 OpenMAIC 連線，再繼續。')}finally{run(undefined)}
+  }catch{say(action==='LESSON_READ'?'未能讀回這一段的課堂。請確認已在本機以相同帳號建立短課，並檢查 OpenMAIC 連線。':'已保留完成的 '+count+' 段。請核對同步助手、Ollama 與 OpenMAIC 連線，再繼續。')}finally{run(undefined)}
  }
  function edit(change:Partial<Passage>){set(parts.map((p,n)=>n===i?{...p,...change}:p))}
  async function publish(){
