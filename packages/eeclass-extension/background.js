@@ -174,6 +174,13 @@ async function halt(){
  await store.set({scheduleMode:'off',halted:true})
  await scheduleDefaultAlarms()
 }
+// Rank the existing list only. Do not open detail pages to determine priority.
+function materialOrder(a,b){
+ const score=x=>/\.(pdf|pptx?)\b/i.test(x.title||'')?3:
+  x.documentHint&&!/影音|影片|錄影|powercam|evercam/i.test(x.title||'')?2:x.documentHint?1:0
+ const modified=x=>Date.parse(x.updated)||0
+ return score(b)-score(a)||modified(b)-modified(a)
+}
 function unchanged(prev,entry){
  return !!prev&&prev.title===entry.title&&prev.updated===entry.updated
 }
@@ -222,7 +229,7 @@ async function sync(reason){
     if(list?.status!=='list'||!list.items.length)throw Error('empty')
     await updateCourseState(c.id,{status:'discovered',lastScanAt:stamp(),itemCount:list.items.length,lastError:null})
     let left=0,used=0
-    for(const entry of list.items.sort((a,b)=>Number(b.documentHint)-Number(a.documentHint))){
+    for(const entry of list.items.sort(materialOrder)){
      const cache='seen:'+c.id+':'+entry.safePageUrl
      const prev=(await store.get(cache))[cache]
      if(unchanged(prev,entry))continue

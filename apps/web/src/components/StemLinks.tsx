@@ -28,7 +28,7 @@ export function StemLinks({bank,points,parts,jump,search}:{bank:Question[];point
  <p>顯示前 20 筆，共 {selected.length} 題</p></>}
  {selected.slice(0,20).map(r=>{
   const q=bank.find(q=>q.id===r.qid)
-  return <details key={r.qid}><summary>{q?.yearSessionLabel} #{q?.originalNumber} · {r.matches.map(m=>m.term).join('、')}</summary>
+  return <details key={r.qid}><summary>{q?.yearSessionLabel?.replace(/\s*#\d+$/, '')} #{q?.originalNumber} · {r.matches.map(m=>m.term).join('、')}</summary>
   <p>{q?.stem}</p>{r.matches.map(m=><div key={m.term}>
    <button onClick={()=>search(m.term)}>查校內及國考文字命中 · {m.term}</button>
    {parts.map((p,n)=>scanStem(p.original,dict.filter(d=>d.id===m.id)).length?<button key={p.id} onClick={()=>jump(n)}>第 {n+1} 段 · {p.refs[0]?.at}</button>:null)}

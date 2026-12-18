@@ -9,7 +9,7 @@ function setup(){
  alarms:{onAlarm:events},downloads:{onChanged:events},storage:{local:{
  get:async()=>state,set:async data=>Object.assign(state,data),remove:async k=>delete state[k]
  }}}
- const api=vm.runInNewContext(source+';({finish,validDownload,nextTaipeiTimeMs,sync,unchanged})',{chrome,URL,setTimeout:fn=>fn()})
+ const api=vm.runInNewContext(source+';({materialOrder,finish,validDownload,nextTaipeiTimeMs,sync,unchanged})',{chrome,URL,setTimeout:fn=>fn()})
  return {api,state,chrome}
 }
 const d={state:'complete',exists:true,fileSize:16,bytesReceived:16,filename:'a.pdf'}
@@ -64,4 +64,10 @@ test('manual runs respect the global six-hour minimum',async()=>{
  state.lastAttempt=Date.now()
  state.selectedCourses=[{id:'a'}]
  assert.match((await api.sync('manual')).message,/6/)
+})
+
+test('prioritizes dated documents without extra detail requests',()=>{
+ const {api}=setup()
+ const items=[{title:'PowerCam',documentHint:true},{title:'a.pdf',updated:'2024-01-01'},{title:'b.pdf',updated:'2025-01-01'}]
+ assert.deepEqual(items.sort(api.materialOrder).map(i=>i.title),['b.pdf','a.pdf','PowerCam'])
 })
