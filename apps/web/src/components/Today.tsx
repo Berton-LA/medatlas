@@ -1,3 +1,5 @@
+import {StatCard,EmptyState} from './Design'
+import {BookMarked,Microscope,Clock3,ListChecks} from 'lucide-react'
 import {useEffect,useMemo,useState} from 'react'
 import {catalogue,replay,events,begin,write,uniq,sources,pct,grade,earned,day,type Row} from '../engines/coach'
 import {delta,type Group} from '../engines/studyPlan'
@@ -33,38 +35,40 @@ function useState19(p:Props){
  return {snap,rows,stats,issue,reload:()=>refresh(x=>x+1)}
 }
 type Store=ReturnType<typeof useState19>
-function Overview({store,group}:{store:Store;group:Group}){
+function Overview({store,group,practice}:{store:Store;group:Group;practice?:(status:string)=>void}){
  const {snap,stats,rows}=store
- if(!snap)return <small>{store.issue||'正在查詢今日進度…'}</small>
+ if(!snap)return <EmptyState>{store.issue||'正在查詢今日進度…'}{store.issue&&<button className="btn" onClick={store.reload}>重試</button>}</EmptyState>
  const plan=calendar(group),next=plan.next,task=plan.tasks[0]
  const pool=rows.filter(r=>r.usable&&!r.hold).sort((a,b)=>b.priority-a.priority)
  const due=pool.filter(r=>r.due&&Date.parse(r.due)<=Date.now()+day)
  const first=due[0]||pool[0],label=(r?:Row)=>r?.concepts[0]||r?.chapters[0]
  const repeat=stats.errors.find(([k,a])=>!k.startsWith('筆試')&&a.length>1)
- const priority=pool.filter(r=>r.frequency).sort((a,b)=>b.frequency-a.frequency)[0]
- return <>
- <div className="d19grid">
- <article><b>先讀</b><p>{task?task.action+' · '+task.e.title:label(first)||'檢查圖庫與教材'}</p>
- <small>{plan.preview?'M125 預覽 · ':''}{next?next.title+' · 還有 '+delta(plan.day,next.date)+' 天':'沒有已確認的近期考期'} {plan.pending?' · '+plan.pending+' 項考程待選':''}</small>
- {plan.invalid&&<small>個人課表無法解析，請回課表核對。</small>}</article>
- <article><b>跑台</b><p>未見 {snap.newImages.length} / {snap.images.length} 張</p>
- <small>{snap.visual.length} 項能力到期 · {snap.unfinished} 份練習可接續 · {snap.visual[0]?.structureLabel||'先做陌生圖'}<br/>圖庫張數包含未核圖</small></article>
- <article><b>24 小時內到期或逾期</b><p>{uniq(due.flatMap(x=>x.q.knowledgePointIds)).length} 個相關考點</p>
- <small>{label(due[0])||'未排定'} · 國考優先 {label(priority)||'無連結'}</small></article>
- <article><b>優先訂正</b><p>高信心錯答 {stats.high.length} 次</p>
- <small>{repeat?repeat[0]+' · '+repeat[1].length+' 次':stats.high[0]?.name||'尚無反覆錯誤構造'}</small></article>
- </div></>
+ const dueNow=due.filter(r=>Date.parse(r.due!)<=Date.now())
+ const atRisk=uniq(dueNow.flatMap(x=>x.q.knowledgePointIds)).length
+ const upcoming=uniq(due.flatMap(x=>x.q.knowledgePointIds)).length-atRisk
+ const focus=task?task.action+' · '+task.e.title:label(first)||'整理學習教材'
+ return <section className="ma-stats" aria-label="學習狀態">
+ <StatCard icon={BookMarked} title="今日優先學習" value={focus} action="今日計畫" href="?unit=TODAY">
+ {plan.preview?'M125 預覽 · ':''}{next?(focus.includes(next.title)?'':next.title+' · ')+'還有 '+delta(plan.day,next.date)+' 天':'尚無近期考期'}
+ {plan.pending?' · '+plan.pending+' 項考程待選':''}{plan.invalid&&' · 請核對個人課表'}</StatCard>
+ <StatCard icon={Microscope} title="實驗跑台進度" value={<>{snap.newImages.length} / {snap.images.length} <small>張未見</small></>} action="開始跑台" href="?unit=OSPE">
+ {snap.images.length?<>含未核圖 · {snap.visual.length} 項到期 · {snap.unfinished} 份可接續{snap.visual[0]?.structureLabel?' · '+snap.visual[0].structureLabel:''}</>:'尚未匯入圖像，可先查看跑台題型。'}</StatCard>
+ <StatCard icon={Clock3} title="到期複習" value={<>{atRisk} <small>個考點</small></>} action="查看到期題" run={practice?()=>practice('今日到期'):undefined} href={practice?undefined:'?unit=BINF#library'}>
+ {dueNow.length?dueNow.length+' 題待複習':'目前沒有到期題目'}{upcoming>0?' · 未來 24 小時另有 '+upcoming+' 個考點':''}</StatCard>
+ <StatCard icon={ListChecks} title="優先訂正" value={<>{stats.high.length} <small>次錯答</small></>} action={practice?'檢視錯題':'查看錯因'} run={practice?()=>practice('高信心答錯'):undefined} href={practice?undefined:'#review-errors'}>
+ 高信心作答 · {repeat?repeat[0]+' · '+repeat[1].length+' 次':stats.high[0]?.name||'尚無反覆錯誤'}</StatCard>
+ </section>
 }
-export function TodayEntry(p:Props){
+export function TodayEntry({practice,...p}:Props&{practice:(status:string)=>void}){
  const store=useState19(p)
- return <section className="d19 card"><header><h2>今天先練什麼</h2><a href="?unit=TODAY">開啟今日學習</a><a href="?unit=OSPE">開始跑台</a></header><Overview store={store} group={store.snap?.log.route?.group||''}/></section>
+ return <Overview store={store} group={store.snap?.log.route?.group||''} practice={practice}/>
 }
 const defaultRoute:Route={minutes:10,group:'',f:initial,course:'histology',drill:'single',count:2}
 function Review({d,store,save}:{d:Data;store:Store;save:(l:Learning)=>Promise<void>}){
  const {stats,snap}=store
  const mistakes=stats.errors.flatMap(([,rows])=>rows).sort((a,b)=>b.date-a.date)
  return <section className="card">
- <h2>錯因與保留率</h2>
+ <h2 id="review-errors">錯因與保留率</h2>
  <p>同科目小節與能力分列。趨勢為後半段與前半段的正確率差，至少四次才顯示。保留率按首次無提示答對後 24–48、168–192 小時的第一筆重測計算，排除有提示的重測。</p>
  <div className="d19scroll"><table><thead><tr>{['單元與能力','正確','耗時中位','高信心錯','趨勢','隔日','七日'].map(x=><th key={x}>{x}</th>)}</tr></thead>
  <tbody>{stats.lines.map(x=><tr key={x.unit}><th>{x.unit}</th><td>{pct(x.ok,x.n)}</td><td>{(x.ms/1000).toFixed(1)} 秒</td><td>{x.high}</td><td>{x.trend===null?'資料不足':x.trend+' 百分點'}</td><td>{pct(...x.d1)}</td><td>{pct(...x.d7)}</td></tr>)}</tbody></table></div>

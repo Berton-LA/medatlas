@@ -1,3 +1,5 @@
+import {PageContainer,SectionHeader} from './components/Design'
+import {QuickLinks} from './components/QuickLinks'
 import {AutoShelf} from './components/Library'
 import {watchWindowsCatalog} from './engines/windowsCatalog';
 import './layout145.css'
@@ -14,6 +16,7 @@ import {
   WifiOff,
   Type,
   Library,
+  Video,
   Microscope,
 } from 'lucide-react';
 import {
@@ -76,7 +79,7 @@ import {FinishPins} from './components/FinishPins'
 import {LecturePacket} from './components/LecturePacket'
 import {FieldDesk} from './components/FieldDesk'
 import {GalleryAudit} from './components/GalleryAudit'
-import {ContinueInf} from './components/InfPilot'
+
 import {PathLab} from './components/PathLab'
 import {PulEntry,PulCourse} from './components/PulCourse'
 import type {Session} from './engines/pulStudy'
@@ -531,11 +534,13 @@ export default function App() {
   if (!ready||!lock) {
     return (
       <div className="main-content" style={{ paddingTop: 60, textAlign: 'center' }}>
-        載入 MedAtlas v2 離線學習資料庫中...
+        正在載入 MedAtlas 學習紀錄…
       </div>
     );
   }
 
+  const practice=(status:string)=>{toBank({page:0,status});setTab('qbank')}
+  const links=<QuickLinks home={tab==='home'} sync={()=>setTab('sync')} path={()=>setTab('path')} wrong={()=>practice('所有錯題')}/>
   const learning={device:settings.deviceId,questions,papers:examPapers,points:knowledgePoints,attempts,srs:srsStates,materials,versions,videos,bookmarks}
   if(!lock.formal&&!lock.error&&new URLSearchParams(location.search).get('unit')==='TODAY')return <Today {...learning}/>
   if(!lock.formal&&!lock.error&&new URLSearchParams(location.search).get('unit')==='OSPE')return <SmartExam device={settings.deviceId} go={launchPage}/>
@@ -551,10 +556,10 @@ export default function App() {
   return (
     <div className="app-shell">
       {tab!=='qbank'&&<ExamDeadline device={settings.deviceId} refresh={loadAllFromDb}/>}
-      <header className="topbar">
+      <header className="topbar"><div className="ma-nav">
         <div className="brand-lockup">
           <div className="brand-mark">M</div>
-          <span>MedAtlas v2</span>
+          <span>MedAtlas</span>
         </div>
 
         <nav className="nav-tabs" aria-label="主要導覽">
@@ -604,7 +609,7 @@ export default function App() {
           >
             <Settings size={16} /> 同步設定
           </button>
-          <button className={'nav-tab '+(tab==='media'?'active':'')} onClick={()=>{setJump({id:'',at:0});setTab('media')}}>影音中心</button>
+          <button className={'nav-tab '+(tab==='media'?'active':'')} onClick={()=>{setJump({id:'',at:0});setTab('media')}}><Video size={16}/> 影音中心</button>
         </nav>
 
         <div className="topbar-controls">
@@ -625,21 +630,20 @@ export default function App() {
             {settings.theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
           </button>
         </div>
-      </header>
+      </div></header>
 
-      <main className="main-content">
+      <PageContainer>
         {!lock.formal&&!lock.error&&<StudioGate tab={tab} active={activeMaterialId} page={activePageNum} materials={materials} versions={versions} videos={videos} questions={questions} papers={examPapers}
          device={settings.deviceId} jump={readAt} play={openMedia} question={q=>{toBank({page:2,cardQuestion:q.id});setTab('qbank')}}/>}
         {lock.error||lock.formal&&!['qbank','sync'].includes(tab)?<section className="card">測驗尚未結束或無法確認狀態，暫停閱讀教材與解析。<button onClick={()=>setTab('qbank')}>回到題庫</button></section>:<>
-        {tab==='home'&&!lock.formal&&<><AutoShelf/><TodayEntry {...learning}/></>}
-        {(tab==='home'||tab==='lab_center')&&<><a href="?audit=studio">構造練習與核對</a> · <a href="?unit=OSPE">智慧跑台</a> · <a href="?audit=finish">已核答案快轉</a>　<a href="?audit=packet">教材定位候選</a>　<a href="?audit=library">圖庫清冊</a> · <a href="?audit=gallery&quick=1" target="_blank" rel="noreferrer">優先核對</a> · <a href="?audit=gallery" target="_blank" rel="noreferrer">查本機圖庫可計分題數</a></>}
-        {tab==='qbank'&&!lock.formal&&<ContinueInf open={enterUnit}/>}
-        {(tab==='home'||tab==='courses')&&<UnitEntry open={enterUnit}/>}
         {unitOrigin&&(tab==='reader'||tab==='media')&&<button className="btn" onClick={enterUnit}>返回 BINF · {concept} 原題</button>}
-        {!lock.formal&&['home','courses','labs','qbank'].includes(tab)&&<PulEntry open={enterPul}/>}
-        {!lock.formal&&['home','lab_center','labs'].includes(tab)&&<button className="btn" onClick={()=>setTab('path')}>Stage 17 · 組織與病理雙視野</button>}
         {tab==='path'&&<PathLab gallery={()=>{toSpecimen(undefined);setAgendaCourse('pathology');setLabCenterSubTab('gallery');setTab('lab_center')}}/>}
         {resumePul.current&&['reader','media','lab_center'].includes(tab)&&<button className="btn" onClick={()=>setTab('pul')}>返回 BPUL · 呼吸實驗</button>}
+        {tab==='lab_center'&&links}
+        {tab==='qbank'&&!lock.formal&&<details className="ma-panel"><summary>相關課程</summary><div className="ma-panel-body"><UnitEntry open={enterUnit}/><PulEntry open={enterPul}/></div></details>}
+        {tab==='courses'&&<section className="ma-group"><SectionHeader>我的課程</SectionHeader><UnitEntry open={enterUnit}/><PulEntry open={enterPul}/></section>}
+        {tab==='labs'&&<PulEntry open={enterPul}/>}
+        {tab==='labs'&&<button className="btn" onClick={()=>setTab('path')}>組織與病理雙視野</button>}
         {tab==='pul'&&<PulCourse device={settings.deviceId} materials={materials} versions={versions} questions={questions} papers={examPapers}
          attempts={attempts} srs={srsStates} points={knowledgePoints} videos={videos} refresh={loadAllFromDb} jump={readAt} play={openMedia}
          mode={pulMode} resume={resumePul.current} remember={s=>{resumePul.current=s}} active={focusQuestion} choose={focus}
@@ -654,8 +658,10 @@ export default function App() {
           bank={video=>{toBank({page:2,video});setTab('qbank')}}/>}
         {back!==undefined&&tab!=='qbank'&&<button className="btn btn-primary return-bank" onClick={()=>{restoring.current=back;setTab('qbank')}}>返回知識點與原題</button>}
         {tab === 'home' && (
-          <><DashboardLaunch props={{questions,examPapers,knowledgePoints,attempts,srsStates}} open={(page,status)=>{toBank({page,status});setTab('qbank')}}/>
-          <HomeDashboard
+          <><HomeDashboard
+            dashboard={<><TodayEntry {...learning} practice={practice}/>{links}
+             <section className="ma-group"><SectionHeader>我的課程</SectionHeader><UnitEntry open={enterUnit}/><PulEntry open={enterPul}/></section>
+             <AutoShelf/><DashboardLaunch props={{questions,examPapers,knowledgePoints,attempts,srsStates}} open={(page,status)=>{toBank({page,status});setTab('qbank')}}/></>}
             goStudy={(query,lab,pul)=>{
               if(pul){enterPul('recent');return}
               toSpecimen(undefined);setAgendaCourse(lab)
@@ -871,7 +877,7 @@ export default function App() {
           />
         )}
         </>}
-      </main>
+      </PageContainer>
 
       <footer
         className="main-content small muted"

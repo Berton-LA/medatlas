@@ -1,25 +1,40 @@
 /* MedAtlas v2 Design System
  * Apple Minimalist × Medical School Atlas Aesthetic
- * Low-saturation Misty Blue (#4A6FA5) & Deep Navy (#1E3A5F)
+ * Clinical teal and ink on neutral paper
  * Clean daylight paper & low-glare dark mode, dynamic font scaling, iPad-first touch targets.
  */
 
 :root {
+  --page-limit:1440px;
+  --gutter:clamp(16px,2.5vw,36px);
+  --card-inset:clamp(20px,1.6vw,24px);
+  --section-gap:24px;
+  --card-gap:16px;
+  --primary:var(--brand-navy);
+  --primary-hover:var(--brand-navy-hover);
+  --primary-soft:var(--brand-mist-soft);
+  --on-primary:white;
+  --secondary:#64748b;
+  --touch:44px;
+  --title-size:clamp(1.65rem,2.25vw,2rem);
+  --section-size:1.25rem;
+  --label-size:.92rem;
+  --hint-size:.9rem;
   --bg-canvas: #f5f7fa;
   --bg-surface: #ffffff;
   --bg-surface-subtle: #edf2f8;
   --bg-elevated: #ffffff;
-  --border-subtle: #dce4ef;
+  --border-subtle: #dfe7ec;
   --border-strong: #c2d0e2;
 
-  --text-primary: #142133;
-  --text-secondary: #4a5b73;
-  --text-muted: #6f8099;
+  --text-primary: #18354a;
+  --text-secondary: #51677b;
+  --text-muted: #596e81;
 
-  --brand-navy: #1e3a5f;
-  --brand-navy-hover: #162c49;
+  --brand-navy: #116466;
+  --brand-navy-hover: #0d5355;
   --brand-mist: #4a6fa5;
-  --brand-mist-soft: #e6eef7;
+  --brand-mist-soft: #eaf5f3;
 
   /* Medical atlas semantic colors */
   --med-artery: #c0392b;
@@ -32,18 +47,21 @@
   --med-warn: #b45309;
   --med-warn-soft: #fef3e2;
 
-  --radius-sm: 8px;
-  --radius-md: 12px;
+  --radius-sm: 10px;
+  --radius-md: 16px;
   --radius-lg: 16px;
   --shadow-sm: 0 1px 2px rgba(20, 33, 51, 0.05);
   --shadow-md: 0 4px 16px rgba(20, 33, 51, 0.07);
 
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", "Noto Sans TC", "Segoe UI", sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
   --base-font-size: 15px;
 }
 
 [data-theme='dark'] {
+  color-scheme:dark;
+  --on-primary:#072c2e;
+  --secondary:#b5c7d6;
   --bg-canvas: #0d1420;
   --bg-surface: #152030;
   --bg-surface-subtle: #1c2a3f;
@@ -53,12 +71,12 @@
 
   --text-primary: #e8eef6;
   --text-secondary: #aebdd1;
-  --text-muted: #7f93ae;
+  --text-muted: #adc0d3;
 
-  --brand-navy: #5e89c4;
-  --brand-navy-hover: #739cd4;
+  --brand-navy: #80d8cc;
+  --brand-navy-hover: #9de6dd;
   --brand-mist: #7fa4d4;
-  --brand-mist-soft: rgba(94, 137, 196, 0.16);
+  --brand-mist-soft: #163e42;
 
   --med-artery: #ef6f65;
   --med-artery-soft: rgba(239, 111, 101, 0.16);
@@ -103,16 +121,7 @@ html, body {
 }
 
 .topbar {
-  position: sticky;
-  top: 0;
-  z-index: 40;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 18px;
-  background: var(--bg-surface);
-  border-bottom: 1px solid var(--border-subtle);
+  position:sticky;top:0;z-index:40;background:var(--bg-surface);border-bottom:1px solid var(--border-subtle);
 }
 
 .brand-lockup {
@@ -149,7 +158,7 @@ html, body {
   align-items: center;
   gap: 6px;
   padding: 8px 13px;
-  min-height: 40px;
+  min-height: 44px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -181,9 +190,9 @@ html, body {
 .main-content {
   flex: 1;
   width: 100%;
-  max-width: 1440px;
+  max-width: var(--page-limit);
   margin: 0 auto;
-  padding: 20px;
+  padding: var(--section-gap) var(--gutter);
 }
 
 /* Surfaces & Cards */
@@ -191,7 +200,7 @@ html, body {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  padding: 18px;
+  padding: var(--card-inset);
   box-shadow: var(--shadow-sm);
 }
 
@@ -234,7 +243,7 @@ html, body {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 14px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
@@ -272,7 +281,7 @@ html, body {
 }
 
 .btn-sm {
-  min-height: 34px;
+  min-height: var(--touch);
   padding: 5px 10px;
   font-size: 0.84rem;
 }
@@ -326,50 +335,6 @@ html, body {
 .stack-lg { display: flex; flex-direction: column; gap: 20px; }
 .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .row-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-
-/* Hero Primary Action on Home */
-.hero-continue {
-  background: linear-gradient(135deg, var(--brand-navy) 0%, #2a4f7c 100%);
-  color: #ffffff;
-  border-radius: var(--radius-lg);
-  padding: 24px 26px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  flex-wrap: wrap;
-  box-shadow: var(--shadow-md);
-}
-
-.hero-continue h1 {
-  margin: 4px 0 6px;
-  font-size: 1.5rem;
-  letter-spacing: -0.02em;
-}
-
-.hero-continue p {
-  margin: 0;
-  opacity: 0.9;
-}
-
-.hero-cta-btn {
-  background: #ffffff;
-  color: #162c49;
-  border: none;
-  min-height: 46px;
-  padding: 10px 22px;
-  border-radius: 10px;
-  font-weight: 700;
-  font-size: 0.98rem;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.hero-cta-btn:hover {
-  background: #edf3fa;
-}
 
 /* iPad Reader Split Workspace */
 .reader-layout {
@@ -433,7 +398,7 @@ html, body {
 /* Inputs & Tables */
 .input, .select, .textarea {
   width: 100%;
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
@@ -522,15 +487,8 @@ th {
 }
 
 @media (max-width: 680px) {
-  .main-content {
-    padding: 12px;
-    max-width: 100%;
-    overflow-x: clip;
-  }
-  .topbar {
-    flex-wrap: wrap;
-    padding: 8px 12px;
-  }
+  :root { --gutter: 14px; --section-gap: 20px; }
+
   .grid-2, .grid-3, .grid-4, .reader-layout {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -547,9 +505,7 @@ th {
     overflow-wrap: anywhere;
     word-break: break-word;
   }
-  .hero-continue {
-    padding: 18px;
-  }
+
 }
 
 @media (prefers-reduced-motion: reduce) {

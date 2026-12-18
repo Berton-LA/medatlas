@@ -1,3 +1,5 @@
+import {ChevronDown,FolderSync} from 'lucide-react'
+import {StatusBadge} from './Design'
 import {readExamPack,storeExamPack} from '../engines/privateExam'
 import {applyEdition} from '../engines/studyEdition'
 import {recordBookAnswer} from '../engines/bookAnswer'
@@ -214,7 +216,7 @@ export function Library({ctx}:{ctx:UnitProps}){
  <button disabled={sending||['local','default_account'].includes(account)} onClick={()=>void transfer(undefined,true)}>測試從雲端還原至空白書庫</button>
  {old&&<button disabled={sending} onClick={()=>void transfer(old)}>上傳已儲存版本「{old.title}」</button>}</div></details>
  {history.length>0&&<details><summary>離線章節與版本紀錄 · {history.length}</summary>{history.map(b=><div key={b.id}><button disabled={!!job} onClick={()=>open(b)}>{b.title} · {new Date(b.time).toLocaleString()} · {b.parts.length} 段</button></div>)}</details>}
- {part&&<fieldset disabled={!!job} style={{minWidth:0,border:0,padding:0}}>
+ {part&&<fieldset className="ma-reading" disabled={!!job} style={{minWidth:0,border:0,padding:0}}>
  <label>章名 <input value={title} onChange={e=>name(e.target.value)}/></label>
  <div className="chooser"><button disabled={!title.trim()} onClick={()=>void publish()}>儲存私人版本</button><button onClick={download}>下載離線文字</button></div>
  {old&&<small>相對載入版本，新增 {parts.filter(p=>!old.parts.some(x=>x.id===p.id)).length} 段，移除 {old.parts.filter(p=>!parts.some(x=>x.id===p.id)).length} 段</small>}
@@ -230,14 +232,14 @@ export function Library({ctx}:{ctx:UnitProps}){
  {phrase.trim()&&<div className="chooser">{parts.map((p,n)=>({p,n})).filter(({p})=>(p.original+' '+p.note+' '+(p.correction||'')).toLowerCase().includes(phrase.trim().toLowerCase())).map(({p,n})=><button key={p.id} onClick={()=>{go(n);read(0);search('')}}>{n+1} · {p.refs[0]?.at} · {p.original.slice(0,32)}</button>)}</div>}
  <select aria-label="段落目錄" style={{maxWidth:'100%'}} value={i} onChange={e=>{go(+e.target.value);search('')}}>{parts.map((p,n)=><option key={p.id} value={n}>{n+1} · {p.original.slice(0,36)}</option>)}</select>
  {part.refs.some(r=>r.seconds!=null)&&<CuePlayer key={part.refs[0].material} part={part} change={edit}/>}
- <section key={part.id+mode}>
+ <section className="ma-original" key={part.id+mode}>
  {mode===3?<details><summary>試著接續「{part.original.slice(0,8)}…」</summary><p>{part.original}</p></details>:<p style={{whiteSpace:'pre-wrap'}}>{mode===0?part.original:mode===1?part.original.split(/(?<=[。！？.])\s*|\n/)[0]:part.note||'此段尚無衝刺註記'}</p>}
  {part.refs.map((r,n)=><p key={n}>{r.title} · {r.at} · 版本 {r.version.slice(0,10)} {r.page&&ctx.materials.some(m=>m.id===r.material&&m.currentVersionId===r.version)&&<button onClick={()=>ctx.jump(r.material,r.page!)}>回原頁</button>}</p>)}
  </section>
  <textarea style={{width:'100%'}} aria-label="個人註記" placeholder="個人註記，與來源原文分開保存" value={part.note} onChange={e=>edit({note:e.target.value,verified:false})}/>
  <label><input type="checkbox" checked={part.verified} onChange={e=>edit({verified:e.target.checked})}/>已人工核對</label>
  <div className="chooser"><button disabled={!i} onClick={()=>{go(i-1);search('')}}>上一段</button><span>{i+1} / {parts.length}</span><button disabled={i===parts.length-1} onClick={()=>{go(i+1);search('')}}>下一段</button></div>
- <details><summary>本機 AI 教科書與 OpenMAIC</summary>
+ <details className="ma-lesson"><summary>本機 AI 教科書與 OpenMAIC</summary>
  <p>僅在 Windows 本機以原文編寫。單段 80–2400 字，全章依序處理並略過已有草稿及超出長度的段落。生成內容須人工核對，儲存後可選擇同步。</p>
  <div className="chooser">
  <button onClick={()=>void teach('LESSON_WRITE',true)}>自動編寫本章</button>
@@ -245,9 +247,9 @@ export function Library({ctx}:{ctx:UnitProps}){
  <button disabled={part.original.trim().length<80||part.original.length>2400} onClick={()=>void teach('LESSON_OPEN')}>一鍵建立 OpenMAIC 短課</button>
  <button onClick={()=>void teach('LESSON_READ')}>讀回課堂修訂、題目與作答</button>
  <button disabled={!part.verified} onClick={exportLesson}>匯出已核對短教材</button></div>
- {part.lesson&&<article><h4>AI 草稿 · 待核對</h4><strong>{part.lesson.draft.guide}</strong><p>{part.lesson.draft.body}</p>
+ {part.lesson&&<article className="ma-copy"><h4>{part.verified?'已人工核對':'AI 草稿 · 待核對'}</h4><strong>{part.lesson.draft.guide}</strong><p>{part.lesson.draft.body}</p>
   {part.lesson.draft.quote&&<blockquote>原文核對 · {part.lesson.draft.quote}</blockquote>}
- <p>回想 · {part.lesson.draft.recall}</p>
+ <p className="ma-recall">回想 · {part.lesson.draft.recall}</p>
  {part.lesson.draft.term&&<button onClick={()=>search(part.lesson!.draft.term)}>比對原題 · {part.lesson.draft.term}</button>}
  <p>依據 · {part.refs[0].title} · {part.refs[0].at}</p>
  {part.lesson.stage&&/^[a-zA-Z0-9_-]+$/.test(part.lesson.stage)&&<a href={'http://127.0.0.1:3218/classroom/'+part.lesson.stage} target="_blank" rel="noreferrer">開啟 Windows 本機課堂</a>}
@@ -264,9 +266,9 @@ export function Library({ctx}:{ctx:UnitProps}){
  <p>校內 {bank.filter(q=>q.sourceCategory==='school_past').length} · 考選部 {bank.filter(q=>q.sourceCategory==='moex_official').length} · 缺知識點 {bank.filter(q=>!q.knowledgePointIds.length).length}</p>
  <p>校內資料 · {audit}</p><p>未連結知識點的題目改用獨立題卡排程，不計入知識點精熟度。</p>
  <div className="chooser">{study.cards.slice(0,10).map(c=><button key={c.word} onClick={()=>search(c.word)}>查 {c.word}</button>)}</div></details>
- <label><input type="checkbox" checked={school} onChange={e=>filterSchool(e.target.checked)}/>只看校內原題（可搜尋知識點）</label>
+ <div className="ma-filters"><label><input type="checkbox" checked={school} onChange={e=>filterSchool(e.target.checked)}/>只看校內原題（可搜尋知識點）</label>
  <label>比對已核原題 <input placeholder="至少兩字" value={term} onChange={e=>search(e.target.value)}/></label>
- <label><input type="checkbox" checked={reviewOnly} onChange={e=>review(e.target.checked)}/>只練曾答錯或已到期的題目（清空關鍵字可看全部）</label>
+ <label><input type="checkbox" checked={reviewOnly} onChange={e=>review(e.target.checked)}/>只練曾答錯或已到期的題目（清空關鍵字可看全部）</label></div>
  {(keyword.length>=2||reviewOnly||school)&&<><p>{keyword.length>=2?'文字命中':'題庫範圍'} {matches.length} / {bank.length}，關聯待核。完整考次覆蓋率資料不足。</p>
  {(['school_past','moex_official'] as const).map(s=><p key={s}>{s==='school_past'?'校內':'一階'} · {matches.filter(q=>q.sourceCategory===s).length} / {bank.filter(q=>q.sourceCategory===s).length}　{[...new Set(matches.filter(q=>q.sourceCategory===s).map(q=>q.yearSessionLabel))].join('、')}</p>)}
  <h4>個人衝刺順序</h4><small>先排高信心錯答，再依到期、錯答與低信心答對次數。符合練習條件 {selected.length} 題。二階資料不足。</small>
@@ -278,7 +280,7 @@ export function Library({ctx}:{ctx:UnitProps}){
 
 type Receipt={entry:number;total?:number;captionStatus?:string;lastAIAt?:string;course:string;key:string;version:number;title:string;courseName:string;page:string;created:string;sha:string|null}
 type Extract={text:string;context?:string[];end?:number;method?:string;page?:number;seconds?:number;cue?:number;candidate?:string}
-type Msg={ok:boolean;states:string[];result:unknown}
+type Msg={ok:boolean;lastRun?:string;added?:number;states:string[];result:unknown}
 function request(id:string,entry?:number|{id:number;offset:number},lesson?:{type:string;source:string;account:string;ref:string}){
  const runtime=(window as unknown as {chrome?:{runtime?:{sendMessage:(id:string,msg:unknown,cb:(response:Msg)=>void)=>void;lastError?:unknown}}}).chrome?.runtime
  return new Promise<Msg>((resolve,reject)=>{
@@ -295,12 +297,13 @@ export function AutoShelf({compact=false}:{compact?:boolean}){
  const account=owner(),key='ma-eeclass-'+account
  const [id,pair]=useState(localStorage.getItem(key)||'')
  const candidate=location.hash.match(/^#eeclass-([a-p]{32})$/)?.[1]
+ const [sync,updateSync]=useState<{status:string;time?:string;added?:number}>({status:'等待連線'})
  const [message,report]=useState(''),[rows,show]=useState<(Receipt&{book?:string})[]>([]),[tick,refresh]=useState(0)
  useEffect(()=>{
   if(!id)return
   let alive=true
   async function receive(){
-   report('正在核對本機清冊…')
+   updateSync({status:'核對清冊中…'});report('正在核對本機清冊…')
    const list=await request(id),received=[]
    let failed=0
    for(const row of list.result as Receipt[]){
@@ -334,13 +337,18 @@ export function AutoShelf({compact=false}:{compact?:boolean}){
    if(!alive)return
    show(received)
    const errors=list.states.filter(s=>s==='failed'||s==='auth_required')
+   updateSync({status:errors.includes('auth_required')?'請重新登入':failed||errors.length?'需要核對':list.states.includes('queued')?'待同步':list.states.length?'已連線':'未追蹤課程',time:list.lastRun,added:list.added})
    report('本機原文章節 '+received.filter(x=>x.book).length+' · 只看連結 '+received.filter(x=>!x.sha).length+' · 待處理 '+list.states.filter(s=>s==='queued').length+' · 需核對 '+(failed+errors.length)+(errors.includes('auth_required')?' · 請重新登入':'')+'。未確認跨裝置同步。')
   }
-  void receive().catch(e=>{if(alive)report(String(e))})
+  void receive().catch(e=>{if(alive){report(String(e));updateSync({status:'連線失敗'})}})
   return ()=>{alive=false}
  },[id,tick,account])
- return <details className="card stack-sm" id="auto-materials" open={!!candidate||location.hash==='#auto-materials'}>
- <summary style={{minHeight:44,cursor:'pointer'}}>自動教材中心 · ee-class {rows.length||''}</summary>
+ const last=sync.time||rows.map(r=>r.created).sort().at(-1)
+ const time=last&&Number.isFinite(Date.parse(last))?new Date(last).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'尚無紀錄'
+ return <details className="ma-shelf" id="auto-materials"  open={!!candidate||location.hash==='#auto-materials'}>
+ <summary><span className="ma-shelf-name"><FolderSync size={20}/>自動教材中心 <small>ee-class</small></span>
+ <StatusBadge>{id&&sync.added!==undefined?'新增 '+sync.added:'已接收 '+rows.length}</StatusBadge>
+ <span className="ma-sync">{id?sync.status:'未連接助手'}　{sync.time?'上次同步':last?'最近接收':'上次同步'} {time}</span><ChevronDown size={18}/></summary>
  <div className="chooser"><a href="https://eclass.ndmutsgh.edu.tw/dashboard" target="_blank" rel="noreferrer">登入 ee-class</a>
  {!compact&&<a href="?unit=BINF#library">私人電子書庫</a>}<a href="./MedAtlas-eeClass-15.zip">取得同步助手</a></div>
  {!id&&<p>在 Windows Chrome 的同步助手勾選課程及允許本機接收，從助手開啟此頁。iPad 可讀取本機已儲存的書庫版本。</p>}

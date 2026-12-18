@@ -108,7 +108,7 @@ export function PathLab({gallery}:{gallery:()=>void}){
   }
   return <section className="card stack-md">
     <div className="row-between" style={{flexWrap:'wrap'}}>
-      <h2 className="section-title">Stage 17 · 組織與病理雙視野</h2>
+      <h2 className="section-title">組織與病理雙視野</h2>
       <button className="btn" onClick={gallery}>前往病理切片圖庫</button>
     </div>
     <div className="row" style={{flexWrap:'wrap'}}>

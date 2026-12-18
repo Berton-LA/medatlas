@@ -145,8 +145,8 @@ export function DashboardLaunch({props,open}:{props:Pick<Props,'questions'|'exam
  const list=useMemo(()=>j?catalogue(questions,examPapers,knowledgePoints,attempts,srsStates,j).filter(r=>!r.hold&&r.usable):[],[questions,examPapers,knowledgePoints,attempts,srsStates,j])
  const unfinished=j?.runs.find(r=>!r.finished)
  const first=list.reduce<Row|undefined>((a,b)=>!a||a.priority<b.priority?b:a,undefined)
- return <section className="coach card stack-sm"><div className="cbar"><strong>今天先讀什麼</strong>
+ return <section className="coach card stack-sm"><div className="cbar"><h2>個人化學習建議</h2>
  <button className="btn-primary" onClick={()=>open(0,'全部')}>{unfinished?'繼續未完成考試':'個人化練習'}</button></div>
  {first&&!unfinished&&<small>{first.chapters[0]} · {first.why.join('、')||'依目前範圍'}</small>}
- {!unfinished&&<div className="cbar">{['今日到期','昨天錯題','反覆答錯','猜對但不熟','即將遺忘'].map(status=><button key={status} onClick={()=>open(0,status)}>{status} · {select(list,{...empty,status}).length}</button>)}</div>}</section>
+ {!unfinished&&<div className="cbar">{['昨天錯題','反覆答錯','猜對但不熟','即將遺忘'].map(status=><button key={status} onClick={()=>open(0,status)}>{status} · {select(list,{...empty,status}).length}</button>)}</div>}</section>
 }

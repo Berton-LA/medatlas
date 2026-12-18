@@ -5,7 +5,7 @@ import {useState,useEffect,useMemo} from 'react'
 import {liveQuery} from 'dexie'
 import type {Material,MaterialVersion,VideoAsset,Question,ExamPaper,AttemptRecord,KnowledgePoint,SrsState} from '../types/models'
 import {events,write,sources,type Change} from '../engines/coach'
-import {inUnit,unitName,checkPage,usable,anchorState,startUnit,type Anchor} from '../engines/unitEvidence'
+import {inUnit,checkPage,usable,anchorState,startUnit,type Anchor} from '../engines/unitEvidence'
 import {topics,locate,qText,pagesOf,digest,revision,type Page} from '../engines/pageEvidence'
 import {type Lecture} from '../engines/media15'
 import {kinds,signals,valid} from '../engines/lectureStudy'
@@ -29,7 +29,7 @@ const label=(n:number)=>formatTimestamp(n)+'.'+String(Math.round(n*1000)%1000).p
 const title=(q:Question)=>sources[q.sourceCategory]+' · '+q.yearSessionLabel+' #'+q.originalNumber
 const name=(p:Page)=>p.slide?'投影片 '+p.page:'PDF p.'+p.page
 export function UnitEntry({open}:{open:()=>void}){
- return <div className="unit-entry"><div><b>{unitName}</b><small>影音、教材、關聯題與錯題複習</small></div><button className="btn" onClick={open}>進入整合學習</button><ContinueInf open={open}/></div>
+ return <ContinueInf open={open}/>
 }
 function Guide(){
  const [route,pick]=useState(0),[chosen,answer]=useState(''),[show,reveal]=useState(false)

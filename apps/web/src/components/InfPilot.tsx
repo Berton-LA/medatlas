@@ -1,3 +1,4 @@
+import {CourseCard,PrimaryButton,SecondaryButton} from './Design'
 import {useState,useEffect,useMemo,useRef} from 'react'
 import {liveQuery} from 'dexie'
 import {owner} from '../engines/occlusion'
@@ -35,9 +36,16 @@ export function ContinueInf({open}:{open:()=>void}){
  const prev=rows.findLast(x=>x.step!=='reason')
  const resume=prev?.step==='answer'&&prev.ok?lessons.find(t=>!rows.some(r=>r.id===t.id&&r.step==='answer')):prev
  const count=lessons.filter(item=>rows.findLast(r=>r.id===item.id&&r.step==='answer')?.ok===false).length
- return <div className="chooser">
- <button onClick={()=>{if(resume)localStorage.setItem(namespace()+'topic',resume.id);openPath(resume?(lessons.findIndex(a=>a.id===resume.id)<4?2:3):prev?5:0);open()}}>繼續上次 · 宿主防禦</button>
- <button onClick={()=>{openPath(5);open()}}>BINF 錯題與到期 · 試行 {count} / {due.length}</button></div>
+ function review(mode:string){
+  sessionStorage.setItem(namespace()+'review',mode);openPath(5);open()
+ }
+ const recent=lessons.find(x=>x.id===prev?.id)
+ return <CourseCard code="BINF" title="宿主防禦 I" beta info="影音、教材、關聯題與錯題複習" done={lessons.filter(x=>rows.some(r=>r.step==='answer'&&r.id===x.id)).length} total={lessons.length} recent={recent?'最近 · '+recent.concept:'尚未開始'}>
+ <PrimaryButton onClick={open}>進入整合學習</PrimaryButton>
+ <SecondaryButton disabled={!prev} onClick={()=>{if(resume)localStorage.setItem(namespace()+'topic',resume.id);openPath(resume?(lessons.findIndex(a=>a.id===resume.id)<4?2:3):prev?5:0);open()}}>繼續學習</SecondaryButton>
+ <SecondaryButton onClick={()=>review('due')}>到期複習 · {due.length}</SecondaryButton>
+ <SecondaryButton onClick={()=>review('wrong')}>錯題練習 · {count}</SecondaryButton>
+ </CourseCard>
 }
 export function Exercise({start,rows,device,next,at}:{start:string;rows:Progress[];device:string;next:()=>void;at:(key:string)=>void}){
  const item=lessons.find(x=>x.id===start)!
@@ -111,6 +119,8 @@ export function InfPilot({props,anchors}:{props:UnitProps;anchors:Anchor[]}){
  const local=namespace(),{schedule,label}=useMemo(timetable,[])
  const [links,bind]=useState<Record<string,string[]>>(()=>{try{return JSON.parse(localStorage.getItem(local+'sources')||'{}')||{}}catch{return {}}})
  const [lesson,focus]=useState(()=>localStorage.getItem(local+'slot')||'')
+ const [mode,chooseMode]=useState(()=>sessionStorage.getItem(local+'review')||'all')
+ useEffect(()=>{sessionStorage.removeItem(local+'review')},[local])
  const [step,go]=useState(()=>Number(sessionStorage.getItem(local+'pane')||0))
  const [index,pick]=useState(()=>lessons.findIndex(x=>x.id===localStorage.getItem(local+'topic')))
  const [verified,set]=useState<Proof[]>([]),[error,tell]=useState('')
@@ -168,7 +178,7 @@ export function InfPilot({props,anchors}:{props:UnitProps;anchors:Anchor[]}){
  }
  const back=(x:Proof)=><button key={x.key} onClick={()=>show(x)}>{x.kind} · {x.title} · {x.a.concept}</button>
  return <section className="inf-pilot" aria-label="宿主防禦學習路徑">
- <header><div><small>試行單元　/　抗原呈現</small><h2>{panes[step]}</h2></div>
+ <header><div><small>Beta · 抗原呈現</small><h2>{panes[step]}</h2></div>
  <div><b>{new Set(log.map(x=>x.id)).size} / {lessons.length}</b><small>已練習的示例</small></div></header>
  <nav>{panes.map((p,i)=><button key={p} aria-pressed={step===i} onClick={()=>move(i)}>{i+1}　{p}</button>)}</nav>
  <div className="inf-body">
@@ -207,11 +217,12 @@ export function InfPilot({props,anchors}:{props:UnitProps;anchors:Anchor[]}){
  <small>只列已核題源與已核關聯。選題後按「作答這一題」，交卷前鎖定教材與提示。</small>
  <div className="chooser">{deck.map(back)}<button onClick={()=>document.querySelector('.inf-bank')?.scrollIntoView()}>查核更多題目</button><button onClick={()=>move(5)}>檢視複習</button></div></>}
  {step===5&&<>
+ <div className="chooser">{[['all','全部'],['due','到期複習'],['wrong','錯題練習']].map(([v,t])=><button key={v} aria-pressed={mode===v} onClick={()=>chooseMode(v)}>{t}</button>)}</div>
  <h3>歷屆原題 · 待訂正 {errors.length}　到期 {bank.filter(dueFor).length}</h3>
- <div className="chooser">{[...new Set([...errors,...bank.filter(dueFor)])].slice(0,10).map(back)}</div>
+ <div className="chooser">{[...new Set(mode==='due'?bank.filter(dueFor):mode==='wrong'?errors:[...errors,...bank.filter(dueFor)])].slice(0,10).map(back)}</div>
  <h3>跨課示例 · 待訂正 {wrong.length}　到期 {late.length}</h3>
- <p>試行題使用獨立 FSRS 排程。同一知識點當天只排一次，重練保留歷程。回到本頁可繼續已同步的紀錄。</p>
- {[...new Set([...late,...wrong])].map(x=><button key={x.id} onClick={()=>exercise(lessons.indexOf(x),true)}>重練 · {x.kind} {x.concept}</button>)}
+ <p>示例練習採用獨立複習排程。同一知識點當天只排一次，重練保留歷程。回到本頁可繼續已同步的紀錄。</p>
+ {[...new Set(mode==='due'?late:mode==='wrong'?wrong:[...late,...wrong])].map(x=><button key={x.id} onClick={()=>exercise(lessons.indexOf(x),true)}>重練 · {x.kind} {x.concept}</button>)}
  {log.length===0&&<button onClick={()=>exercise(0)}>第一次練習</button>}
  {log.slice(-10).reverse().map(x=>{
  const item=lessons.find(v=>v.id===x.id)!,next=states.get(knowledge(item))

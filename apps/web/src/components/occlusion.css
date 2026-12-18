@@ -5,7 +5,7 @@
 .rq-grid aside{max-height:75vh;overflow:auto}
 .rq-grid aside button{display:grid;gap:4px;width:100%;margin:3px 0;text-align:left;white-space:normal;overflow-wrap:anywhere}
 .rq-grid aside small{display:block;color:inherit}
-.rq-grid :is(button,select){max-width:100%;min-height:42px}
+.rq-grid :is(button,select){max-width:100%;min-height:44px}
 .rq-preview{overflow:hidden;background:#101d32;border-radius:10px}
 .rq-preview img,.rq-source img{display:block;width:100%;height:auto}
 .rq-preview svg{position:absolute;inset:0;width:100%;height:100%}
@@ -13,12 +13,12 @@
 @media(max-width:740px){.rq-grid{display:block}.rq-grid aside{max-height:23vh;margin-bottom:14px}}
 .oc-dialog{border:none;padding:0;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0}
 .oc-dialog::backdrop{background:#17334d}
-.oc{position:fixed;inset:0;z-index:3000;overflow:auto;overscroll-behavior:contain;background:#f3f7fa;color:#17334d;padding:clamp(6px,2vw,24px);line-height:1.55}
-.oc-wrap{max-width:1100px;margin:auto;background:white;border-radius:16px;border:1px solid #cedde6;padding:clamp(10px,2vw,24px);overflow-wrap:anywhere}
-.oc h2,.oc h3{margin:6px 10px 6px 0;color:#0c374b}
+.oc{position:fixed;inset:0;z-index:3000;overflow:auto;overscroll-behavior:contain;background:var(--bg-canvas);color:var(--text-primary);padding:clamp(6px,2vw,24px);line-height:1.55}
+.oc-wrap{max-width:var(--page-limit);margin:auto;background:var(--bg-surface);border-radius:16px;border:1px solid #cedde6;padding:clamp(10px,2vw,24px);overflow-wrap:anywhere}
+.oc h2,.oc h3{margin:6px 10px 6px 0;color:var(--text-primary)}
 .oc-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:10px 0}
 .oc header{border-bottom:1px solid #dae3ed;padding-bottom:12px}
-.oc button,.oc input:not([type=checkbox]),.oc select{max-width:100%;font:inherit;min-height:42px;background:#fff;color:#154562;border:1px solid #b2c9d6;border-radius:9px;padding:6px 10px}
+.oc button,.oc input:not([type=checkbox]),.oc select{max-width:100%;font:inherit;min-height:44px;background:var(--bg-surface);color:var(--primary);border:1px solid #b2c9d6;border-radius:9px;padding:6px 10px}
 .oc button{cursor:pointer}.oc button:disabled{opacity:.55;cursor:auto}
 .oc button[aria-pressed=true],.oc button.primary{background:#10655f;color:white;border-color:#10655f}
 .oc button:focus-visible,.oc input:focus{outline:3px solid #eeb367}
@@ -30,6 +30,6 @@
 .oc-list{max-height:140px;overflow:auto}
 .oc-dot{position:absolute;pointer-events:none;width:17px;height:17px;border:3px solid #fff;border-radius:50%;background:#e45325;transform:translate(-50%,-50%)}
 .oc-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.oc small{color:#466575}
+.oc small{color:var(--text-secondary)}
 body:has(.oc-dialog[open]){overflow:hidden}
 @media(max-width:640px){.oc button{min-height:44px}.oc-stage{max-height:46vh}.oc{padding-top:max(6px,env(safe-area-inset-top))}}

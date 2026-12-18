@@ -1,4 +1,4 @@
-.study{max-width:1100px;margin:auto;padding:clamp(.65rem,2vw,2rem);overflow-wrap:anywhere}
+.study{max-width:var(--page-limit);margin:auto;padding:clamp(.65rem,2vw,2rem);overflow-wrap:anywhere}
 .study header,.study .study-tools,.study nav{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;margin:.85rem 0}
 .study header{justify-content:space-between}
 .study h1,.study h2{margin:.2em 0}

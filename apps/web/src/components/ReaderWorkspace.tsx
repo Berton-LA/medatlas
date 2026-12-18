@@ -359,7 +359,7 @@ export const ReaderWorkspace: React.FC<Props> = ({
       }
 
       // Only explicit test fixtures may render the clearly labeled [測試資料] sample PDF
-      setPdfStatus('正在載入 [測試資料] 範例 PDF（點右上角「載入本機 PDF」可開啟真實共筆或簡報）...');
+      setPdfStatus('正在載入範例 PDF（點右上角「載入本機 PDF」可開啟真實共筆或簡報）...');
       const bytes = await generateSampleMedicalPdfBytes(
         activeKp?.titleEn ?? activeMaterial.subject,
         `${activeMaterial.subject} | TEST FIXTURE`,
@@ -372,7 +372,7 @@ export const ReaderWorkspace: React.FC<Props> = ({
       );
       if (!cancelled) {
         setPdfBytes(bytes);
-        setPdfStatus('目前顯示 [測試資料] 離線範例 PDF（正式閱讀請自課程知識庫／Google Drive 開啟真實教材）。');
+        setPdfStatus('目前顯示離線範例 PDF（正式閱讀請自課程知識庫／Google Drive 開啟真實教材）。');
       }
     }
     void loadPdf().catch(e=>{if(!cancelled)setPdfStatus('讀取教材失敗，請重新選取 · '+String(e))});
@@ -484,7 +484,7 @@ export const ReaderWorkspace: React.FC<Props> = ({
         ctx.fillRect(0, 0, w, h);
         ctx.fillStyle = '#1e3a5f';
         ctx.font = `bold ${Math.round(18 * zoom)}px -apple-system, sans-serif`;
-        ctx.fillText(`[測試資料] ${activeMaterial?.title ?? ''} — 第 ${pageNum} 頁`, 28 * zoom, 48 * zoom);
+        ctx.fillText(`示範教材 · ${(activeMaterial?.title || '').replace('[測試資料]','')} — 第 ${pageNum} 頁`, 28 * zoom, 48 * zoom);
         ctx.fillStyle = '#4a5b73';
         ctx.font = `${Math.round(13 * zoom)}px -apple-system, sans-serif`;
         ctx.fillText(activeKp?.titleEn ?? '', 28 * zoom, 82 * zoom);
@@ -1077,7 +1077,7 @@ export const ReaderWorkspace: React.FC<Props> = ({
             >
               {materials.map((m) => (
                 <option key={m.id} value={m.id}>
-                  [{m.subject}] {m.title}
+                  [{m.subject}] {m.isTestFixture?m.title.replace('[測試資料]','示範教材 ·'):m.title}
                 </option>
               ))}
             </select>

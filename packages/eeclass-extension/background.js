@@ -296,7 +296,11 @@ chrome.runtime.onMessageExternal.addListener((msg,sender,reply)=>{
   }
   const ids=selectedCourses.map(c=>c.id)
   const result=await worker({type:'LOCAL_SHELF',courses:ids,entry:msg.entry})
-  reply({ok:true,result,states:ids.map(id=>courseStates[id]?.status||'queued')})
+  // Only report the latest tracked run. Reading the shelf must never trigger school traffic.
+  const runs=ids.map(id=>courseStates[id]).filter(c=>c?.lastRunAt)
+  const lastRun=runs.map(c=>c.lastRunAt).sort().at(-1)
+  const added=lastRun?runs.filter(c=>c.lastRunAt===lastRun).reduce((sum,c)=>sum+(c.counts?.new||0),0):undefined
+  reply({ok:true,result,lastRun,added,states:ids.map(id=>courseStates[id]?.status||'queued')})
  })().catch(()=>reply({ok:false}))
  return true
 })

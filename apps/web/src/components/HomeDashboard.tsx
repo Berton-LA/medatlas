@@ -1,3 +1,4 @@
+import {ActionBar,CollapsiblePanel,PrimaryButton,SecondaryButton,StatusBadge} from './Design'
 import React, { useEffect, useState } from 'react';
 import {
   Play,
@@ -31,6 +32,7 @@ import { WindowsPairing } from './WindowsPairing';
 import { googleAuthManager } from '../engines/googleAuthManager';
 
 interface Props {
+  dashboard:React.ReactNode;
   goStudy?:GoStudy;
   settings: AppSettings;
   knowledgePoints: KnowledgePoint[];
@@ -54,7 +56,7 @@ const STANDARD_STEPS = [
 ];
 
 export const HomeDashboard: React.FC<Props> = ({
-  settings,goStudy,
+  settings,goStudy,dashboard,
   knowledgePoints,
   materials,
   srsStates,
@@ -100,9 +102,10 @@ export const HomeDashboard: React.FC<Props> = ({
   const nowMs = Date.now();
   const dueSrs = srsStates.filter((s) => new Date(s.dueAt).getTime() <= nowMs);
   const lastMaterial =
-    materials.find((m) => m.id === settings.lastSession?.materialId) ?? materials[0];
-  const lastPage = settings.lastSession?.pageNum ?? 1;
-  const lastStep = settings.lastSession?.step ?? 2;
+    materials.find((m) => m.id === settings.lastSession?.materialId && !m.isTestFixture) ?? materials.find(m=>!m.isTestFixture);
+  const session=lastMaterial && settings.lastSession?.materialId===lastMaterial.id ? settings.lastSession : undefined;
+  const lastPage = session?.pageNum ?? 1;
+  const lastStep = session?.step ?? 2;
 
   const totalDelayedWins = srsStates.reduce((acc, s) => acc + s.delayedCorrectCount, 0);
   const totalResolvedMisconceptions = srsStates.reduce(
@@ -117,58 +120,19 @@ export const HomeDashboard: React.FC<Props> = ({
   const overtime = elapsedSec > targetSec;
 
   return (
-    <div className="stack-lg">
-      {/* Primary Single CTA Hero */}
-      <section className="hero-continue" aria-label="接續上次學習">
-        <div className="stack-sm" style={{ maxWidth: 680 }}>
-          <div className="row">
-            <span className="badge" style={{ background: 'rgba(255,255,255,0.18)', color: '#fff' }}>
-              大二下 → 醫師一階國考
-            </span>
-            <span className="badge" style={{ background: 'rgba(255,255,255,0.18)', color: '#fff' }}>
-              額外費用 NT$0
-            </span>
-            {!isOnline && (
-              <span className="badge" style={{ background: '#f0a854', color: '#142133' }}>
-                <WifiOff size={13} /> 離線運作中（已快取教材與題庫可用）
-              </span>
-            )}
-          </div>
-          <h1>{lastMaterial ? lastMaterial.title : '尚無教材，請先匯入'}</h1>
-          <p>
-            上次進度：第 {lastPage} 頁 · 步驟 {lastStep}（
-            {STANDARD_STEPS.find((s) => s.step === lastStep)?.label}）
-          </p>
-        </div>
-
-        <div className="stack-sm" style={{ alignItems: 'flex-end' }}>
-          <button
-            id="btn-continue-last-study"
-            className="hero-cta-btn"
-            onClick={() => lastMaterial && onContinueStudy(lastMaterial.id, lastPage, lastStep)}
-          >
-            <Play size={18} />
-            接續上次學習
-          </button>
-          <button
-            id="btn-fatigue-5min"
-            className="btn btn-sm"
-            style={{
-              background: 'rgba(255,255,255,0.12)',
-              color: '#fff',
-              borderColor: 'rgba(255,255,255,0.35)',
-            }}
-            onClick={() => {
-              onUpdateSettings({ fatigueMode: true });
-              onStartFatigueDrill();
-            }}
-          >
-            疲勞時改為 5 分鐘短練
-          </button>
-        </div>
+    <div className="ma-home">
+      <section className="ma-welcome" aria-label="接續上次學習">
+       <div><h1>今日學習</h1><p>{lastMaterial?<>{settings.lastSession?.materialId===lastMaterial.id?'上次閱讀':'從這裡開始'} · {lastMaterial.title}　 第 {lastPage} 頁 · {STANDARD_STEPS.find(s=>s.step===lastStep)?.label}</>:'從今日任務開始，或開啟私人書庫閱讀教材。'}</p>
+       {!isOnline&&<StatusBadge><WifiOff size={14}/>離線 · 可使用已快取的教材與題庫</StatusBadge>}</div>
+       <ActionBar><SecondaryButton id="btn-fatigue-5min" onClick={()=>{onUpdateSettings({fatigueMode:true});onStartFatigueDrill()}}>5 分鐘短練</SecondaryButton>
+       {lastMaterial?<PrimaryButton onClick={()=>onContinueStudy(lastMaterial.id,lastPage,lastStep)}><Play size={16}/>{session?'接續上次學習':'開啟教材'}</PrimaryButton>:<a className="btn btn-primary ma-primary" href="?unit=TODAY"><Play size={16}/>開始今日學習</a>}</ActionBar>
       </section>
-
+      {dashboard}
+      <section className="ma-tools" aria-label="學習工具">
+      <CollapsiblePanel title="我的課表 · M125">
       <StudyPlan go={goStudy} minutes={targetSec/60}/>
+      </CollapsiblePanel>
+      <CollapsiblePanel title="學習計時與五步驟">
       {/* Daily Study Rhythm & Non-blocking Timer */}
       <section className="card stack-md">
         <div className="row-between">
@@ -232,6 +196,8 @@ export const HomeDashboard: React.FC<Props> = ({
         </div>
       </section>
 
+      </CollapsiblePanel>
+      <CollapsiblePanel title="裝置與同步詳情">
       {/* Stage 12.5: 3 Concise Daily Action Cards + Separated Device Statuses */}
       <section className="stack-sm" aria-label="今日學習與同步摘要">
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
@@ -248,21 +214,7 @@ export const HomeDashboard: React.FC<Props> = ({
           </span>
         </div>
 
-        <div className="grid-3">
-          <button
-            className="card stack-xs"
-            style={{ textAlign: 'left', cursor: 'pointer' }}
-            onClick={() => lastMaterial && onContinueStudy(lastMaterial.id, lastPage, lastStep)}
-          >
-            <div className="row-between">
-              <strong>今天要讀</strong>
-              <span className="badge badge-navy">{dueSrs.length} 個到期考點</span>
-            </div>
-            <div className="small muted">
-              {lastMaterial ? `${lastMaterial.title} · 第 ${lastPage} 頁` : '開啟閱讀器開始今日進度'}
-            </div>
-          </button>
-
+        <div className="grid-2">
           <button
             className="card stack-xs"
             style={{ textAlign: 'left', cursor: 'pointer' }}
@@ -297,6 +249,8 @@ export const HomeDashboard: React.FC<Props> = ({
         </div>
       </section>
 
+      </CollapsiblePanel>
+      <CollapsiblePanel title="學習成效與進度">
       {/* Core Overview Metrics */}
       <section className="grid-4">
         <div className="card stack-sm">
@@ -317,7 +271,7 @@ export const HomeDashboard: React.FC<Props> = ({
           </div>
           <div className="metric-value">{materials.length} 份</div>
           <span className="small muted">
-            含 {materials.filter((m) => m.isTestFixture).length} 份 [測試資料]（ee-class 待授權）
+            含 {materials.filter((m) => m.isTestFixture).length} 份示範教材
           </span>
         </div>
 
@@ -346,6 +300,8 @@ export const HomeDashboard: React.FC<Props> = ({
         </div>
       </section>
 
+      </CollapsiblePanel>
+      <CollapsiblePanel title="實驗跑台分析與訓練">
       {/* Stage 5: Lab Visual Memory & OSPE Quick Training Dashboard */}
       {(() => {
         const labAnalytics = computeLabWeaknessAnalytics(labSpecimens, labAttempts, labVisualSrs);
@@ -433,7 +389,7 @@ export const HomeDashboard: React.FC<Props> = ({
                 <strong className="small">考前弱點排行：</strong>
                 {topWeak.length === 0 ? (
                   <span className="small muted">
-                    尚無跑台作答紀錄（請先至「實驗與跑台」匯入真實切片並作答，絕不以測試資料冒充）
+                    尚無跑台作答紀錄（請先至「實驗與跑台」匯入真實切片並作答）
                   </span>
                 ) : (
                   topWeak.map((w) => (
@@ -456,6 +412,8 @@ export const HomeDashboard: React.FC<Props> = ({
         );
       })()}
 
+      </CollapsiblePanel>
+      <CollapsiblePanel title="基礎課程與知識點">
       {/* First-version 3-Subject Entry (INT, 微免, MUS) */}
       <section className="card stack-md">
         <div className="row-between">
@@ -463,7 +421,7 @@ export const HomeDashboard: React.FC<Props> = ({
             <Sparkles size={18} />
             首版三大核心科目（INT · 微免 · MUS）
           </h2>
-          <span className="badge">科研延伸閱讀：依規格第一版暫不啟用</span>
+          <span className="badge">科研延伸閱讀尚未開放</span>
         </div>
 
         <div className="grid-3">
@@ -539,6 +497,8 @@ export const HomeDashboard: React.FC<Props> = ({
             ))}
           </div>
         </div>
+      </section>
+      </CollapsiblePanel>
       </section>
     </div>
   );

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import './index.css';
 import {PracticeAudit} from './components/PracticeAudit'
 import App from './App.tsx';
+import './design.css';
 
 // Register Offline-First Service Worker on HTTPS or localhost (skipped on file:// standalone mode)
 if (

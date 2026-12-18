@@ -503,7 +503,7 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
             <>
               <div className="row-between">
                 <div className="row">
-                  <span className="badge badge-navy">{activeQuestion.yearSessionLabel}</span>
+                  <span className="badge badge-navy">{activeQuestion.isTestFixture?'示範練習':activeQuestion.yearSessionLabel}</span>
                   <span className="badge">{SOURCE_LABELS[activeQuestion.sourceCategory]}</span>
                   {submitted && activeQuestion.scoringRule.type !== 'single' && (
                     <span className="badge badge-warn">
@@ -521,7 +521,7 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
                 </span>
               </div>
 
-              <div style={{ fontSize: '1.04rem', fontWeight: 600 }}>{activeQuestion.stem}</div>
+              <div style={{ fontSize: '1.04rem', fontWeight: 600 }}>{activeQuestion.isTestFixture?activeQuestion.stem.replace('[測試資料]',''):activeQuestion.stem}</div>
 
               {activeQuestion.scoringRule.type === 'any_or_combo' && (
                 <div className="small muted">本題支援單選及複選組合。</div>

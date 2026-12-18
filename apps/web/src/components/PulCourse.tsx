@@ -1,3 +1,4 @@
+import {CourseCard,PrimaryButton,SecondaryButton} from './Design'
 import {useEffect,useState,useRef} from 'react'
 import {liveQuery} from 'dexie'
 import {events} from '../engines/coach'
@@ -24,11 +25,12 @@ function useLog(){
 }
 export function PulEntry({open}:Entry){
  const log=useLog()
- return <div className="pul pul-row pul-intro"><div><b>BPUL · 呼吸系統 I</b><small>六個互動單元　每輪一題</small></div>
- <button className="pul-main" onClick={()=>open('first')}>開始呼吸實驗</button>
- <button disabled={!log?.recent} onClick={()=>open('recent')}>繼續上次 · BPUL</button>
- <button disabled={!log?.due.length} onClick={()=>open('due')}>今天到期 · {log?.due.length||0}</button>
- <button disabled={!log?.errors.length} onClick={()=>open('wrong')}>從錯題重練 · {log?.errors.length||0}</button></div>
+ return <CourseCard code="BPUL" title="呼吸系統 I" info="六個互動單元，每輪一題" done={new Set(log?.done.map(r=>r.unit)).size} total={modules.length} recent={!log?'載入進度中…':log.recent?'最近 · '+modules[log.recent.unit]:'尚未開始'}>
+ <PrimaryButton onClick={()=>open('first')}>開始呼吸實驗</PrimaryButton>
+ <SecondaryButton disabled={!log?.recent} onClick={()=>open('recent')}>繼續學習</SecondaryButton>
+ <SecondaryButton disabled={!log?.due.length} onClick={()=>open('due')}>到期複習 · {log?.due.length||0}</SecondaryButton>
+ <SecondaryButton disabled={!log?.errors.length} onClick={()=>open('wrong')}>錯題練習 · {log?.errors.length||0}</SecondaryButton>
+ </CourseCard>
 }
 function task(s:Session){
  const [a,b,c,d,e,f]=dataOf(s)

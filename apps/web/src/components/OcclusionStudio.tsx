@@ -43,7 +43,7 @@ export function StudioGate(props:Context&{tab:string;active:string;page:number})
  const ctx={...props,jump:(id:string,p:number)=>{hold(true);props.jump(id,p)},play:(id:string,t:number)=>{hold(true);props.play(id,t)},question:(q:Parameters<Context['question']>[0])=>{hold(true);props.question(q)}}
  if(active)return <>{suspend&&<button className="btn" onClick={()=>hold(false)}>返回遮蔽原題</button>}
  <dialog ref={dialog} className="oc-dialog" aria-label="智慧遮字" onCancel={e=>e.preventDefault()}><Studio key={owner()} ctx={ctx} specs={specs} active={current} at={props.page} exit={()=>open(false)}/></dialog></>
- return ['home','courses','reader','sync','unit'].includes(props.tab)?<div><button className="btn" onClick={()=>openStudio([])}>智慧遮字 · 遮蔽卡與盲測</button> {msg}</div>:null
+ return ['courses','reader','sync','unit'].includes(props.tab)?<div><button className="btn" onClick={()=>openStudio([])}>智慧遮字 · 遮蔽卡與盲測</button> {msg}</div>:null
 }
 function Studio({ctx,specs,active,at,exit}:{ctx:Context;specs:Spec[];active:string;at:number;exit:()=>void}){
  const [tab,go]=useState('匯入'),[status,tell]=useState(''),[scope]=useState(owner())
