@@ -27,6 +27,11 @@ export async function unpackBook(raw:string,account:string,digest:string):Promis
 
 // Immutable appData files, separate from the progress backup. Never overwrite either copy.
 export async function exchangeBooks(account:string,save:(book:Book)=>Promise<void>,upload?:Book){
+ return exchangeFiles(account,save,upload?JSON.stringify(upload):'',prefix,unpackBook)
+}
+
+export async function exchangeFiles<T>(account:string,save:(item:T)=>Promise<void>,payload:string,prefix:string,decode:(raw:string,account:string,sha:string)=>Promise<T>,known?:(sha:string)=>Promise<boolean>){
+ const upload=!!payload
  const initial=getExpectedMaterialAccountKey()
  let first=!upload&&((account==='local'&&initial===null)||(account==='default_account'&&initial==='default_account'))
  if(!first&&(!account||['local','default_account'].includes(account)||getExpectedMaterialAccountKey()!==account))throw Error('請先連線私人 Drive 與教材帳號')
@@ -55,11 +60,10 @@ export async function exchangeBooks(account:string,save:(book:Book)=>Promise<voi
   if(!res.ok||Number(res.headers.get('content-length'))>limit)throw Error('Drive 無法完成，請核對連線與容量')
   return res
  }
- const payload=upload?JSON.stringify(upload):''
  const digest=await hash(payload)
  if(upload){
   if(new Blob([payload]).size>limit)throw Error('單章上限 8 MiB')
-  await unpackBook(payload,account,digest)
+  await decode(payload,account,digest)
  }
  const query=upload?"name = '"+prefix+digest+".json'":"name contains '"+prefix+"'"
  let page='',count=0
@@ -71,21 +75,22 @@ export async function exchangeBooks(account:string,save:(book:Book)=>Promise<voi
   for(const f of list.files){
    const sha=String(f.name).slice(prefix.length,-5)
    if(!/^[a-f0-9]{64}$/.test(sha)||f.name!==prefix+sha+'.json'||!/^[\w-]+$/.test(f.id)||!(+f.size>0&&+f.size<=limit))throw Error('書庫檔案異常')
-   const book=await unpackBook(await (await send(api+'/'+f.id+'?alt=media')).text(),account,sha)
+   if(!upload&&known&&await known(sha)){check();continue}
+   const book=await decode(await (await send(api+'/'+f.id+'?alt=media')).text(),account,sha)
    check()
-   if(upload){if(sha!==digest)throw Error('版本不符');return '雲端已有相同章節，已核對'}
+   if(upload){if(sha!==digest)throw Error('版本不符');return '雲端已有相同版本，已核對'}
    if(first){bindFirstBookAccount(account,initial);first=false;check()}
    await save(book);count++
   }
   page=list.nextPageToken||''
  }while(page)
- if(!upload)return '已核對私人 Drive 章節 '+count+' 筆，保留本機版本'
+ if(!upload)return '已核對私人 Drive 資料 '+count+' 筆，保留本機版本'
  const body=new FormData()
  body.append('metadata',new Blob([JSON.stringify({name:prefix+digest+'.json',parents:['appDataFolder']})],{type:'application/json'}))
  body.append('file',new Blob([payload],{type:'application/json'}))
  const {id}=await (await send('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',body)).json()
  if(!id||!/^[\w-]+$/.test(id))throw Error('Drive 未確認檔案')
- await unpackBook(await (await send(api+'/'+id+'?alt=media')).text(),account,digest)
+ await decode(await (await send(api+'/'+id+'?alt=media')).text(),account,digest)
  check()
  return '已上傳此版本並回讀核對，尚未確認第二裝置'
 }

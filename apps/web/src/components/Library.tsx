@@ -1,4 +1,6 @@
+import {StemLinks} from './StemLinks'
 import {ChevronDown,FolderSync} from 'lucide-react'
+import {ExamTransfer,rememberPack} from './ExamTransfer'
 import {StatusBadge} from './Design'
 import {readExamPack,storeExamPack} from '../engines/privateExam'
 import {applyEdition} from '../engines/studyEdition'
@@ -113,6 +115,7 @@ export function Library({ctx}:{ctx:UnitProps}){
     const pack=await readExamPack(text)
     if(owner()!==account||!confirm(pack.papers.map(p=>p.title).join('、')+'，共 '+pack.questions.length+' 題。僅限已核對答案的原卷。加入此瀏覽器題庫？'))return
     const count=await storeExamPack(pack)
+    await rememberPack(account,text)
     await ctx.refresh()
     report('新增 '+count+' 題 · 檔內 '+pack.points.length+' 個知識點，重複卷已略過')
     filterSchool(true);search('')
@@ -136,7 +139,7 @@ export function Library({ctx}:{ctx:UnitProps}){
    const input:{text:string;ref:Origin}[]=[]
    for(const f of files){
     say('讀取 '+f.name);ctrl.signal.throwIfAborted()
-    const rows=await extract(f)
+    const rows=await extract(f,ctrl.signal)
     if(!rows.some(r=>r.text.trim()))throw Error(f.name+' 無可用文字')
     input.push(...rows)
    }
@@ -149,7 +152,7 @@ export function Library({ctx}:{ctx:UnitProps}){
    const next=await compose(input,parts,ctrl.signal,n=>say('整理 '+n+' / '+input.length))
    ctrl.signal.throwIfAborted()
    set(next);go(0);search('');if(!title.trim())name(input[0].ref.title)
-   say('草稿已建立 · '+next.length+' 段，原文摘錄待人工核對')
+   say('草稿已建立 · '+next.length+' 段，待判讀 '+next.filter(p=>p.original.startsWith('〔待判讀')).length+' 段，原文摘錄待人工核對')
   }catch(e){say(ctrl.signal.aborted?'已取消，保留原稿':String(e))}finally{run(undefined)}
  }
  async function teach(action:'LESSON_WRITE'|'LESSON_OPEN'|'LESSON_READ',batch=false){
@@ -159,22 +162,28 @@ export function Library({ctx}:{ctx:UnitProps}){
   const ctrl=new AbortController()
   run(ctrl)
   const version=[...parts]
-  let count=0
+  let count=0,failed=0
+  const start=performance.now()
   try{
    const accountHash=await hash(account)
    for(const [n,p] of parts.entries()){
-    if(batch?(p.lesson||p.original.trim().length<80||p.original.length>2400):n!==i)continue
+    if(p.original.startsWith('〔待判讀圖片／OCR〕'))continue
+    if(batch?((action==='LESSON_OPEN'?p.lesson?.stage:p.lesson)||p.original.trim().length<80||p.original.length>2400):n!==i)continue
     if(owner()!==account||ctrl.signal.aborted)break
     const r=p.refs[0]
     const ref=(r.title.slice(0,90)+' · '+r.at.slice(0,70)+' · '+r.version.slice(0,20))
     say('本機處理第 '+(n+1)+' 段，已完成 '+count+' 段')
-    const response=await request(id,undefined,{type:action,ref,source:p.original,account:accountHash})
+    const response=await request(id,undefined,{type:action,ref,source:p.original,account:accountHash}).catch(e=>{
+     if(!batch||action!=='LESSON_WRITE'||failed>=2)throw e
+     failed++;return null
+    })
+    if(!response)continue
     const lesson=(response.result as ShortLesson[])[0]
     if(!lesson?.draft||owner()!==account)throw Error('未取得此版本的課堂或草稿')
     version[n]={...p,verified:false,lesson:{...p.lesson,...lesson,draft:p.lesson?.draft||lesson.draft}}
     count++;set([...version])
    }
-   say((ctrl.signal.aborted?'已停止':'本輪結束')+' · 本機完成 '+count+' 段，請核對並另存私人版本')
+   say((ctrl.signal.aborted?'已停止':'本輪結束')+' · 本機完成 '+count+' 段，失敗 '+failed+' 段，耗時 '+Math.round((performance.now()-start)/1000)+' 秒，請核對並另存私人版本')
   }catch{say(action==='LESSON_READ'?'未能讀回這一段的課堂。請確認已在本機以相同帳號建立短課，並檢查 OpenMAIC 連線。':'已保留完成的 '+count+' 段。請核對同步助手、Ollama 與 OpenMAIC 連線，再繼續。')}finally{run(undefined)}
  }
  function edit(change:Partial<Passage>){set(parts.map((p,n)=>n===i?{...p,...change}:p))}
@@ -201,7 +210,7 @@ export function Library({ctx}:{ctx:UnitProps}){
  <h2>私人電子書庫</h2><small>預設存在這台裝置的目前瀏覽器。請只使用可另存的授權教材。原文摘錄在本機產生。</small>
  <details open={history.length===0}><summary>從教材建立或更新章節</summary>
  <p>重新整理將用本次選取的完整來源取代草稿，保留相同段落註記。請先儲存未完成的版本。</p>
- <input style={{maxWidth:'100%'}} type="file" multiple accept=".txt,.md,.markdown,.docx,.vtt,.srt" onChange={e=>select(Array.from(e.target.files||[]))}/>
+ <input style={{maxWidth:'100%'}} type="file" multiple accept=".pdf,.txt,.md,.markdown,.docx,.vtt,.srt" onChange={e=>select(Array.from(e.target.files||[]))}/>
  <p>文字、Markdown、DOCX、VTT、SRT。PDF、PPTX 與 OCR 請選取已有逐頁索引的教材。</p>
  {available.map(m=><div key={m.id}><label><input type="checkbox" checked={ids.includes(m.id)} onChange={e=>pick(e.target.checked?[...ids,m.id]:ids.filter(k=>k!==m.id))}/>{m.title}</label></div>)}
  <button disabled={!!job||!(files.length+ids.length)} onClick={()=>void build()}>從選取來源生成</button>{job&&<button onClick={()=>job.abort()}>取消</button>}</details>
@@ -210,6 +219,7 @@ export function Library({ctx}:{ctx:UnitProps}){
  <p>校內題庫只保存在這個瀏覽器的題庫中。請選已核對答案的私人 JSON。校訂檔須先開啟原文章節，會另存新版本。</p>
  <label>選取私人資料檔 <input type="file" accept=".json" disabled={!!job||sending} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void importFile(f)}}/></label>
  <output role="status">{notice}</output></details>
+ <ExamTransfer account={account} refresh={ctx.refresh}/>
  <details id="chapter-drive"  open={restoreMode||undefined} onToggle={e=>{if(e.currentTarget.open)prepareDrive()}}><summary>私人 Drive · 跨裝置章節</summary>
  <p>僅上傳選定的已儲存版本，包含原文、來源和註記。請確認有權另存，並在另一裝置使用相同帳號接收。首次接收會以已核對的 Google 帳號連結空白裝置。還原測試只使用暫存書庫。</p>
  <div className="chooser"><button disabled={sending} onClick={()=>void transfer()}>接收私人 Drive 章節</button>
@@ -243,6 +253,7 @@ export function Library({ctx}:{ctx:UnitProps}){
  <p>僅在 Windows 本機以原文編寫。單段 80–2400 字，全章依序處理並略過已有草稿及超出長度的段落。生成內容須人工核對，儲存後可選擇同步。</p>
  <div className="chooser">
  <button onClick={()=>void teach('LESSON_WRITE',true)}>自動編寫本章</button>
+ <button onClick={()=>void teach('LESSON_OPEN',true)}>依序建立分節課堂</button>
  <button disabled={part.original.trim().length<80||part.original.length>2400} onClick={()=>void teach('LESSON_WRITE')}>編寫本段</button>
  <button disabled={part.original.trim().length<80||part.original.length>2400} onClick={()=>void teach('LESSON_OPEN')}>一鍵建立 OpenMAIC 短課</button>
  <button onClick={()=>void teach('LESSON_READ')}>讀回課堂修訂、題目與作答</button>
@@ -261,6 +272,7 @@ export function Library({ctx}:{ctx:UnitProps}){
  <p>另存章節後保留回想。不計入原題分數。</p></details>)}</article>}
  </details>
  {ideas.map(p=><details key={p.id}><summary>{p.titleZh} {p.titleEn}</summary><p>{p.whyItWorks}</p><button onClick={()=>search(p.titleZh||p.titleEn)}>查相關原題</button></details>)}
+ <StemLinks bank={bank} points={ctx.points} parts={parts} jump={go} search={v=>{filterSchool(false);review(false);search(v)}}/>
  <details><summary>私人題庫診斷 · 可練習 {bank.length} 題</summary>
  <p>目前載入 {ctx.questions.length} 題，保留已核對、考次一致且有配分答案的原題。排除測試題、保留卷、缺圖、未核對、變化題與重複紀錄。</p>
  <p>校內 {bank.filter(q=>q.sourceCategory==='school_past').length} · 考選部 {bank.filter(q=>q.sourceCategory==='moex_official').length} · 缺知識點 {bank.filter(q=>!q.knowledgePointIds.length).length}</p>

@@ -20,9 +20,13 @@ export async function readExamPack(text:string){
   const id='school-'+await hash(term.normalize('NFKC').toLowerCase())
   requireValid(!papers.some(x=>x.id===id)&&p.kind==='original'&&p.review==='checked-key'&&p.holdout===false)
   requireValid(Array.isArray(p.rows)&&p.rows.length>0&&p.rows.length<=300&&p.rows.length===p.key.length&&/^[A-E]+$/.test(p.key))
-  papers.push({id,examInstanceId:id,title,year:p.year,category:'school',subject:'INT',termOrSession:term,holdoutForMock:false,totalPoints:p.rows.length,durationMinutes:0})
+  const withheld=p.rows.filter((r:{figure:boolean})=>r.figure===true).length
+  requireValid(!withheld||(p.withheldFigures===withheld&&withheld<p.rows.length))
+  papers.push({id,examInstanceId:id,title,year:p.year,category:'school',subject:'INT',termOrSession:term,holdoutForMock:false,totalPoints:p.rows.length-withheld,durationMinutes:0})
   for(const [i,r] of p.rows.entries()){
-   requireValid(r.number===i+1&&Array.isArray(r.options)&&r.options.length>=2&&r.options.length<=5&&r.figure===false)
+   requireValid(r.number===i+1)
+   if(r.figure===true)continue
+   requireValid(Array.isArray(r.options)&&r.options.length>=2&&r.options.length<=5&&r.figure===false)
    const qid=id+'-'+r.number,answer=p.key[i],concept=clean(r.concept,80),kp='private-kp-'+await hash(concept)
    const options:QuestionOption[]=r.options.map((o:unknown,j:number)=>({label:'ABCDE'[j],optionId:qid+'-'+j,text:clean(o,3000),explanation:''}))
    requireValid(options.some(o=>o.label===answer)&&new Set(options.map(o=>o.text)).size===options.length)

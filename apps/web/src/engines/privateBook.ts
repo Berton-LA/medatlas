@@ -7,8 +7,32 @@ export async function hash(s:string|ArrayBuffer){
  const bytes=typeof s==='string'?new TextEncoder().encode(s):s
  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('')
 }
-export async function extract(file:File){
+export async function extract(file:File,signal?:AbortSignal){
  const bytes=await file.arrayBuffer(),version=await hash(bytes)
+ if(/\.pdf$/i.test(file.name)){
+  const pdf=await import('pdfjs-dist')
+  pdf.GlobalWorkerOptions.workerSrc=new URL('pdfjs-dist/build/pdf.worker.min.mjs',import.meta.url).toString()
+  const task=pdf.getDocument({data:bytes})
+  try{
+   const doc=await task.promise
+   const pages=[]
+   for(let page=1;page<=doc.numPages;page++){
+    signal?.throwIfAborted()
+    const sheet=await doc.getPage(page)
+    const content=await sheet.getTextContent()
+    const text=content.items.map(t=>'str' in t?t.str:'').join(' ').replace(/\s+/g,' ').trim()
+    const at='頁 '+page
+    const ref={material:'file-'+version,version,title:file.name,at,page}
+    if(text.length<40){
+     pages.push({text:'〔待判讀圖片／OCR〕'+at+' '+text,ref})
+    }else{
+     for(let start=0;start<text.length;start+=2200)pages.push({text:text.slice(start,start+2200),ref})
+    }
+    sheet.cleanup()
+   }
+   return pages
+  }finally{await task.destroy()}
+ }
  const rows:{at:string;text:string}[]=[]
  if(/\.docx$/i.test(file.name)){
   const zip=await JSZip.loadAsync(bytes)
