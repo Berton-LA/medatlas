@@ -39,7 +39,7 @@ export function bilingual(points:KnowledgePoint[]){
 const concepts=aliases.map(group=>({
  label:group[0],patterns:group.map(v=>new RegExp('(?<![a-z0-9])'+v.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g,'\\$&')+'(?![a-z0-9])'))
 }))
-function tokens(text:string){
+export function tokens(text:string){
  let canonical=normal(text)
  const found=new Set<string>()
  for(const c of concepts){
@@ -76,7 +76,61 @@ export function contextModel(examples:Question[]){
   return [...scores.values()].sort((a,b)=>b.score-a.score).slice(0,2)
  }
 }
-type Hit={id:string;term:string;score?:number}
+type Hit={id:string;term:string;score?:number;vector?:boolean}
+type Vector=Map<string,number>
+// Sparse positive pointwise mutual information over stem contexts. No options or key data.
+export async function distributional(bank:Question[],signal:AbortSignal){
+ const docs:{q:Question;words:string[]}[]=[]
+ const df=new Map<string,number>()
+ for(const [i,q] of bank.entries()){
+  if(i%150===0){signal.throwIfAborted();await new Promise(r=>setTimeout(r,0))}
+  const words=[...tokens(q.stem)].slice(0,64)
+  docs.push({q,words})
+  for(const t of words)df.set(t,(df.get(t)||0)+1)
+ }
+ const eligible=(t:string)=>df.get(t)!>=2&&df.get(t)!<=docs.length*.15
+ const pairs=new Map<string,Vector>()
+ for(const [i,d] of docs.entries()){
+  if(i%180===0){signal.throwIfAborted();await new Promise(r=>setTimeout(r,0))}
+  d.words=d.words.filter(eligible)
+  for(const t of d.words){
+   let row=pairs.get(t)
+   if(!row){row=new Map();pairs.set(t,row)}
+   for(const u of d.words)if(t!==u)row.set(u,(row.get(u)||0)+1)
+  }
+ }
+ for(const [t,row] of pairs)for(const [u,n] of row){
+  const value=Math.log(n*docs.length/(df.get(t)!*df.get(u)!))
+  if(n<2||value<=0)row.delete(u)
+  else row.set(u,value)
+ }
+ function encode(words:string[]){
+  const v:Vector=new Map()
+  for(const w of words)for(const [u,x] of pairs.get(w)||[])v.set(u,(v.get(u)||0)+x)
+  const norm=Math.hypot(...v.values())
+  for(const [u,x] of v)v.set(u,x/norm)
+  return v
+ }
+ const byId=new Map(docs.map(d=>[d.q.id,d.words]))
+ const examples=docs.filter(d=>d.q.sourceCategory==='school_past'&&d.q.knowledgePointIds.length===1)
+  .map(d=>({id:d.q.knowledgePointIds[0],v:encode(d.words)}))
+ return (id:string):Hit[]=>{
+  const v=encode(byId.get(id)||[])
+  if(v.size<4)return []
+  const best=new Map<string,Hit>()
+  for(const e of examples){
+   let score=0,n=0,term='',peak=0
+   for(const [word,x] of e.v){
+    const product=x*(v.get(word)||0)
+    if(product>0){score+=product;n++}
+    if(product>peak){term=word;peak=product}
+   }
+   if(n>=4&&score>=.60&&score>(best.get(e.id)?.score||0))best.set(e.id,{id:e.id,term,score,vector:true})
+  }
+  const ranked=[...best.values()].sort((a,b)=>b.score!-a.score!)
+  return ranked.length&&ranked[0].score!-(ranked[1]?.score||0)>=.08?[ranked[0]]:[]
+ }
+}
 type Row={qid:string;matches:Hit[]}
 const cache=new Dexie('ma-stem-candidates-v1')
 cache.version(1).stores({batches:'[owner+digest]'})
@@ -86,7 +140,9 @@ export async function candidates(bank:Question[],points:KnowledgePoint[],owner:s
  const references=bank.filter(q=>q.sourceCategory==='school_past')
  const dict=terms(bilingual(points))
  const infer=contextModel(references)
- const version=await hash(JSON.stringify([2,aliases,dict.map(t=>[t.id,t.term]),references.map(q=>[q.knowledgePointIds,q.stem])]))
+ let vector:Awaited<ReturnType<typeof distributional>>|undefined
+ const corpus=await hash(JSON.stringify(targets.map(q=>[q.id,q.stem])))
+ const version=await hash(JSON.stringify([3,corpus,aliases,dict.map(t=>[t.id,t.term]),references.map(q=>[q.knowledgePointIds,q.stem])]))
  const output:Row[]=[]
  let reused=0
  for(let i=0;i<targets.length;i+=40){
@@ -97,10 +153,12 @@ export async function candidates(bank:Question[],points:KnowledgePoint[],owner:s
   const digest=await hash(version+JSON.stringify(block.map(q=>[q.id,q.stem])))
   const saved=await table.get([owner,digest])
   if(saved){output.push(...saved.rows);reused+=block.length;continue}
+  vector??=await distributional([...references,...targets],signal)
   const rows:Row[]=[]
   for(const q of block){
    const direct=scanStem(normal(q.stem),dict)
    const matches=[...direct,...infer(q.stem).filter(t=>!direct.some(x=>x.id===t.id))]
+   for(const m of vector(q.id))if(!matches.some(x=>x.id===m.id))matches.push(m)
    if(matches.length)rows.push({qid:q.id,matches})
   }
   await table.put({owner,digest,rows})

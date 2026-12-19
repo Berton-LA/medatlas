@@ -17,6 +17,8 @@ export async function readExamPack(text:string){
  for(const p of pack.papers){
   const title=clean(p.title),term=clean(p.sitting),file=clean(p.file)
   requireValid(/^[\w-]{12,120}$/.test(file)&&Number.isInteger(p.year)&&p.year>=1900&&p.year<=2100)
+  const local=file.startsWith('sha256_')
+  if(local)requireValid(/^sha256_[0-9a-f]{64}$/.test(file))
   const id='school-'+await hash(term.normalize('NFKC').toLowerCase())
   requireValid(!papers.some(x=>x.id===id)&&p.kind==='original'&&p.review==='checked-key'&&p.holdout===false)
   requireValid(Array.isArray(p.rows)&&p.rows.length>0&&p.rows.length<=300&&p.rows.length===p.key.length&&/^[A-E]+$/.test(p.key))
@@ -31,7 +33,7 @@ export async function readExamPack(text:string){
    const options:QuestionOption[]=r.options.map((o:unknown,j:number)=>({label:'ABCDE'[j],optionId:qid+'-'+j,text:clean(o,3000),explanation:''}))
    requireValid(options.some(o=>o.label===answer)&&new Set(options.map(o=>o.text)).size===options.length)
    points.set(kp,{id:kp,titleZh:concept,titleEn:'',subject:'INT',moexSubject:'醫學（一）',courseIds:[],blockIds:[],examScopeIds:[],whyItWorks:'依校內試題主題歸類，請對照教材核對。',keyTermsEn:[],confusablePoints:[],readingGoals:[concept]})
-   questions.push({id:qid,examPaperId:id,examInstanceId:id,originalNumber:r.number,yearSessionLabel:term,subject:'INT',sourceCategory:'school_past',knowledgePointIds:[kp],stem:clean(r.stem,5000),options,studyPaths:[term,concept],originalAnswerLabels:[answer],scoringRule:{type:'single',acceptedOptionLabels:[answer],sourceRef:'https://drive.google.com/file/d/'+file+'/view'},difficulty:2,reviewStatus:'approved',pointsWeight:1})
+   questions.push({id:qid,examPaperId:id,examInstanceId:id,originalNumber:r.number,yearSessionLabel:term,subject:'INT',sourceCategory:'school_past',knowledgePointIds:[kp],stem:clean(r.stem,5000),options,studyPaths:[term,concept],originalAnswerLabels:[answer],scoringRule:{type:'single',acceptedOptionLabels:[answer],sourceRef:local?'urn:sha256:'+file.slice(7)+'#q='+r.number:'https://drive.google.com/file/d/'+file+'/view'},difficulty:2,reviewStatus:'approved',pointsWeight:1})
   }
  }
  return {papers,questions,points:[...points.values()]}

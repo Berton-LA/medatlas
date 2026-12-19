@@ -28,3 +28,10 @@ it('attaches only to matching passages and preserves notes and citations',async(
  expect((await applyEdition([p],f))[0]).toMatchObject({...p,verified:false,lesson:{draft:{body:'body'}}})
  await expect(applyEdition([{...p,original:'other'}],f)).rejects.toThrow()
 })
+
+it('keeps archive provenance separate from Drive IDs',async()=>{
+ const digest='1'.repeat(64)
+ const pack=await parse({...paper,file:'sha256_'+digest})
+ expect(pack.questions[0].scoringRule?.sourceRef).toBe('urn:sha256:'+digest+'#q=1')
+ await expect(parse({...paper,file:'sha256_incomplete'})).rejects.toThrow()
+})
