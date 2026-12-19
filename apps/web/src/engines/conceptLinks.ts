@@ -4,15 +4,26 @@ import {terms,scanStem} from './stemLinks'
 import {hash} from './privateBook'
 
 const aliases=[
+ '粒線體dna|粒線體去氧核糖核酸|mitochondrial dna|mtdna',
+ 'dna連接酶|dna ligase|dna接合酶','dna聚合酶|dna polymerase|dna多聚酶',
+ '限制酶|限制性內切酶|restriction endonuclease|restriction enzyme',
+ '核小體|nucleosome|nucleosomes','拓撲異構酶|拓樸異構酶|topoisomerase',
+ 'dna甲基化|dna methylation','dna超螺旋|dna supercoiling',
+ '常染色質|真染色質|euchromatin','綠色螢光蛋白|green fluorescent protein',
+ 'pcr|聚合酶連鎖反應|聚合酵素鏈鎖反應|polymerase chain reaction',
+ 'sanger定序|桑格定序|sanger sequencing|chain termination sequencing',
+ 'dna變性|dna denaturation','dna損傷|dna damage','質體載體|plasmid vector',
+ '糖苷鍵|糖苷結合|glycosidic bond','鹼基配對|base pairing',
+ '基因治療|gene therapy','基因編輯|gene editing|genome editing',
  '環腺苷酸|cyclic amp|camp','胰島素受體|insulin receptor','核受體|nuclear receptor',
  '脂蛋白|lipoprotein','致癌基因|oncogene','血清素|serotonin','心磷脂|cardiolipin',
- '粗糙內質網|rough endoplasmic reticulum','染色質|chromatin','核小體|nucleosome',
+ '粗糙內質網|rough endoplasmic reticulum','染色質|chromatin',
  '氧化壓力|oxidative stress','次級主動運輸|secondary active transport','膜蛋白|membrane protein',
  '囊性纖維化|cystic fibrosis','高雪氏症|gaucher disease','視紫質|rhodopsin',
  '青黴素|penicillin','細胞色素p450|cytochrome p450|cytochrome p-450',
  '電子傳遞鏈|electron transport chain','去胺反應|deamination','端粒酶|telomerase',
  '端粒|telomere','內含子|intron','核苷酸|nucleotide','細胞凋亡|apoptosis',
- '組織相容性複合體|major histocompatibility complex','限制酶|restriction enzyme',
+ '組織相容性複合體|major histocompatibility complex',
  '脂質體|liposome','蛋白激酶|protein kinase','g蛋白|g protein',
  '葡萄糖轉運蛋白|glucose transporter','酵母人工染色體|yeast artificial chromosome'
 ].map(row=>row.split('|'))
@@ -24,10 +35,24 @@ export function bilingual(points:KnowledgePoint[]){
  })
 }
 // Compare short, stem-only contexts. Ignore frequent exam boilerplate and never index answers.
+// Share semantic features across languages, with word boundaries for Latin terms.
+const concepts=aliases.map(group=>({
+ label:group[0],patterns:group.map(v=>new RegExp('(?<![a-z0-9])'+v.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g,'\\$&')+'(?![a-z0-9])'))
+}))
 function tokens(text:string){
- const words=normal(text).replace(/下列|何者|有關|敘述|關於|何種|正確|錯誤|which|following|what|with|from|that|these/g,' ')
+ let canonical=normal(text)
+ const found=new Set<string>()
+ for(const c of concepts){
+  for(const re of c.patterns){
+   if(!re.test(canonical))continue
+   found.add(c.label)
+   canonical=canonical.replace(re,' ')
+  }
+ }
+ const words=canonical.replace(/下列|何者|有關|敘述|關於|何種|正確|錯誤|which|following|what|with|from|that|these/g,' ')
  const result=new Set(words.match(/[a-z][a-z0-9-]{3,}/g)||[])
  for(const z of words.match(/[\u3400-\u9fff]{3,}/g)||[])for(let i=2;i<z.length;i++)result.add(z.slice(i-2,i+1))
+ for(const label of found)result.add(label)
  return result
 }
 export function contextModel(examples:Question[]){
@@ -61,7 +86,7 @@ export async function candidates(bank:Question[],points:KnowledgePoint[],owner:s
  const references=bank.filter(q=>q.sourceCategory==='school_past')
  const dict=terms(bilingual(points))
  const infer=contextModel(references)
- const version=await hash(JSON.stringify([1,dict.map(t=>[t.id,t.term]),references.map(q=>[q.knowledgePointIds,q.stem])]))
+ const version=await hash(JSON.stringify([2,aliases,dict.map(t=>[t.id,t.term]),references.map(q=>[q.knowledgePointIds,q.stem])]))
  const output:Row[]=[]
  let reused=0
  for(let i=0;i<targets.length;i+=40){

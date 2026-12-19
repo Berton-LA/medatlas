@@ -189,6 +189,21 @@ async function pace(c,mode){
  const s=await store.get(['selectedCourses','scheduleMode','halted'])
  if(s.halted||s.scheduleMode!==mode||!s.selectedCourses.some(x=>x.id===c.id))throw Error('paused')
 }
+// Persist only allowlisted diagnostics, never raw browser errors or URLs.
+function failureReason(phase,error){
+ const message=error?.message
+ const known=new Map([
+  ['invalid','追蹤代號無效'],['empty','清單沒有可辨識的教材'],
+  ['list-format','清單頁格式不符'],['excluded','不是可讀取的教材頁'],
+  ['paused','排程或追蹤設定已變更'],['timeout','檔案尚未完成'],
+  ['平台逾時','頁面載入逾時'],['請重新選擇教材清單','清單網址不符'],
+  ['Worker 未確認，請檢查本機助手或檔案','本機助手未確認'],
+  ['下載中斷、檔案不存在或大小不符','檔案完整性驗證失敗']
+ ])
+ const reason=known.get(message)||(/Receiving end does not exist|Could not establish connection/i.test(message)?'頁面助手未連線':
+ /No tab with id|tab was closed/i.test(message)?'分頁已關閉':'未預期的錯誤')
+ return phase+' · '+reason+'，已停排程'
+}
 let busy=false
 async function sync(reason){
  if(busy)return {ok:false,message:'已有工作執行中'}
@@ -220,14 +235,16 @@ async function sync(reason){
   const summary=[]
   for(const c of [selectedCourses[cursor%selectedCourses.length]]){
    const counts={new:0,updated:0,unchanged:0,viewOnly:0}
-   let current=''
+   let phase='取得清單'
    try{
     if(!/^[a-zA-Z0-9_-]{1,96}$/.test(c.id))throw Error('invalid')
     const list=await scan(c.materialsPageUrl)
     if(list?.status==='blocked')throw Error('blocked')
     if(list?.status==='auth_required')throw Error('auth')
-    if(list?.status!=='list'||!list.items.length)throw Error('empty')
+    if(list?.status!=='list'||!Array.isArray(list.items))throw Error('list-format')
+    if(!list.items.length)throw Error('empty')
     await updateCourseState(c.id,{status:'discovered',lastScanAt:stamp(),itemCount:list.items.length,lastError:null})
+    phase='比對增量'
     let left=0,used=0
     for(const entry of list.items.sort(materialOrder)){
      const cache='seen:'+c.id+':'+entry.safePageUrl
@@ -235,7 +252,7 @@ async function sync(reason){
      if(unchanged(prev,entry))continue
      if(used++>=1){left++;continue}
      if(!(await store.get('selectedCourses')).selectedCourses.some(x=>x.id===c.id))break
-     current=entry.title
+     phase='取得教材頁'
      await pace(c,scheduleMode)
      const detail=await scan(entry.safePageUrl)
      if(detail?.status==='blocked')throw Error('blocked')
@@ -248,6 +265,7 @@ async function sync(reason){
      const remaining=tasks.filter(t=>!done.includes(t.itemId))
      for(const t of remaining.slice(0,1)){
       if(!t.viewOnly)await pace(c,scheduleMode)
+      phase=t.viewOnly?'登記觀看連結':'下載及匯入'
       const r=await collect(c,{...entry,...t,last:remaining.length===1,duration:detail.duration,semester:c.semester})
       if(!r)throw Error('timeout')
       await store.set({[doneKey]:{title:entry.title,updated:entry.updated,ids:[...done,t.itemId]}})
@@ -264,7 +282,7 @@ async function sync(reason){
    }catch(e){
     await halt()
     const status=e.message==='auth'?'auth_required':'failed'
-    await updateCourseState(c.id,{status,counts,lastRunAt:stamp(),lastError:e.message==='blocked'?'平台異常或限流，已停排程':status==='auth_required'?'請重新登入':current+' · 未完成，請核對下載及助手'})
+    await updateCourseState(c.id,{status,counts,lastRunAt:stamp(),lastError:e.message==='blocked'?'平台異常或限流，已停排程':status==='auth_required'?'請重新登入':failureReason(phase,e)})
     summary.push({id:c.id,status})
     break
    }

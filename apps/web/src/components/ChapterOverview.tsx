@@ -1,3 +1,4 @@
+import {chapterText} from '../engines/chapterText'
 import {useState} from 'react'
 import type {Passage} from '../engines/privateBook'
 
@@ -5,11 +6,20 @@ export function ChapterOverview({parts,jump}:{parts:Passage[];jump:(n:number)=>v
  const [view,choose]=useState(0)
  const [open,expand]=useState(false)
  const ready=parts.filter(p=>p.lesson?.draft).length
+ function download(){
+  const url=URL.createObjectURL(new Blob(['\uFEFF',chapterText(parts)],{type:'text/plain;charset=utf-8'}))
+  const a=document.createElement('a')
+  a.href=url
+  a.download='MedAtlas-全章草稿.txt'
+  a.click()
+  setTimeout(()=>URL.revokeObjectURL(url),30000)
+ }
  return <details onToggle={event=>expand(event.currentTarget.open)}>
   <summary>全章閱讀與回想 · 已編寫 {ready} / {parts.length} 段</summary>
   {open&&<>
    <div className="ma-filters">{['全章正文','名詞對照','主動回想','待核對'].map((v,i)=>
-    <button key={v} aria-pressed={view===i} onClick={()=>choose(i)}>{v}</button>)}</div>
+    <button key={v} aria-pressed={view===i} onClick={()=>choose(i)}>{v}</button>)}
+    <button onClick={download} disabled={!parts.length}>下載全章草稿與來源</button></div>
    <p>依教材順序列出已生成段落。無草稿時可回到該段查看來源。OCR 文字與 AI 草稿均須核對。</p>
    {view===3&&parts.every(p=>p.verified)&&<p>目前沒有待核對段落。</p>}
    {parts.map((p,i)=>{
