@@ -14,7 +14,7 @@ export async function extract(file:File,signal?:AbortSignal,ocr?:{owner:string;p
   const data=JSON.parse(new TextDecoder().decode(bytes))
   if(data?.format!=='medatlas-ocr-v1'||typeof data.title!=='string'||!data.title.trim()||
      !/^[a-f0-9]{64}$/.test(data.version)||!Array.isArray(data.pages)||!data.pages.length||data.pages.length>5000)throw Error('頁面索引格式不符')
-  const output:{text:string;ref:Origin}[]=[]
+  const output:{text:string;ref:Origin;draft?:ShortLesson["draft"]}[]=[]
   for(const [i,row] of data.pages.entries()){
    if(row?.page!==i+1||typeof row.text!=='string'||!['text','review','ocr'].includes(row.status))throw Error('頁碼或來源不完整')
    const at='頁 '+row.page
@@ -22,7 +22,15 @@ export async function extract(file:File,signal?:AbortSignal,ocr?:{owner:string;p
       at:at+(row.status==='text'?'':' · OCR 待核對'),machine:row.status!=='text'}
    const text=row.text.trim()
    if(!text||row.status==='review')output.push({text:'〔待判讀圖片／OCR〕'+at+' '+text,ref})
-   else for(let start=0;start<text.length;start+=2200)output.push({text:text.slice(start,start+2200),ref})
+   else if(row.draft){
+     const {guide,body,term,quote,recall}=row.draft
+     const compact=(s:string)=>s.trim().replace(/\s+/g,' ')
+     if(text.length>2200||row.digest!==await hash(text)||
+        ![guide,body,quote,recall].every(x=>typeof x==='string'&&x.trim()&&x.length<=800)||
+        typeof term!=='string'||term.length>80||quote.trim().length<12||
+        !compact(text).includes(compact(quote)))throw Error('草稿來源或引文不符，第 '+row.page+' 頁')
+     output.push({text,ref,draft:{guide,body,term,quote,recall}})
+    }else for(let start=0;start<text.length;start+=2200)output.push({text:text.slice(start,start+2200),ref})
   }
   return output
  }
@@ -76,7 +84,7 @@ export async function extract(file:File,signal?:AbortSignal,ocr?:{owner:string;p
  }
  return rows.map(r=>({text:r.text,ref:{title:file.name,version,material:'file-'+version,at:r.at}}))
 }
-export async function compose(input:{text:string;ref:Origin}[],previous:Passage[]=[],signal?:AbortSignal,progress?:(i:number)=>void){
+export async function compose(input:{text:string;ref:Origin;draft?:ShortLesson["draft"]}[],previous:Passage[]=[],signal?:AbortSignal,progress?:(i:number)=>void){
  const old=new Map(previous.map(p=>[p.original,p])),out=new Map<string,Passage>()
  for(const [i,row] of input.entries()){
   signal?.throwIfAborted()
@@ -89,8 +97,10 @@ export async function compose(input:{text:string;ref:Origin}[],previous:Passage[
    continue
   }
   const before=old.get(original)
-  out.set(original,{id:before?.id||await hash(original),original,refs:[row.ref],note:before?.note||'',...(before?.correction?{correction:before.correction}:{}),verified:false})
+  const sameSource=before?.refs.some(r=>r.material===row.ref.material&&r.version===row.ref.version&&r.at===row.ref.at)
+  const lesson=sameSource&&before?.lesson?before.lesson:row.draft?{draft:row.draft}:undefined
+  out.set(original,{...(lesson?{lesson}:{}),id:before?.id||await hash(original),original,refs:[row.ref],note:before?.note||'',...(before?.correction?{correction:before.correction}:{}),verified:false})
  }
  if(!out.size)throw Error('沒有可用文字，請核對索引或 OCR')
- return [...out.values()].map(p=>({...p,verified:!!old.get(p.original)?.verified&&JSON.stringify(old.get(p.original)?.refs)===JSON.stringify(p.refs)}))
+ return [...out.values()].map(p=>({...p,verified:p.lesson===old.get(p.original)?.lesson&&!!old.get(p.original)?.verified&&JSON.stringify(old.get(p.original)?.refs)===JSON.stringify(p.refs)}))
 }
