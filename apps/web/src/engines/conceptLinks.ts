@@ -88,7 +88,8 @@ export async function distributional(bank:Question[],signal:AbortSignal){
   docs.push({q,words})
   for(const t of words)df.set(t,(df.get(t)||0)+1)
  }
- const eligible=(t:string)=>df.get(t)!>=2&&df.get(t)!<=docs.length*.15
+ const generic=new Set('cell cells human plasma blood following correct incorrect statement statements protein proteins function during false true about these most which molecular structure would best found normal related'.split(' '))
+ const eligible=(t:string)=>!generic.has(t)&&df.get(t)!>=2&&df.get(t)!<=docs.length*.15
  const pairs=new Map<string,Vector>()
  for(const [i,d] of docs.entries()){
   if(i%180===0){signal.throwIfAborted();await new Promise(r=>setTimeout(r,0))}
@@ -113,19 +114,26 @@ export async function distributional(bank:Question[],signal:AbortSignal){
  }
  const byId=new Map(docs.map(d=>[d.q.id,d.words]))
  const examples=docs.filter(d=>d.q.sourceCategory==='school_past'&&d.q.knowledgePointIds.length===1)
-  .map(d=>({id:d.q.knowledgePointIds[0],v:encode(d.words)}))
+  .map(d=>({id:d.q.knowledgePointIds[0],v:encode(d.words),words:d.words}))
  return (id:string):Hit[]=>{
-  const v=encode(byId.get(id)||[])
+  const words=byId.get(id)||[]
+  const v=encode(words)
   if(v.size<4)return []
   const best=new Map<string,Hit>()
   for(const e of examples){
-   let score=0,n=0,term='',peak=0
+   // A single ambiguous word can dominate all neighbour dimensions.
+   // Require two non-overlapping lexical anchors in the actual stems.
+   const anchors=e.words.filter(t=>words.includes(t)&&pairs.get(t)?.size)
+   const independent=anchors.some((a,i)=>anchors.slice(i+1).some(b=>
+    !a.includes(b)&&!b.includes(a)&&(!/[\u3400-\u9fff]/.test(a)||![...b].some(ch=>a.includes(ch)))))
+   if(!independent)continue
+   let score=0,n=0,peak=0
    for(const [word,x] of e.v){
     const product=x*(v.get(word)||0)
     if(product>0){score+=product;n++}
-    if(product>peak){term=word;peak=product}
+    peak=Math.max(peak,product)
    }
-   if(n>=4&&score>=.60&&score>(best.get(e.id)?.score||0))best.set(e.id,{id:e.id,term,score,vector:true})
+   if(n>=4&&peak<score*.6&&score>=.70&&score>(best.get(e.id)?.score||0))best.set(e.id,{id:e.id,term:anchors[0],score,vector:true})
   }
   const ranked=[...best.values()].sort((a,b)=>b.score!-a.score!)
   return ranked.length&&ranked[0].score!-(ranked[1]?.score||0)>=.08?[ranked[0]]:[]
@@ -142,7 +150,7 @@ export async function candidates(bank:Question[],points:KnowledgePoint[],owner:s
  const infer=contextModel(references)
  let vector:Awaited<ReturnType<typeof distributional>>|undefined
  const corpus=await hash(JSON.stringify(targets.map(q=>[q.id,q.stem])))
- const version=await hash(JSON.stringify([3,corpus,aliases,dict.map(t=>[t.id,t.term]),references.map(q=>[q.knowledgePointIds,q.stem])]))
+ const version=await hash(JSON.stringify([4,corpus,aliases,dict.map(t=>[t.id,t.term]),references.map(q=>[q.knowledgePointIds,q.stem])]))
  const output:Row[]=[]
  let reused=0
  for(let i=0;i<targets.length;i+=40){
