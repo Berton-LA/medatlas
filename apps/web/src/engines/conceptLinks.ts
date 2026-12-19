@@ -1,0 +1,85 @@
+import Dexie from 'dexie'
+import type {Question,KnowledgePoint} from '../types/models'
+import {terms,scanStem} from './stemLinks'
+import {hash} from './privateBook'
+
+const aliases=[
+ '環腺苷酸|cyclic amp|camp','胰島素受體|insulin receptor','核受體|nuclear receptor',
+ '脂蛋白|lipoprotein','致癌基因|oncogene','血清素|serotonin','心磷脂|cardiolipin',
+ '粗糙內質網|rough endoplasmic reticulum','染色質|chromatin','核小體|nucleosome',
+ '氧化壓力|oxidative stress','次級主動運輸|secondary active transport','膜蛋白|membrane protein',
+ '囊性纖維化|cystic fibrosis','高雪氏症|gaucher disease','視紫質|rhodopsin',
+ '青黴素|penicillin','細胞色素p450|cytochrome p450|cytochrome p-450',
+ '電子傳遞鏈|electron transport chain','去胺反應|deamination','端粒酶|telomerase',
+ '端粒|telomere','內含子|intron','核苷酸|nucleotide','細胞凋亡|apoptosis',
+ '組織相容性複合體|major histocompatibility complex','限制酶|restriction enzyme',
+ '脂質體|liposome','蛋白激酶|protein kinase','g蛋白|g protein',
+ '葡萄糖轉運蛋白|glucose transporter','酵母人工染色體|yeast artificial chromosome'
+].map(row=>row.split('|'))
+const normal=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim()
+export function bilingual(points:KnowledgePoint[]){
+ return points.map(p=>{
+  const names=[p.titleZh,p.titleEn,...(p.keyTermsEn||[])].filter(Boolean).map(normal)
+  return {...p,keyTermsEn:[...new Set([...names,...aliases.filter(a=>a.some(n=>names.includes(n))).flat()])]}
+ })
+}
+// Compare short, stem-only contexts. Ignore frequent exam boilerplate and never index answers.
+function tokens(text:string){
+ const words=normal(text).replace(/下列|何者|有關|敘述|關於|何種|正確|錯誤|which|following|what|with|from|that|these/g,' ')
+ const result=new Set(words.match(/[a-z][a-z0-9-]{3,}/g)||[])
+ for(const z of words.match(/[\u3400-\u9fff]{3,}/g)||[])for(let i=2;i<z.length;i++)result.add(z.slice(i-2,i+1))
+ return result
+}
+export function contextModel(examples:Question[]){
+ const docs=examples.filter(q=>q.sourceCategory==='school_past'&&q.knowledgePointIds.length===1)
+  .map(q=>({id:q.knowledgePointIds[0],features:tokens(q.stem)}))
+ const df=new Map<string,number>()
+ for(const doc of docs)for(const word of doc.features)df.set(word,(df.get(word)||0)+1)
+ const weight=(w:string)=>Math.log(1+(docs.length+1)/(1+(df.get(w)||0)))**2
+ const norm=(v:Set<string>)=>Math.sqrt([...v].reduce((s,w)=>s+weight(w),0))
+ const index=docs.map(d=>({...d,size:norm(d.features)}))
+ return (stem:string)=>{
+  const v=tokens(stem),size=norm(v)
+  const scores=new Map<string,{id:string;term:string;score:number}>()
+  for(const d of index){
+   const shared=[...d.features].filter(w=>v.has(w))
+   if(shared.length<2||!shared.some(w=>w.length>=5||/[\u3400-\u9fff]/.test(w)))continue
+   const score=shared.reduce((s,w)=>s+weight(w),0)/(size*d.size)
+   if(score>=.53&&score>(scores.get(d.id)?.score||0))
+    scores.set(d.id,{id:d.id,term:shared.sort((a,b)=>weight(b)-weight(a))[0],score})
+  }
+  return [...scores.values()].sort((a,b)=>b.score-a.score).slice(0,2)
+ }
+}
+type Hit={id:string;term:string;score?:number}
+type Row={qid:string;matches:Hit[]}
+const cache=new Dexie('ma-stem-candidates-v1')
+cache.version(1).stores({batches:'[owner+digest]'})
+const table=cache.table<{owner:string;digest:string;rows:Row[]},[string,string] >('batches')
+export async function candidates(bank:Question[],points:KnowledgePoint[],owner:string,signal:AbortSignal,progress:(n:number)=>void){
+ const targets=bank.filter(q=>q.sourceCategory==='moex_official'&&!q.knowledgePointIds.length)
+ const references=bank.filter(q=>q.sourceCategory==='school_past')
+ const dict=terms(bilingual(points))
+ const infer=contextModel(references)
+ const version=await hash(JSON.stringify([1,dict.map(t=>[t.id,t.term]),references.map(q=>[q.knowledgePointIds,q.stem])]))
+ const output:Row[]=[]
+ let reused=0
+ for(let i=0;i<targets.length;i+=40){
+  progress(i)
+  await new Promise(r=>setTimeout(r,0))
+  signal.throwIfAborted()
+  const block=targets.slice(i,i+40)
+  const digest=await hash(version+JSON.stringify(block.map(q=>[q.id,q.stem])))
+  const saved=await table.get([owner,digest])
+  if(saved){output.push(...saved.rows);reused+=block.length;continue}
+  const rows:Row[]=[]
+  for(const q of block){
+   const direct=scanStem(normal(q.stem),dict)
+   const matches=[...direct,...infer(q.stem).filter(t=>!direct.some(x=>x.id===t.id))]
+   if(matches.length)rows.push({qid:q.id,matches})
+  }
+  await table.put({owner,digest,rows})
+  output.push(...rows)
+ }
+ return {output,reused,total:targets.length}
+}

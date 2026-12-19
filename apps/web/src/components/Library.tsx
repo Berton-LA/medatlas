@@ -1,3 +1,4 @@
+import {ChapterOverview} from './ChapterOverview'
 import {StemLinks} from './StemLinks'
 import {ChevronDown,FolderSync} from 'lucide-react'
 import {ExamTransfer,rememberPack} from './ExamTransfer'
@@ -48,6 +49,7 @@ function Quiz({q,ctx}:{q:Question;ctx:UnitProps}){
 }
 export function Library({ctx}:{ctx:UnitProps}){
  const account=owner()
+ const [ocr,enableOcr]=useState(true)
  const [history,load]=useState<Book[]>([]),[files,select]=useState<File[]>([]),[ids,pick]=useState<string[]>([])
  const [title,name]=useState(''),[parts,set]=useState<Passage[]>([]),[i,go]=useState(0),[msg,say]=useState('')
  const [job,run]=useState<AbortController>(),[mode,read]=useState(0),[term,search]=useState('')
@@ -139,7 +141,7 @@ export function Library({ctx}:{ctx:UnitProps}){
    const input:{text:string;ref:Origin}[]=[]
    for(const f of files){
     say('讀取 '+f.name);ctrl.signal.throwIfAborted()
-    const rows=await extract(f,ctrl.signal)
+    const rows=await extract(f,ctrl.signal,ocr?{owner:account,progress:(n,total)=>say('本機 OCR · '+n+' / '+total+' 頁，已辨識頁面可續用')}:undefined)
     if(!rows.some(r=>r.text.trim()))throw Error(f.name+' 無可用文字')
     input.push(...rows)
    }
@@ -152,7 +154,7 @@ export function Library({ctx}:{ctx:UnitProps}){
    const next=await compose(input,parts,ctrl.signal,n=>say('整理 '+n+' / '+input.length))
    ctrl.signal.throwIfAborted()
    set(next);go(0);search('');if(!title.trim())name(input[0].ref.title)
-   say('草稿已建立 · '+next.length+' 段，待判讀 '+next.filter(p=>p.original.startsWith('〔待判讀')).length+' 段，原文摘錄待人工核對')
+   say('草稿已建立 · '+next.length+' 段，OCR '+next.filter(p=>p.refs.some(r=>r.machine&&r.page)).length+' 段，待判讀 '+next.filter(p=>p.original.startsWith('〔待判讀')).length+' 段，原文摘錄待人工核對')
   }catch(e){say(ctrl.signal.aborted?'已取消，保留原稿':String(e))}finally{run(undefined)}
  }
  async function teach(action:'LESSON_WRITE'|'LESSON_OPEN'|'LESSON_READ',batch=false){
@@ -161,6 +163,7 @@ export function Library({ctx}:{ctx:UnitProps}){
   if(!id)return say('請從 Windows 同步助手開啟自動教材中心並同意本機接收')
   const ctrl=new AbortController()
   run(ctrl)
+  const checkpoint=crypto.randomUUID()
   const version=[...parts]
   let count=0,failed=0
   const start=performance.now()
@@ -182,6 +185,7 @@ export function Library({ctx}:{ctx:UnitProps}){
     if(!lesson?.draft||owner()!==account)throw Error('未取得此版本的課堂或草稿')
     version[n]={...p,verified:false,lesson:{...p.lesson,...lesson,draft:p.lesson?.draft||lesson.draft}}
     count++;set([...version])
+    if(batch&&owner()===account)await books.put({id:checkpoint,title:(title.trim()||r.title)+' · 自動暫存',account,time:Date.now(),parts:version})
    }
    say((ctrl.signal.aborted?'已停止':'本輪結束')+' · 本機完成 '+count+' 段，失敗 '+failed+' 段，耗時 '+Math.round((performance.now()-start)/1000)+' 秒，請核對並另存私人版本')
   }catch{say(action==='LESSON_READ'?'未能讀回這一段的課堂。請確認已在本機以相同帳號建立短課，並檢查 OpenMAIC 連線。':'已保留完成的 '+count+' 段。請核對同步助手、Ollama 與 OpenMAIC 連線，再繼續。')}finally{run(undefined)}
@@ -210,7 +214,8 @@ export function Library({ctx}:{ctx:UnitProps}){
  <h2>私人電子書庫</h2><small>預設存在這台裝置的目前瀏覽器。請只使用可另存的授權教材。原文摘錄在本機產生。</small>
  <details open={history.length===0}><summary>從教材建立或更新章節</summary>
  <p>重新整理將用本次選取的完整來源取代草稿，保留相同段落註記。請先儲存未完成的版本。</p>
- <input style={{maxWidth:'100%'}} type="file" multiple accept=".pdf,.txt,.md,.markdown,.docx,.vtt,.srt" onChange={e=>select(Array.from(e.target.files||[]))}/>
+ <div className="ma-filters"><label><input type="checkbox" checked={ocr} onChange={e=>enableOcr(e.target.checked)}/>圖片型 PDF 使用本機中英文 OCR（也可選取 Windows .maocr 逐頁索引）</label></div>
+ <input style={{maxWidth:'100%'}} type="file" multiple accept=".maocr,.pdf,.txt,.md,.markdown,.docx,.vtt,.srt" onChange={e=>select(Array.from(e.target.files||[]))}/>
  <p>文字、Markdown、DOCX、VTT、SRT。PDF、PPTX 與 OCR 請選取已有逐頁索引的教材。</p>
  {available.map(m=><div key={m.id}><label><input type="checkbox" checked={ids.includes(m.id)} onChange={e=>pick(e.target.checked?[...ids,m.id]:ids.filter(k=>k!==m.id))}/>{m.title}</label></div>)}
  <button disabled={!!job||!(files.length+ids.length)} onClick={()=>void build()}>從選取來源生成</button>{job&&<button onClick={()=>job.abort()}>取消</button>}</details>
@@ -230,7 +235,7 @@ export function Library({ctx}:{ctx:UnitProps}){
  <label>章名 <input value={title} onChange={e=>name(e.target.value)}/></label>
  <div className="chooser"><button disabled={!title.trim()} onClick={()=>void publish()}>儲存私人版本</button><button onClick={download}>下載離線文字</button></div>
  {old&&<small>相對載入版本，新增 {parts.filter(p=>!old.parts.some(x=>x.id===p.id)).length} 段，移除 {old.parts.filter(p=>!parts.some(x=>x.id===p.id)).length} 段</small>}
- <div className="chooser">{['詳細原文','核心首句','衝刺註記','極速回憶'].map((m,n)=><button key={m} aria-pressed={n===mode} onClick={()=>read(n)}>{m}</button>)}</div>
+ <ChapterOverview parts={parts} jump={go}/><div className="chooser">{['詳細原文','核心首句','衝刺註記','極速回憶'].map((m,n)=><button key={m} aria-pressed={n===mode} onClick={()=>read(n)}>{m}</button>)}</div>
  {study.guide.length>0&&<details><summary>課前導讀 · 逐頁原文提要</summary>{study.guide.map(g=><p key={g.index}><button onClick={()=>{go(g.index);read(0)}}>{parts[g.index].refs[0].at} · {g.heading}</button></p>)}</details>}
  {study.cards.length>0&&<details><summary>原文詞卡 · 主動回憶</summary><p>依出現段數選取，僅代表章內重複，不代表考頻或教師強調。</p>
  {study.cards.map(c=><details key={c.word}><summary>{c.word} · 在哪個脈絡出現？</summary>
@@ -250,7 +255,7 @@ export function Library({ctx}:{ctx:UnitProps}){
  <label><input type="checkbox" checked={part.verified} onChange={e=>edit({verified:e.target.checked})}/>已人工核對</label>
  <div className="chooser"><button disabled={!i} onClick={()=>{go(i-1);search('')}}>上一段</button><span>{i+1} / {parts.length}</span><button disabled={i===parts.length-1} onClick={()=>{go(i+1);search('')}}>下一段</button></div>
  <details className="ma-lesson"><summary>本機 AI 教科書與 OpenMAIC</summary>
- <p>僅在 Windows 本機以原文編寫。單段 80–2400 字，全章依序處理並略過已有草稿及超出長度的段落。生成內容須人工核對，儲存後可選擇同步。</p>
+ <p>僅在 Windows 本機以原文編寫。單段 80–2400 字，全章依序處理並略過已有草稿及超出長度的段落。每完成一段即更新本輪獨立暫存，可從離線版本重新開啟並繼續。生成內容須人工核對。</p>
  <div className="chooser">
  <button onClick={()=>void teach('LESSON_WRITE',true)}>自動編寫本章</button>
  <button onClick={()=>void teach('LESSON_OPEN',true)}>依序建立分節課堂</button>

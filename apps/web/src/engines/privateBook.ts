@@ -7,11 +7,29 @@ export async function hash(s:string|ArrayBuffer){
  const bytes=typeof s==='string'?new TextEncoder().encode(s):s
  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('')
 }
-export async function extract(file:File,signal?:AbortSignal){
+export async function extract(file:File,signal?:AbortSignal,ocr?:{owner:string;progress:(page:number,total:number)=>void}){
  const bytes=await file.arrayBuffer(),version=await hash(bytes)
+ if(/\.maocr$/i.test(file.name)){
+  if(bytes.byteLength>16000000)throw Error('索引過大，請分章匯入')
+  const data=JSON.parse(new TextDecoder().decode(bytes))
+  if(data?.format!=='medatlas-ocr-v1'||typeof data.title!=='string'||!data.title.trim()||
+     !/^[a-f0-9]{64}$/.test(data.version)||!Array.isArray(data.pages)||!data.pages.length||data.pages.length>5000)throw Error('頁面索引格式不符')
+  const output:{text:string;ref:Origin}[]=[]
+  for(const [i,row] of data.pages.entries()){
+   if(row?.page!==i+1||typeof row.text!=='string'||!['text','review','ocr'].includes(row.status))throw Error('頁碼或來源不完整')
+   const at='頁 '+row.page
+   const ref={page:row.page,title:data.title,version:data.version,material:'file-'+data.version,
+      at:at+(row.status==='text'?'':' · OCR 待核對'),machine:row.status!=='text'}
+   const text=row.text.trim()
+   if(!text||row.status==='review')output.push({text:'〔待判讀圖片／OCR〕'+at+' '+text,ref})
+   else for(let start=0;start<text.length;start+=2200)output.push({text:text.slice(start,start+2200),ref})
+  }
+  return output
+ }
  if(/\.pdf$/i.test(file.name)){
   const pdf=await import('pdfjs-dist')
   pdf.GlobalWorkerOptions.workerSrc=new URL('pdfjs-dist/build/pdf.worker.min.mjs',import.meta.url).toString()
+  const reader=ocr?new (await import('./pageOcr')).PageOcr():undefined
   const task=pdf.getDocument({data:bytes})
   try{
    const doc=await task.promise
@@ -24,14 +42,18 @@ export async function extract(file:File,signal?:AbortSignal){
     const at='頁 '+page
     const ref={material:'file-'+version,version,title:file.name,at,page}
     if(text.length<40){
-     pages.push({text:'〔待判讀圖片／OCR〕'+at+' '+text,ref})
+     ocr?.progress(page,doc.numPages)
+     const detected=ocr&&reader?await reader.read(ocr.owner,version,sheet,signal).catch(()=>{signal?.throwIfAborted();return ''}):''
+     if(detected){
+      for(let start=0;start<detected.length;start+=2200)pages.push({text:detected.slice(start,start+2200),ref:{...ref,at:at+' · OCR 待核對',machine:true}})
+     }else pages.push({text:'〔待判讀圖片／OCR〕'+at+' '+text,ref})
     }else{
      for(let start=0;start<text.length;start+=2200)pages.push({text:text.slice(start,start+2200),ref})
     }
     sheet.cleanup()
    }
    return pages
-  }finally{await task.destroy()}
+  }finally{await reader?.close();await task.destroy()}
  }
  const rows:{at:string;text:string}[]=[]
  if(/\.docx$/i.test(file.name)){
