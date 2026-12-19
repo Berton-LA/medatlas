@@ -3,13 +3,13 @@ import {readFileSync} from 'node:fs'
 import vm from 'node:vm'
 import test from 'node:test'
 const source=readFileSync(new URL('background.js',import.meta.url),'utf8').replace("import './capture.js'",'')
-function setup(){
+function setup(onLine=true){
  const state={},events={addListener(){}}
  const chrome={runtime:{onMessage:events,onInstalled:events,onStartup:events,onMessageExternal:events},
  alarms:{onAlarm:events},downloads:{onChanged:events},storage:{local:{
  get:async()=>state,set:async data=>Object.assign(state,data),remove:async k=>delete state[k]
  }}}
- const api=vm.runInNewContext(source+';({failureReason,materialOrder,finish,validDownload,nextTaipeiTimeMs,sync,unchanged})',{chrome,URL,setTimeout:fn=>fn()})
+ const api=vm.runInNewContext(source+';({failureReason,materialOrder,finish,validDownload,nextTaipeiTimeMs,sync,unchanged})',{chrome,navigator:{onLine},URL,setTimeout:fn=>fn()})
  return {api,state,chrome}
 }
 const d={state:'complete',exists:true,fileSize:16,bytesReceived:16,filename:'a.pdf'}
@@ -79,4 +79,25 @@ test('scan failures distinguish empty lists and unavailable content scripts with
  assert.match(reason('Receiving end does not exist.'),/未連線/)
  assert.match(reason('list-format'),/格式不符/)
  assert.equal(reason('https://private.invalid/path'),'取得清單 · 未預期的錯誤，已停排程')
+})
+
+test('offline or overdue alarms skip network and preserve cursor, receipt and stop latch',async()=>{
+ for(const online of [true,false]){
+  const {api,state,chrome}=setup(online)
+  Object.assign(state,{selectedCourses:[{id:'course'}],scheduleMode:'low',courseStates:{course:{left:104,lastRunAt:'previous'}}})
+  let calls=0
+  chrome.tabs={create:()=>{calls++}}
+  const result=await api.sync('alarm',Date.now()-(online?7200000:0))
+  assert.match(result.message,online?/延遲/:/離線/)
+  assert.equal(calls,0)
+  assert.equal(state.courseStates.course.left,104)
+  assert.equal(state.courseStates.course.lastRunAt,'previous')
+  assert.equal(state.lastAttempt,undefined)
+  assert.equal(state.cursor,undefined)
+  assert.equal(state.scheduleMode,'low')
+  state.halted=true
+  await api.sync('alarm',Date.now())
+  assert.equal(state.halted,true)
+  assert.equal(calls,0)
+ }
 })

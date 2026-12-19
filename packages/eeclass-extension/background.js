@@ -205,7 +205,7 @@ function failureReason(phase,error){
  return phase+' · '+reason+'，已停排程'
 }
 let busy=false
-async function sync(reason){
+async function sync(reason,scheduledTime){
  if(busy)return {ok:false,message:'已有工作執行中'}
  busy=true
  try{
@@ -230,6 +230,16 @@ async function sync(reason){
   if(pendingJob)return {ok:true,message:'本機驗證完成'}
   if(reason==='resume'||!selectedCourses.length)return {ok:true,message:'無待恢復項目'}
   if(Date.now()-lastAttempt<6*3600000)return {ok:false,message:'兩次同步至少相隔 6 小時'}
+  // Do not catch up overdue alarms on wake. No probes, online listeners or retry timers.
+  const offline=globalThis.navigator?.onLine===false
+  const overdue=Number.isFinite(scheduledTime)&&Date.now()-scheduledTime>30*60_000
+  if(offline||overdue){
+   const message=(offline?'裝置離線':'排程延遲超過 30 分鐘')+'，本輪未連線，未補跑'
+   const id=selectedCourses[cursor%selectedCourses.length].id
+   await updateCourseState(id,{status:'skipped',lastError:message,lastSkippedAt:stamp()})
+   await store.set({history:[{time:stamp(),reason,summary:[{id,status:'skipped',offline,overdue}]},...history].slice(0,30)})
+   return {ok:false,message}
+  }
   await worker({type:'HEALTH'})
   await store.set({lastAttempt:Date.now(),cursor:(cursor+1)%selectedCourses.length})
   const summary=[]
@@ -294,7 +304,7 @@ async function sync(reason){
 }
 chrome.runtime.onInstalled.addListener(()=>scheduleDefaultAlarms())
 chrome.runtime.onStartup.addListener(async()=>{await scheduleDefaultAlarms();await sync('startup')})
-chrome.alarms.onAlarm.addListener(a=>{if([ALARM_MORNING,ALARM_EVENING,'continue'].includes(a.name))void sync(a.name)})
+chrome.alarms.onAlarm.addListener(a=>{if([ALARM_MORNING,ALARM_EVENING,'continue'].includes(a.name))void sync(a.name,a.scheduledTime)})
 chrome.downloads.onChanged.addListener(async d=>{
  if(!d.state||busy)return
  if((await store.get('pendingJob')).pendingJob?.id===d.id)void sync('resume')
