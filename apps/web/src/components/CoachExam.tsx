@@ -69,8 +69,8 @@ export function CoachExam({sheet,device,done}:{sheet:Sheet;device:string;done:(r
  <div className="cbar numbers">{r.answers.map((v,k)=><button key={k} aria-current={k===i} aria-label={'第 '+(k+1)+' 題'} onClick={()=>update({},k)}>{k+1}{v.flag?' ★':v.selected.length?' ✓':''}</button>)}</div>
  <h3>{q.stem}</h3><Picture q={q}/>
  {q.options.map(o=><button className="opt" key={o.label} aria-pressed={a.selected.includes(o.label)} onClick={()=>update({selected:q.scoringRule.type==='any_or_combo'?toggle(a.selected,o.label):a.selected.includes(o.label)?[]:[o.label]})}>{o.label}　{o.text}</button>)}
- <div className="cbar">信心{['猜測','有印象','非常確定'].map((v,k)=><button key={v} aria-pressed={a.confidence===k+1} onClick={()=>update({confidence:a.confidence===k+1?null:(k+1) as 1|2|3})}>{v}</button>)}
- <button aria-pressed={!!a.flag} onClick={()=>update({flag:!a.flag})}>★ 稍後檢查</button>
+ <div className="cbar">信心{['猜測','有印象','非常確定'].map((v,k)=>{const lv=(k+1) as 1|2|3;const active=a.confidence===lv;return <button key={v} aria-pressed={active} onClick={()=>update({confidence:active?null:lv,isGuessed:active?false:lv===1})}>{v}</button>})}
+ <button aria-pressed={!!(a.isStarred??a.flag)} onClick={()=>{const next=!(a.isStarred??a.flag);update({flag:next,isStarred:next})}}>{(a.isStarred??a.flag)?'★ 已標星（交卷後排入確認複習）':'☆ 稍後檢查（交卷時仍標星將排入複習）'}</button>
  <button disabled={!i} onClick={()=>update({},i-1)}>上一題</button><button disabled={i===r.questions.length-1} onClick={()=>update({},i+1)}>下一題</button></div>
  </>}
  {confirm?<div className="cbar"><strong>還有 {left} 題未答，{r.answers.filter(v=>v.flag).length} 題待檢查。</strong><button className="btn-primary" disabled={locked} onClick={()=>void finish()}>確認交卷</button><button onClick={()=>ask(false)}>返回</button></div>:<button disabled={locked} onClick={()=>ask(true)}>{locked?'正在儲存…':'交卷看解析'}</button>}

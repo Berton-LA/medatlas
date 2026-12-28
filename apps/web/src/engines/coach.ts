@@ -2,6 +2,7 @@ import {db} from '../db/medatlasDb'
 import type {AttemptRecord as Attempt,ExamPaper,Question,KnowledgePoint,SrsState,SyncEvent} from '../types/models'
 import {evaluateAnswer} from './scoringEngine'
 import {scheduleKnowledgePointReview} from './srsEngine'
+import {classifyAttempt,pickHigherPriorityAttempt} from './attemptRules'
 
 export const subjects=['生物化學','微生物學','免疫學','組織學','大體解剖學','神經解剖學','生理學','病理學','藥理學','寄生蟲學','人體導論','肌肉骨骼系統']
 export const presets='不確定 猜對但不熟 重要考點 考前必看 完全不會 容易混淆 高信心答錯 反覆答錯 粗心錯誤 英文題幹看不懂 老師強調 國考高頻 需要詢問老師 已經精熟 收藏'.split(' ')
@@ -23,7 +24,7 @@ export const stat=(a:Attempt[])=>pct(a.filter(earned).length,a.filter(x=>x.credi
 export function median(xs:number[]){const a=xs.slice().sort((x,y)=>x-y);return a.length?(a[a.length>>1]+a[(a.length-1)>>1])/2:0}
 export type Tag={id:string;name:string;color:string;merge?:string;removed?:boolean}
 export type Note={video?:string;slide?:{id:string;course:string;title:string;hash:string}|null;ref?:{id:string;page:number;title:string};variant?:{question:string;answer:string;model:string};station?:{image:string;point:string;title:string;course:string};manual:string[];text:string;paths:string[];why:string[];corrected?:string;links?:string[];previous?:string[]}
-export type Answer={selected:string[];ms:number;confidence:Attempt['confidence'];flag?:boolean;opened?:number}
+export type Answer={selected:string[];ms:number;confidence:Attempt['confidence'];flag?:boolean;isStarred?:boolean;isGuessed?:boolean;opened?:number}
 export type Sheet={id:string;name:string;self:boolean;start:number;end?:number;scope:string;index:number;questions:Question[];answers:Answer[];paused?:boolean;finished?:number;revision:number;paths:string[][]}
 export type Prefs={size:number;minutes:number;weights:number[];exam:string;target:number;quotas:string;weighted:boolean}
 export const defaults:Prefs={size:10,minutes:0,weights,exam:'',target:80,quotas:'',weighted:false}
@@ -81,8 +82,10 @@ export function begin(name:string,self:boolean,questions:Question[],paths:string
 export function grade(run:Sheet,i:number,deviceId:string,seen:boolean):Attempt{
  const q=run.questions[i],a=run.answers[i],g=evaluateAnswer(q.scoringRule,a.selected,q.pointsWeight)
  const id='answer-'+run.id+'-'+i
+ const isStarred=Boolean(a.isStarred)
+ const isGuessed=Boolean(a.isGuessed)||a.confidence===1
  return {id,eventId:id,deviceId,questionId:q.id,knowledgePointIds:q.knowledgePointIds,selectedLabels:a.selected,isCorrect:g.isCorrectForScore,creditType:g.creditType,pointsEarned:g.pointsEarned,pointsPossible:g.pointsPossible,
- confidence:a.confidence,usedHint:false,exposureType:seen?'seen_exact':'unseen',errorReasons:[],durationMs:Math.round(a.ms),measured:true,firstOpened:a.opened,questionVersion:'snapshot-'+run.id,mode:run.self?'study':'mock_exam',mockSessionId:run.id,createdAt:new Date(run.finished||Date.now()).toISOString()}
+ confidence:a.confidence,usedHint:false,isStarred,isGuessed,exposureType:seen?'seen_exact':'unseen',errorReasons:[],durationMs:Math.round(a.ms),measured:true,firstOpened:a.opened,questionVersion:'snapshot-'+run.id,mode:run.self?'study':'mock_exam',mockSessionId:run.id,createdAt:new Date(run.finished||Date.now()).toISOString()}
 }
 export async function submit(run:Sheet,device:string){
  return db.transaction('rw',db.syncEvents,db.attempts,db.srsStates,db.questions,db.examPapers,async()=>{
@@ -112,7 +115,9 @@ export async function submit(run:Sheet,device:string){
    const seen=!!await db.attempts.where('questionId').equals(q.id).first()
    const a=grade(run,i,device,seen)
    attempts.push(a);evs.push({...event(device,{},a.id),entityType:'attempt',entityId:a.id,payload:a})
-   if(a.creditType!=='bonus_all_credit')for(const id of q.knowledgePointIds)if(!review.has(id)||wrong(a))review.set(id,a)
+   if(a.creditType!=='bonus_all_credit')for(const id of q.knowledgePointIds){
+    review.set(id,pickHigherPriorityAttempt(review.get(id),a))
+   }
   }
   for(const [id,a] of review){
    const prev=await db.srsStates.get(id)
@@ -120,7 +125,18 @@ export async function submit(run:Sheet,device:string){
    if(/^(BPUL|BINF)\//.test(run.scope)&&prev?.lastReviewedAt&&
     (earned(a)&&Date.parse(prev.dueAt)>Date.parse(a.createdAt)||
      !prev.lastRecallPassed&&Date.parse(a.createdAt)-Date.parse(prev.lastReviewedAt)<600000))continue
-   const next=scheduleKnowledgePointReview(prev,{knowledgePointId:id,recallPassed:earned(a),variantQuestionCorrect:earned(a),usedHint:false,creditType:a.creditType,exposureType:a.exposureType,nowIso:a.createdAt}).nextState
+   const cls=classifyAttempt(a)
+   const next=scheduleKnowledgePointReview(prev,{
+    knowledgePointId:id,
+    recallPassed:cls.isEarnedCorrect,
+    variantQuestionCorrect:cls.isEarnedCorrect,
+    usedHint:cls.usedHint,
+    isStarred:cls.isStarred,
+    isGuessed:cls.isGuessed,
+    creditType:a.creditType,
+    exposureType:a.exposureType,
+    nowIso:a.createdAt,
+   }).nextState
    if(run.scope.startsWith('DAILY/')&&earned(a)&&a.confidence!==3){
     const soon=Date.parse(a.createdAt)+day
     if(Date.parse(next.dueAt)>soon)next.dueAt=new Date(soon).toISOString()

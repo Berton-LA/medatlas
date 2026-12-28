@@ -243,6 +243,15 @@ export const KnowledgeAtlas2: React.FC<Props> = ({
                         }
                       }}
                     >
+                      <rect
+                        x={pt.cx > 140 ? pt.cx - 14 : pt.cx - 72}
+                        y={pt.cy - 15}
+                        width={86}
+                        height={30}
+                        rx={8}
+                        fill="transparent"
+                        pointerEvents="all"
+                      />
                       {isSelected && (
                         <circle cx={pt.cx} cy={pt.cy} r={14} stroke={pt.color} className="ma2-hotspot-pulse" />
                       )}

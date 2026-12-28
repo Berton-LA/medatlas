@@ -49,6 +49,9 @@ export default defineConfig({
       },
     },
   },
+  define: {
+    __APP_COMMIT_SHA__: JSON.stringify(process.env.GITHUB_SHA || 'local-dev'),
+  },
   build: {
     outDir: isStandalone ? 'dist-standalone' : 'dist',
     chunkSizeWarningLimit: 1800,
