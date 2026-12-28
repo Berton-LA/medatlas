@@ -1,8 +1,8 @@
 # MedAtlas 2.0 完整測試與驗收報告（第二輪整合版）
 
-**日期**：2026-12-28  
-**整合分支**：`feat/medatlas-2.0-integrated`（自 `origin/main` **`98b2baf`** 開立，完整保留遠端 98 筆提交）  
-**安全備份分支**：`backup/local-4f23f31`（`4f23f31`）、`backup/origin-main-98b2baf`（`98b2baf`）  
+**日期**：2026-12-28
+**整合分支**：`feat/medatlas-2.0-integrated`（自 `origin/main` **`98b2baf`** 開立，完整保留遠端 98 筆提交）
+**安全備份分支**：`backup/local-4f23f31`（`4f23f31`）、`backup/origin-main-98b2baf`（`98b2baf`）
 **遠端狀態**：**未推送** `origin/main`、**未部署** 正式 GitHub Pages（依指令等候部署授權）
 
 ---
