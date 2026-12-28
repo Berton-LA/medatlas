@@ -98,8 +98,7 @@ export function diagnoseOspeZeroQuestions(
     '已完成人工審核（未含洩題遮罩缺漏）',
     (s) =>
       s.verificationStatus === 'mask_confirmed_exam_ready' ||
-      s.verificationStatus === 'approved' ||
-      Boolean(s.hasConfirmedMask),
+      s.verificationStatus === 'approved',
     '請於圖庫中手動確認答案遮罩並勾選審核完成。'
   );
 

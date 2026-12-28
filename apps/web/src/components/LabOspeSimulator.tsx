@@ -9,6 +9,7 @@ import {indexedRaster as unitRaster} from './fieldIndex'
 import {unitImages,chooseRound} from '../engines/unitPractice'
 import {UnitDeck} from './UnitDeck'
 import { assignedUnit, canonicalUnit, allowedSub, validBox, HISTO_TOPICS, matchesTopic, validPin, validRegion } from '../engines/ospeScope';
+import { diagnoseOspeZeroQuestions } from '../engines/ospeDiagnosis';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
@@ -760,6 +761,50 @@ export const LabOspeSimulator: React.FC<Props> = ({
           <span className={`badge ${eligiblePool.length > 0 ? 'badge-ok' : 'badge-warn'}`}>
             {DRILL_MODE_LABELS[drillMode]} · 可計分 {eligiblePool.length} 站
           </span>
+        {(() => {
+          const diagMode =
+            drillMode === 'reverse_locate'
+              ? 'click_structure_by_name'
+              : drillMode === 'same_image_alt_structure'
+                ? 'same_image_switch_structure'
+                : 'verified_pin';
+          const diag = diagnoseOspeZeroQuestions(
+            specimens.map((s) => {
+              const pts = eligiblePoints(s, extendedPoints);
+              return {
+                id: s.id,
+                hasReadableBlob: Boolean(s.imageBlob),
+                isReferenceOnly: Boolean(s.isReferenceOnly) || s.imageAssetRole === 'answer_sheet' || s.imageAssetRole === 'frequency_table' || s.imageAssetRole === 'past_exam_screenshot',
+                inSelectedScope: !selectedTopics?.length || matchesTopic(selectedTopics, s.unitName),
+                verificationStatus: s.verificationStatus,
+                verifiedPinCount: pts.length,
+                verifiedRegionCount: pts.filter((p) => Boolean(p.acceptedRegions?.some(validRegion))).length,
+              };
+            }),
+            diagMode,
+            stationCount
+          );
+          return (
+            <details id="ospe-zero-diagnosis" className="card-subtle small" style={{ marginTop: 8, width: '100%' }}>
+              <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
+                為什麼沒有題目？（漏斗診斷：{diag.summaryText}）
+              </summary>
+              <div className="stack-xs" style={{ marginTop: 6 }}>
+                {diag.firstBlockingStage && (
+                  <div className="badge badge-warn">第一個阻斷點：{diag.firstBlockingStage}</div>
+                )}
+                <ul style={{ margin: 0, paddingLeft: 18 }}>
+                  {diag.stages.map((st) => (
+                    <li key={st.key}>
+                      <strong>{st.label}</strong>：通過 {st.passed}、排除 {st.excluded}
+                      {st.excluded > 0 && st.remediationHint ? `（建議：${st.remediationHint}）` : ''}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </details>
+          );
+        })()}
         </div>
         {selectedTopics===null&&!scanAll&&universe.length>0&&<button className="btn" onClick={()=>requestAll(true)}>檢查本範圍全部 {universe.length} 張 · 開啟單元辨識計分</button>}
         {auditNote&&<small role="status">{auditNote}</small>}

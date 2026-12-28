@@ -41,6 +41,8 @@ import {
   scheduleKnowledgePointReview,
 } from '../engines/srsEngine';
 import { generateEventId } from '../engines/syncEngine';
+import { classifyAttempt } from '../engines/attemptRules';
+import { deriveConfirmationQueue } from '../engines/confirmationQueue';
 import { MOEX_MIN_ROC_YEAR, getCurrentTaipeiRocYear } from '../engines/moexExamEngine';
 import { MoexOfficialImportPanel } from './MoexOfficialImportPanel';
 
@@ -153,14 +155,13 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
     () => new Set(attempts.filter((a) => a.creditType === 'incorrect').map((a) => a.questionId)),
     [attempts]
   );
+  const confirmationQueue = useMemo(
+    () => deriveConfirmationQueue(attempts, questions),
+    [attempts, questions]
+  );
   const uncertainQuestionIds = useMemo(
-    () =>
-      new Set(
-        attempts
-          .filter((a) => a.creditType === 'earned' && (a.isStarred || a.isGuessed || a.usedHint))
-          .map((a) => a.questionId)
-      ),
-    [attempts]
+    () => new Set(confirmationQueue.pending.map((t) => t.questionId)),
+    [confirmationQueue]
   );
 
   const paperMap = useMemo(() => new Map(examPapers.map((p) => [p.id, p])), [examPapers]);
@@ -263,6 +264,14 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
         ? 'seen_similar'
         : 'unseen';
 
+    const clsPreview = classifyAttempt({
+      creditType: evalRes.creditType,
+      confidence,
+      usedHint,
+      isStarred,
+      isGuessed,
+      measured: true,
+    });
     const attempt: AttemptRecord = {
       id: generateEventId('att'),
       eventId: generateEventId('evt_att'),
@@ -276,8 +285,8 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
       pointsPossible: evalRes.pointsPossible,
       confidence,
       usedHint,
-      isStarred,
-      isGuessed,
+      isStarred: clsPreview.isStarred,
+      isGuessed: clsPreview.isGuessed,
       exposureType,
       errorReasons: evalRes.creditType === 'incorrect' ? selectedErrorReasons : [],
       durationMs: clock.current.ms, measured:true,firstOpened:clock.current.opened,
@@ -300,11 +309,11 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
       );
       const srsRes = scheduleKnowledgePointReview(prevSrs, {
         knowledgePointId: primaryKpId,
-        recallPassed: evalRes.creditType === 'earned',
-        variantQuestionCorrect: evalRes.creditType === 'earned',
-        usedHint,
-        isStarred,
-        isGuessed,
+        recallPassed: clsPreview.isEarnedCorrect,
+        variantQuestionCorrect: clsPreview.isEarnedCorrect,
+        usedHint: clsPreview.usedHint,
+        isStarred: clsPreview.isStarred,
+        isGuessed: clsPreview.isGuessed,
         exposureType,
         creditType: evalRes.creditType,
         wasHighConfidenceMisconception: wasHighConfWrongBefore && evalRes.creditType === 'earned',
@@ -530,6 +539,21 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
       {/* Single Question Practice / Wrong Review */}
       {(mode === 'study' || mode === 'wrong_review' || mode === 'uncertain_review') && (
         <section className="card stack-md">
+          {mode === 'uncertain_review' && (
+            <div className="card-subtle row-between small" id="qbank-confirmation-summary" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                <span className="badge badge-warn">待確認：{confirmationQueue.pending.length}</span>
+                <span className="badge badge-navy">其中已到期（≥24h UTC）：{confirmationQueue.due.length}</span>
+                <span className="badge badge-ok">已解除：{confirmationQueue.resolved.length}</span>
+                <span className="badge">全部歷史：{confirmationQueue.all.length}</span>
+              </div>
+              <span className="muted">
+                {confirmationQueue.pending.some((t) => t.eligibleVariantIds.length === 0)
+                  ? '部分任務尚無可驗證的變化題（可先回查原頁或建立待審題）'
+                  : '滿 24h UTC 後獨立答對核准變化題可自動解除'}
+              </span>
+            </div>
+          )}
           {!activeQuestion ? (
             <div className="notice-banner">
               目前篩選條件下無題目（若剛切換錯題模式，請先練習作答幾題）。

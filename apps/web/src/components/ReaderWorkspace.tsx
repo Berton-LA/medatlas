@@ -1,6 +1,13 @@
 import { materialAction } from '../engines/driveAction';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  createIdlePointerState,
+  isMatchingActivePointer,
+  shouldAcceptPointerDown,
+  shouldCommitStrokePointCount,
+  type ActivePointerState,
+} from '../engines/inkPointer';
+import {
   PenTool,
   Highlighter,
   Eraser,
@@ -565,12 +572,18 @@ export const ReaderWorkspace: React.FC<Props> = ({
     });
   };
 
+  // Track active pointerId so secondary finger/palm NEVER hijacks or terminates an Apple Pencil stroke (F01a)
+  const activePointerRef = useRef<ActivePointerState>(createIdlePointerState());
+
   // Pointer Events handler: Apple Pencil writes, touch scrolls when pencilOnlyLock is ON
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (tool !== 'crop_ai' && settings.pencilOnlyLock && e.pointerType === 'touch') {
-      // Allow single-finger scroll & pinch-zoom on iPad when Pencil-only lock is active
       return;
     }
+    if (!shouldAcceptPointerDown(activePointerRef.current, e.pointerId, e.pointerType)) {
+      return;
+    }
+    activePointerRef.current = { pointerId: e.pointerId, pointerType: e.pointerType };
     e.currentTarget.setPointerCapture(e.pointerId);
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
@@ -606,6 +619,7 @@ export const ReaderWorkspace: React.FC<Props> = ({
       ];
       setOcclusions(nextOcc);
       persistLayer(strokes, nextOcc);
+      activePointerRef.current = createIdlePointerState();
       return;
     }
 
@@ -617,6 +631,7 @@ export const ReaderWorkspace: React.FC<Props> = ({
         setStrokes(remaining);
         persistLayer(remaining, occlusions);
       }
+      activePointerRef.current = createIdlePointerState();
       return;
     }
 
@@ -627,6 +642,8 @@ export const ReaderWorkspace: React.FC<Props> = ({
       if (hitIdx >= 0) {
         draggingStrokeIdxRef.current = hitIdx;
         lastDragPtRef.current = { u: pt.u, v: pt.v };
+      } else {
+        activePointerRef.current = createIdlePointerState();
       }
       return;
     }
@@ -643,6 +660,7 @@ export const ReaderWorkspace: React.FC<Props> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!isMatchingActivePointer(activePointerRef.current, e.pointerId)) return;
     const rect = e.currentTarget.getBoundingClientRect();
 
     if (tool === 'crop_ai' && cropStartRef.current) {
@@ -692,7 +710,17 @@ export const ReaderWorkspace: React.FC<Props> = ({
     redrawInkCanvas(strokes, activeStrokeRef.current);
   };
 
-  const handlePointerUp = async () => {
+  const handlePointerUp = async (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!isMatchingActivePointer(activePointerRef.current, e.pointerId)) return;
+    activePointerRef.current = createIdlePointerState();
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore release errors if capture already lost
+    }
+
     if (tool === 'crop_ai' && cropStartRef.current) {
       cropStartRef.current = null;
       const finalRect = cropDraftRect;
@@ -718,11 +746,29 @@ export const ReaderWorkspace: React.FC<Props> = ({
     if (!activeStrokeRef.current) return;
     const finished = activeStrokeRef.current;
     activeStrokeRef.current = null;
-    if (finished.points.length >= 2) {
+    if (shouldCommitStrokePointCount(finished.points.length)) {
       const next = [...strokes, finished];
       setStrokes(next);
       setRedoStack([]);
       await persistLayer(next, occlusions);
+    }
+  };
+
+  const handlePointerCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!isMatchingActivePointer(activePointerRef.current, e.pointerId)) return;
+    activePointerRef.current = createIdlePointerState();
+    // Never commit crop drafts on cancel (F01a)
+    if (cropStartRef.current) {
+      cropStartRef.current = null;
+      setCropDraftRect(null);
+    }
+    if (draggingStrokeIdxRef.current !== null) {
+      draggingStrokeIdxRef.current = null;
+      lastDragPtRef.current = null;
+    }
+    if (activeStrokeRef.current) {
+      activeStrokeRef.current = null;
+      redrawInkCanvas(strokes, null);
     }
   };
 
@@ -1419,7 +1465,8 @@ export const ReaderWorkspace: React.FC<Props> = ({
                   onPointerDown={handlePointerDown}
                   onPointerMove={handlePointerMove}
                   onPointerUp={handlePointerUp}
-                  onPointerCancel={handlePointerUp}
+                  onPointerCancel={handlePointerCancel}
+                  onLostPointerCapture={handlePointerCancel}
                 />
                 {cropDraftRect && (
                   <div

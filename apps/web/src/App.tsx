@@ -973,7 +973,12 @@ export default function App() {
           gap: 12,
         }}
       >
-        <span>MedAtlas v2 · 離線優先醫學學習系統（NT$0 靜態架構 · 本機隱私優先）</span>
+        <span>
+          MedAtlas v2 · 離線優先醫學學習系統（NT$0 靜態架構 · 本機隱私優先）
+          <span className="badge" id="app-build-sha" style={{ marginLeft: 8, fontFamily: 'monospace' }}>
+            {typeof __APP_COMMIT_SHA__ !== 'undefined' ? __APP_COMMIT_SHA__.slice(0, 7) : 'local'}
+          </span>
+        </span>
         <div className="row" style={{ gap: 14 }}>
           <a href="./privacy.html" target="_blank" rel="noreferrer">
             隱私權政策 (Privacy Policy)

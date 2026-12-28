@@ -102,7 +102,16 @@ export function pickHigherPriorityAttempt(
   const candP = classifyAttempt(candidate).srsPriority;
   if (candP > curP) return candidate;
   if (candP < curP) return current;
-  // Tie-breaker: stable eventId ordering so question shuffling NEVER changes result
+
+  // For equal priority (e.g. both independent_correct), valid unseen/seen_similar ALWAYS beats seen_exact
+  const curValid = current.exposureType !== 'seen_exact' ? 1 : 0;
+  const candValid = candidate.exposureType !== 'seen_exact' ? 1 : 0;
+  if (candValid > curValid) return candidate;
+  if (candValid < curValid) return current;
+
+  // Stable questionId tie-breaker so shuffling exam question order NEVER changes the result
+  const qCmp = candidate.questionId.localeCompare(current.questionId);
+  if (qCmp !== 0) return qCmp < 0 ? candidate : current;
   return candidate.eventId.localeCompare(current.eventId) < 0 ? candidate : current;
 }
 

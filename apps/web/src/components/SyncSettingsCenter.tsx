@@ -4,6 +4,11 @@ import {LocalPanel,campusUrl,school} from './LocalPanel'
 import {catalogue} from '../engines/m125'
 import React, { useState } from 'react';
 import {
+  probeAllLocalServices,
+  SAFE_WINDOWS_POWERSHELL_DIAG,
+  type LocalServiceResult,
+} from '../engines/localServiceDiag';
+import {
   RefreshCw,
   Trash2,
   ShieldCheck,
@@ -246,7 +251,9 @@ export const SyncSettingsCenter: React.FC<Props> = ({
   };
 
   return (
-    <div className="stack-lg"><LocalPanel/>
+    <div className="stack-lg">
+      <LocalServiceDiagCard expectedTextModel={settings.localAiModel} />
+      <LocalPanel/>
       {/* ==================== NEW: ee-class 教材同步中心 ==================== */}
       <section className="card stack-md" style={{ borderLeft: '4px solid var(--brand-navy)' }}>
         <div className="row-between">
@@ -745,5 +752,76 @@ export const SyncSettingsCenter: React.FC<Props> = ({
         )}
       </section>
     </div>
+  );
+};
+
+const LocalServiceDiagCard: React.FC<{ expectedTextModel?: string }> = ({ expectedTextModel }) => {
+  const [results, setResults] = useState<LocalServiceResult[] | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const runCheck = async () => {
+    setBusy(true);
+    try {
+      const res = await probeAllLocalServices({ textModel: expectedTextModel || 'qwen3:4b' });
+      setResults(res);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="card stack-sm" id="local-4service-diag-panel">
+      <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <div>
+          <h2 className="section-title" style={{ margin: 0 }}>
+            檢查本機環境（4 服務獨立診斷）
+          </h2>
+          <span className="small muted">
+            分別檢測 11434（文字 Ollama）、11435（視覺 Ollama）、11436（Windows 同步助手）、8765（Python 本機助手）。不會互相假冒在線。
+          </span>
+        </div>
+        <button
+          type="button"
+          id="btn-run-local-4service-diag"
+          className="btn btn-sm btn-primary"
+          disabled={busy}
+          onClick={runCheck}
+        >
+          {busy ? '檢查中…' : '檢查本機環境'}
+        </button>
+      </div>
+
+      {results && (
+        <div className="stack-xs" id="local-4service-diag-results">
+          {results.map((r) => (
+            <div key={r.id} className="card-subtle row-between small" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <div>
+                <strong>{r.label}</strong>
+                <div className="muted">{r.detail}</div>
+                <div className="muted">建議：{r.nextStep}</div>
+              </div>
+              <span
+                className={`badge ${
+                  r.status === 'ok' || r.status === 'reachable'
+                    ? 'badge-ok'
+                    : r.status === 'busy' || r.status === 'model_missing'
+                      ? 'badge-warn'
+                      : 'badge-danger'
+                }`}
+              >
+                {r.status}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <details className="small">
+        <summary style={{ cursor: 'pointer' }}>Windows PowerShell 唯讀連線檢查指令（零秘密輸出）</summary>
+        <pre style={{ marginTop: 6, padding: 8, borderRadius: 8, overflowX: 'auto', background: 'var(--bg-canvas)' }}>
+          {SAFE_WINDOWS_POWERSHELL_DIAG}
+        </pre>
+      </details>
+    </section>
   );
 };

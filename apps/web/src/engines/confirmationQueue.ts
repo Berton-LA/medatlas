@@ -49,11 +49,12 @@ export interface ConfirmationQueueSummary {
   due: ConfirmationTask[];
   resolved: ConfirmationTask[];
   all: ConfirmationTask[];
+  quarantinedFutureEventIds: string[];
 }
 
 /**
  * Determine whether `candidate` is a verified variant of `origin` question.
- * Simple shared tags or identical stems with reordered options are NEVER enough.
+ * Simple shared tags, cross-KP unrelated familyIds, or identical stems with reordered options are NEVER enough.
  */
 export function isVerifiedVariantOf(
   origin: Question | undefined,
@@ -67,6 +68,12 @@ export function isVerifiedVariantOf(
   // Reject identical normalized stems (e.g. duplicated IDs or shuffled options)
   const normStem = (s: string) => s.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
   if (normStem(origin.stem) === normStem(candidate.stem)) return false;
+
+  // Require at least one overlapping knowledge point when both carry KP IDs
+  if (origin.knowledgePointIds.length > 0 && candidate.knowledgePointIds.length > 0) {
+    const overlap = candidate.knowledgePointIds.some((id) => origin.knowledgePointIds.includes(id));
+    if (!overlap) return false;
+  }
 
   const originExt = origin as Question & { parentQuestionId?: string; familyId?: string };
   const candExt = candidate as Question & { parentQuestionId?: string; familyId?: string };
@@ -103,6 +110,7 @@ export function deriveConfirmationQueue(
   });
 
   const tasks = new Map<string, ConfirmationTask>();
+  const quarantinedFutureEventIds: string[] = [];
 
   const findVariants = (qId: string): string[] => {
     const origin = qMap.get(qId);
@@ -114,6 +122,12 @@ export function deriveConfirmationQueue(
     const evId = att.eventId || att.id;
     const evMs = Date.parse(att.createdAt);
     if (!Number.isFinite(evMs)) continue;
+
+    // B02a: Quarantine future-dated events so clock anomalies can NEVER prematurely close tasks
+    if (evMs > nowMs) {
+      quarantinedFutureEventIds.push(evId);
+      continue;
+    }
 
     const cls = classifyAttempt(att);
     if (cls.isBonusAllCredit) continue;
@@ -141,7 +155,6 @@ export function deriveConfirmationQueue(
           historyEventIds: [evId],
         });
       } else {
-        // Re-opened after resolved OR reset after another uncertain attempt
         const wasResolved = existing.status === 'resolved';
         existing.status = 'pending';
         existing.t0Ms = Math.max(existing.t0Ms, evMs);
@@ -160,8 +173,32 @@ export function deriveConfirmationQueue(
       continue;
     }
 
-    // Case 2: Independent confident correct answer -> check if it closes any pending VARIANT task >= 24h UTC
+    // Case 2 (B02b): Incorrect answer on origin OR any verified variant resets t0 to this event time!
+    if (cls.isIncorrect && q) {
+      for (const task of tasks.values()) {
+        if (task.status !== 'pending') continue;
+        const origin = qMap.get(task.questionId);
+        const matchesOrigin = task.questionId === att.questionId;
+        const matchesVariant = isVerifiedVariantOf(origin, q);
+        if (!matchesOrigin && !matchesVariant) continue;
+        if (evMs > task.t0Ms) {
+          task.t0Ms = evMs;
+          task.t0Iso = new Date(evMs).toISOString();
+          task.dueAtMs = evMs + CONFIRMATION_WAIT_MS;
+          task.dueAtIso = new Date(task.dueAtMs).toISOString();
+          task.isDue = nowMs >= task.dueAtMs;
+          task.triggerEventId = evId;
+        }
+        task.historyEventIds.push(evId);
+      }
+      continue;
+    }
+
+    // Case 3: Independent confident correct answer -> check if it closes any pending VARIANT task >= 24h UTC
     if (cls.isIndependentConfidentCorrect && q) {
+      // B02a: seen_exact attempts (even on a variant) NEVER close a confirmation task
+      if (att.exposureType === 'seen_exact') continue;
+
       for (const task of tasks.values()) {
         if (task.status !== 'pending') continue;
         if (task.questionId === att.questionId) continue; // seen_exact NEVER closes!
@@ -194,5 +231,6 @@ export function deriveConfirmationQueue(
     due: all.filter((t) => t.status === 'pending' && t.isDue),
     resolved: all.filter((t) => t.status === 'resolved'),
     all,
+    quarantinedFutureEventIds,
   };
 }
