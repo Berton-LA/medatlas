@@ -1,0 +1,305 @@
+/* MedAtlas 2.0 Original Visual Identity & Interactive Atlas/Arcade Layer
+ * Designed for Medical Atlas + Interactive Science Museum clarity.
+ * Honors dark/light mode, high-contrast focus rings, and prefers-reduced-motion.
+ */
+
+@keyframes pulsoFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-4px); }
+}
+
+@keyframes pulsoBlink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  96% { transform: scaleY(0.15); }
+}
+
+@keyframes pulsoRing {
+  0% { r: 10; opacity: 0.7; }
+  100% { r: 22; opacity: 0; }
+}
+
+@keyframes ma2PopIn {
+  0% { opacity: 0; transform: translateY(6px) scale(0.985); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes ma2Celebrate {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.06) rotate(-1.5deg); }
+  70% { transform: scale(1.03) rotate(1.5deg); }
+  100% { transform: scale(1); }
+}
+
+/* Mascot — Pulso (小脈) */
+.ma2-mascot-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(17, 100, 102, 0.11), rgba(14, 116, 144, 0.06));
+  border: 1px solid rgba(17, 100, 102, 0.25);
+  animation: ma2PopIn 0.28s ease-out;
+  max-width: var(--page-limit, 1320px);
+  margin: 8px auto 0;
+}
+
+.dark .ma2-mascot-bar,
+[data-theme="dark"] .ma2-mascot-bar {
+  background: linear-gradient(135deg, rgba(45, 212, 191, 0.13), rgba(56, 189, 248, 0.07));
+  border-color: rgba(45, 212, 191, 0.3);
+}
+
+.ma2-mascot-svg {
+  flex: none;
+  animation: pulsoFloat 3.6s ease-in-out infinite;
+}
+
+.ma2-mascot-svg.mood-celebrate {
+  animation: ma2Celebrate 0.65s ease-in-out;
+}
+
+.ma2-mascot-eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pulsoBlink 4.5s ease-in-out infinite;
+}
+
+.ma2-mascot-text {
+  flex: 1 1 220px;
+  min-width: 0;
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.ma2-mascot-text strong {
+  color: var(--primary, #116466);
+}
+
+/* Interactive SVG Body Atlas */
+.ma2-atlas-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 390px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .ma2-atlas-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ma2-body-stage {
+  position: relative;
+  border-radius: 18px;
+  padding: 16px;
+  background:
+    radial-gradient(circle at 50% 25%, rgba(20, 184, 166, 0.12), transparent 62%),
+    linear-gradient(180deg, var(--bg-surface), var(--bg-canvas));
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.ma2-body-svg {
+  width: 100%;
+  max-width: 340px;
+  height: auto;
+  display: block;
+  margin: 0 auto;
+  touch-action: manipulation;
+}
+
+.ma2-hotspot {
+  cursor: pointer;
+  outline: none;
+}
+
+.ma2-hotspot-dot {
+  transition: transform 0.18s ease, fill 0.18s ease;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ma2-hotspot:hover .ma2-hotspot-dot,
+.ma2-hotspot:focus-visible .ma2-hotspot-dot {
+  transform: scale(1.22);
+}
+
+.ma2-hotspot-pulse {
+  fill: none;
+  stroke-width: 2;
+  animation: pulsoRing 2.1s ease-out infinite;
+}
+
+.ma2-system-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  gap: 10px;
+}
+
+.ma2-system-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ma2-system-card:hover,
+.ma2-system-card:focus-visible {
+  transform: translateY(-2px);
+  border-color: var(--primary, #116466);
+  box-shadow: 0 6px 18px rgba(17, 100, 102, 0.12);
+}
+
+.ma2-system-card.is-selected {
+  border-color: var(--primary, #116466);
+  border-width: 2px;
+  background: var(--primary-soft, rgba(17, 100, 102, 0.08));
+}
+
+.ma2-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px dashed var(--primary, #116466);
+  color: var(--primary, #116466);
+  background: var(--primary-soft, rgba(17, 100, 102, 0.08));
+}
+
+/* Medical Arcade 7-Mode Visuals */
+.ma2-arcade-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 12px;
+}
+
+.ma2-arcade-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.ma2-arcade-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--primary, #116466);
+  box-shadow: 0 8px 22px rgba(17, 100, 102, 0.13);
+}
+
+.ma2-arcade-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  font-size: 1.4rem;
+  background: linear-gradient(135deg, var(--primary-soft, rgba(17, 100, 102, 0.14)), rgba(14, 165, 233, 0.1));
+}
+
+.ma2-buckets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+}
+
+.ma2-bucket {
+  border: 2px dashed var(--border-strong, #cbd5e1);
+  border-radius: 12px;
+  padding: 10px;
+  min-height: 92px;
+  background: var(--bg-canvas);
+}
+
+.ma2-bucket.is-active {
+  border-color: var(--primary, #116466);
+  background: var(--primary-soft, rgba(17, 100, 102, 0.08));
+}
+
+.ma2-step-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.ma2-step-chip.is-wrong {
+  border-color: #dc2626;
+  background: rgba(220, 38, 38, 0.09);
+}
+
+.ma2-step-chip.is-ok {
+  border-color: #16a34a;
+  background: rgba(22, 163, 74, 0.09);
+}
+
+.ma2-feedback-ok {
+  padding: 10px 14px;
+  border-radius: 10px;
+  border-left: 4px solid #16a34a;
+  background: rgba(22, 163, 74, 0.1);
+  animation: ma2PopIn 0.2s ease-out;
+}
+
+.ma2-feedback-wrong {
+  padding: 10px 14px;
+  border-radius: 10px;
+  border-left: 4px solid #dc2626;
+  background: rgba(220, 38, 38, 0.1);
+  animation: ma2PopIn 0.2s ease-out;
+}
+
+.ma2-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+/* Honor reduced motion preference globally for MedAtlas 2.0 */
+@media (prefers-reduced-motion: reduce) {
+  .ma2-mascot-bar,
+  .ma2-mascot-svg,
+  .ma2-mascot-eye,
+  .ma2-hotspot-pulse,
+  .ma2-feedback-ok,
+  .ma2-feedback-wrong {
+    animation: none !important;
+  }
+  .ma2-hotspot-dot,
+  .ma2-system-card,
+  .ma2-arcade-card {
+    transition: none !important;
+  }
+}
+
+.ma2-no-motion .ma2-mascot-bar,
+.ma2-no-motion .ma2-mascot-svg,
+.ma2-no-motion .ma2-mascot-eye,
+.ma2-no-motion .ma2-hotspot-pulse {
+  animation: none !important;
+}

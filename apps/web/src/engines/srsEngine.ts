@@ -7,6 +7,8 @@ export interface SrsReviewInput {
   usedHint: boolean;
   exposureType: ExposureType;
   creditType: 'earned' | 'bonus_all_credit' | 'incorrect';
+  isStarred?: boolean;
+  isGuessed?: boolean;
   wasHighConfidenceMisconception?: boolean;
   nowIso?: string;
 }
@@ -15,6 +17,8 @@ export interface SrsReviewResult {
   nextState: SrsState;
   rewardMessage?: string;
   masteryAdvancementBlockedReason?: string;
+  needsConfirmation?: boolean;
+  reviewReason?: string;
 }
 
 export function createInitialSrsState(kpId: string, nowIso = new Date().toISOString()): SrsState {
@@ -33,10 +37,11 @@ export function createInitialSrsState(kpId: string, nowIso = new Date().toISOStr
 
 /**
  * Knowledge-point level FSRS-inspired scheduler.
- * Anti-gaming rules from MedAtlas v2 spec:
+ * Anti-gaming rules from MedAtlas v2 / 2.0 spec:
  * 1. Re-drilling the exact same seen question NEVER advances mastery/stability.
  * 2. Bonus all_credit questions NEVER advance mastery.
- * 3. Hint-assisted answers do NOT receive full mastery credit.
+ * 3. Hint-assisted, starred, or guessed correct answers KEEP exam score points,
+ *    but enter the confirmation queue instead of advancing full mastery.
  * 4. Restrained gamification rewards ONLY delayed recall success or resolving a high-confidence misconception.
  */
 export function scheduleKnowledgePointReview(
@@ -66,8 +71,21 @@ export function scheduleKnowledgePointReview(
     : 0;
   const isDelayedReview = base.reps > 0 && elapsedHours >= 24;
 
-  const fullSuccess = input.recallPassed && input.variantQuestionCorrect && !input.usedHint;
-  const partialSuccess = (input.recallPassed || input.variantQuestionCorrect) && !fullSuccess;
+  const confirmReasons: string[] = [];
+  if (input.isStarred) confirmReasons.push('答對但打星號（需確認）');
+  if (input.isGuessed) confirmReasons.push('猜答命中（需獨立再測）');
+  if (input.usedHint) confirmReasons.push('使用提示後答對');
+
+  const isUncertainCorrect =
+    input.creditType === 'earned' && (Boolean(input.isStarred) || Boolean(input.isGuessed) || input.usedHint);
+
+  const fullSuccess =
+    input.recallPassed &&
+    input.variantQuestionCorrect &&
+    !input.usedHint &&
+    !input.isStarred &&
+    !input.isGuessed;
+  const partialSuccess = (input.recallPassed || input.variantQuestionCorrect || isUncertainCorrect) && !fullSuccess;
 
   let nextStability = base.stabilityDays;
   let nextDifficulty = base.difficulty;
@@ -93,6 +111,9 @@ export function scheduleKnowledgePointReview(
       base.resolvedHighConfidenceMisconceptions += 1;
       rewardMessage = '成功改正先前的高信心迷思！';
     }
+  } else if (isUncertainCorrect) {
+    nextStability = 1;
+    nextDifficulty = Math.min(10, Math.round((base.difficulty + 0.2) * 10) / 10);
   } else if (partialSuccess) {
     nextStability = Math.max(1, Math.round(base.stabilityDays * 0.8));
     nextDifficulty = Math.min(10, Math.round((base.difficulty + 0.3) * 10) / 10);
@@ -116,6 +137,12 @@ export function scheduleKnowledgePointReview(
       lastRecallPassed: input.recallPassed,
     },
     rewardMessage,
+    needsConfirmation: isUncertainCorrect,
+    reviewReason: isUncertainCorrect
+      ? `${confirmReasons.join('、')} → 保留得分，排入 1 天後再測確認`
+      : fullSuccess
+        ? `獨立無提示答對 → 間隔延長至 ${nextStability} 天`
+        : '答錯或未完成獨立回想 → 排入 1 天後優先複習',
   };
 }
 

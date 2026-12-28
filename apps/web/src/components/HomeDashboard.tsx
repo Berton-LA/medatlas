@@ -30,6 +30,7 @@ import { StudyPlan, type GoStudy } from './StudyPlan';
 import {DeviceLibrary} from './DeviceLibrary'
 import { WindowsPairing } from './WindowsPairing';
 import { googleAuthManager } from '../engines/googleAuthManager';
+import { computeAchievements } from '../engines/achievementsEngine';
 
 interface Props {
   dashboard:React.ReactNode;
@@ -250,6 +251,33 @@ export const HomeDashboard: React.FC<Props> = ({
       </section>
 
       </CollapsiblePanel>
+      {/* MedAtlas 2.0: Event-deduplicated Achievements (only shown in Explore mode) */}
+      {(settings.uiMode ?? 'explore') === 'explore' && (() => {
+        const ach = computeAchievements(attempts, srsStates, (settings.exploredNodeIds ?? []).length);
+        const unlocked = ach.badges.filter((b) => b.unlocked).length;
+        return (
+          <section className="card-subtle stack-xs small" id="home-achievements-strip">
+            <div className="row-between" style={{ flexWrap: 'wrap', gap: 6 }}>
+              <strong>個人學習成就（僅由真實學習事件計算，不獎勵點擊／重整）</strong>
+              <span className="badge badge-navy">
+                已驗證經驗值：{ach.verifiedXp} XP ｜ 徽章：{unlocked} / {ach.badges.length}
+              </span>
+            </div>
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              {ach.badges.map((b) => (
+                <span
+                  key={b.id}
+                  className={`badge ${b.unlocked ? 'badge-ok' : ''}`}
+                  title={`${b.description}（${b.evidenceBasis}）`}
+                >
+                  {b.unlocked ? '★ ' : '○ '}
+                  {b.titleZh}（{b.progressText}）
+                </span>
+              ))}
+            </div>
+          </section>
+        );
+      })()}
       <CollapsiblePanel title="學習成效與進度">
       {/* Core Overview Metrics */}
       <section className="grid-4">

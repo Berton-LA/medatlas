@@ -69,12 +69,16 @@ export type ScoringRuleType =
   | 'all_credit';   // 一律給分 / 送分題 e.g. 115-2 醫一 #66
 
 export type ErrorReason =
+  | 'unread'             // 未讀
   | 'forgetting'         // 遺忘
-  | 'confusion'          // 觀念混淆
-  | 'english_term'       // 英文術語
-  | 'visual_spatial'     // 圖像空間
-  | 'clinical_reasoning' // 臨床推論
+  | 'confusion'          // 概念混淆
+  | 'misread'            // 誤解題意
   | 'careless'           // 粗心
+  | 'english_term'       // 英文術語
+  | 'visual_spatial'     // 影像辨識困難／圖像空間
+  | 'application'        // 應用困難
+  | 'clinical_reasoning' // 臨床推論
+  | 'speed'              // 速度不足
   | 'disputed';          // 爭議
 
 export type ExposureType = 'unseen' | 'seen_exact' | 'seen_similar';
@@ -311,6 +315,12 @@ export interface AttemptRecord {
   pointsPossible: number;
   confidence: 1 | 2 | 3 | null; // 1=低, 2=中, 3=高
   usedHint: boolean;
+  /** Answer marked with a star (e.g. correct but uncertain -> confirmation queue) */
+  isStarred?: boolean;
+  /** User explicitly marked this attempt as a guess */
+  isGuessed?: boolean;
+  /** Optional custom error reason note */
+  customErrorNote?: string;
   exposureType: ExposureType;
   errorReasons: ErrorReason[];
   durationMs: number;
@@ -460,4 +470,15 @@ export interface AppSettings {
   lastCloudRevision?: number;
   lastCloudModifiedTime?: string;
   driveConnected: boolean;
+  /** MedAtlas 2.0: Explore vs Focus mode (shares all data, preserves active state) */
+  uiMode?: 'explore' | 'focus';
+  /** Original closable learning assistant (MedAtlas Study Buddy — 小脈 Pulso) */
+  studyBuddyEnabled?: boolean;
+  /** Toggle decorative achievement animations */
+  animationsEnabled?: boolean;
+  /** Knowledge Atlas explored node IDs (strictly separate from mastery) */
+  exploredNodeIds?: string[];
+  /** Optional next exam title and ISO date (Asia/Taipei countdown on Home) */
+  nextExamTitle?: string;
+  nextExamDate?: string;
 }

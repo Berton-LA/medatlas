@@ -244,6 +244,9 @@ export interface ScoreBreakdownReport {
   hintAssistedAccuracyRate: RateMetric;
   highConfidenceWrongCount: number;
   lowConfidenceCorrectCount: number;
+  starredCorrectCount: number;
+  guessedCorrectCount: number;
+  independentConfidentCorrectCount: number;
   bonusAllCreditCount: number;
   top3WeakKnowledgePoints: Array<{
     knowledgePointId: string;
@@ -267,8 +270,15 @@ export function computePerformanceReport(
   const qMap = new Map(questions.map((q) => [q.id, q]));
   const kpMap = new Map(knowledgePoints.map((kp) => [kp.id, kp]));
 
+  // Deduplicate by eventId first (idempotent replay safety)
+  const uniqueByEvent = new Map<string, AttemptRecord>();
+  for (const a of attempts) {
+    const key = a.eventId || a.id;
+    if (!uniqueByEvent.has(key)) uniqueByEvent.set(key, a);
+  }
+
   // Sort chronologically to identify true first attempts & delayed retention (>= 24h)
-  const sorted = [...attempts].sort(
+  const sorted = [...uniqueByEvent.values()].sort(
     (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
   );
 
@@ -286,6 +296,9 @@ export function computePerformanceReport(
   let hintDen = 0;
   let highConfidenceWrongCount = 0;
   let lowConfidenceCorrectCount = 0;
+  let starredCorrectCount = 0;
+  let guessedCorrectCount = 0;
+  let independentConfidentCorrectCount = 0;
 
   const seenQuestionFirstTime = new Map<string, number>();
   const lostByKp = new Map<string, { lostPoints: number; wrongCount: number }>();
@@ -315,6 +328,21 @@ export function computePerformanceReport(
     }
     if (isEarnedCorrect && att.confidence === 1) {
       lowConfidenceCorrectCount += 1;
+    }
+    if (isEarnedCorrect && att.isStarred) {
+      starredCorrectCount += 1;
+    }
+    if (isEarnedCorrect && att.isGuessed) {
+      guessedCorrectCount += 1;
+    }
+    if (
+      isEarnedCorrect &&
+      !att.usedHint &&
+      !att.isStarred &&
+      !att.isGuessed &&
+      (att.confidence ?? 0) >= 2
+    ) {
+      independentConfidentCorrectCount += 1;
     }
 
     const prevTs = seenQuestionFirstTime.get(att.questionId);
@@ -381,6 +409,9 @@ export function computePerformanceReport(
     hintAssistedAccuracyRate: buildRateMetric(hintNum, hintDen, windowLabel),
     highConfidenceWrongCount,
     lowConfidenceCorrectCount,
+    starredCorrectCount,
+    guessedCorrectCount,
+    independentConfidentCorrectCount,
     bonusAllCreditCount,
     top3WeakKnowledgePoints,
     passRateNotice,

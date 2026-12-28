@@ -56,7 +56,7 @@ export interface Props {
   realExamRecords: RealExamRecord[];
   bookmarks: VideoBookmark[];
   deviceId: string;
-  initialMode?: 'study' | 'mock_exam' | 'wrong_review' | 'analytics' | 'moex_import';
+  initialMode?: 'study' | 'mock_exam' | 'wrong_review' | 'uncertain_review' | 'analytics' | 'moex_import';
   onRecordAttempt: (attempt: AttemptRecord, nextSrs?: SrsState) => Promise<void>;
   onUpdateSrs: (state: SrsState) => Promise<void>;
   onAddRealExamRecord: (rec: RealExamRecord) => Promise<void>;
@@ -78,12 +78,16 @@ const SOURCE_LABELS: Record<QuestionSourceCategory, string> = {
 };
 
 const ERROR_REASON_LABELS: Record<ErrorReason, string> = {
+  unread: '未讀',
   forgetting: '遺忘',
-  confusion: '觀念混淆',
-  english_term: '英文術語',
-  visual_spatial: '圖像空間',
-  clinical_reasoning: '臨床推論',
+  confusion: '概念混淆',
+  misread: '誤解題意',
   careless: '粗心',
+  english_term: '英文術語',
+  visual_spatial: '影像辨識困難',
+  application: '應用困難',
+  clinical_reasoning: '臨床推論',
+  speed: '速度不足',
   disputed: '試題爭議',
 };
 
@@ -119,7 +123,7 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
   openMedia,onJumpToLab,
 }) => {
   const latestRocYear = useMemo(() => getCurrentTaipeiRocYear(), []);
-  const [mode, setMode] = useState<'study' | 'mock_exam' | 'wrong_review' | 'analytics' | 'moex_import'>(initialMode);
+  const [mode, setMode] = useState<'study' | 'mock_exam' | 'wrong_review' | 'uncertain_review' | 'analytics' | 'moex_import'>(initialMode);
   const [subjectFilter, setSubjectFilter] = useState<'ALL' | SubjectCode>('ALL');
   const [sourceFilter, setSourceFilter] = useState<'ALL' | QuestionSourceCategory>('ALL');
   const [yearFilter, setYearFilter] = useState<string>('ALL');
@@ -132,6 +136,8 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
   const [selectedLabels, setSelectedLabels] = useState<string[]>([]);
   const [confidence, setConfidence] = useState<1 | 2 | 3 | null>(null);
   const [usedHint, setUsedHint] = useState(false);
+  const [isStarred, setIsStarred] = useState(false);
+  const [isGuessed, setIsGuessed] = useState(false);
   const [reviewed, setReviewed] = useState<Question>();
   const submitted=!!reviewed;
   const [selectedErrorReasons, setSelectedErrorReasons] = useState<ErrorReason[]>([]);
@@ -145,6 +151,15 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
   const seenQuestionIds = useMemo(() => new Set(attempts.map((a) => a.questionId)), [attempts]);
   const wrongQuestionIds = useMemo(
     () => new Set(attempts.filter((a) => a.creditType === 'incorrect').map((a) => a.questionId)),
+    [attempts]
+  );
+  const uncertainQuestionIds = useMemo(
+    () =>
+      new Set(
+        attempts
+          .filter((a) => a.creditType === 'earned' && (a.isStarred || a.isGuessed || a.usedHint))
+          .map((a) => a.questionId)
+      ),
     [attempts]
   );
 
@@ -178,6 +193,7 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
         if (paper ? !matchPaperSitting : !matchLabel) return false;
       }
       if (mode === 'wrong_review' && !wrongQuestionIds.has(q.id)) return false;
+      if (mode === 'uncertain_review' && !uncertainQuestionIds.has(q.id)) return false;
       if (unseenOnly && seenQuestionIds.has(q.id)) return false;
       return true;
     });
@@ -194,6 +210,7 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
     unseenOnly,
     seenQuestionIds,
     wrongQuestionIds,
+    uncertainQuestionIds,
   ]);
 
   const activeQuestion = reviewed ?? filteredQuestions[currentIdx] ?? filteredQuestions[0];
@@ -259,6 +276,8 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
       pointsPossible: evalRes.pointsPossible,
       confidence,
       usedHint,
+      isStarred,
+      isGuessed,
       exposureType,
       errorReasons: evalRes.creditType === 'incorrect' ? selectedErrorReasons : [],
       durationMs: clock.current.ms, measured:true,firstOpened:clock.current.opened,
@@ -284,6 +303,8 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
         recallPassed: evalRes.creditType === 'earned',
         variantQuestionCorrect: evalRes.creditType === 'earned',
         usedHint,
+        isStarred,
+        isGuessed,
         exposureType,
         creditType: evalRes.creditType,
         wasHighConfidenceMisconception: wasHighConfWrongBefore && evalRes.creditType === 'earned',
@@ -291,6 +312,7 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
       nextSrs = srsRes.nextState;
       feedbackMsg =
         srsRes.masteryAdvancementBlockedReason ??
+        (srsRes.needsConfirmation ? srsRes.reviewReason : undefined) ??
         srsRes.rewardMessage ??
         `已更新知識點排程：下次複習間隔 ${srsRes.nextState.stabilityDays} 天`;
     }
@@ -315,6 +337,8 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
     setCurrentIdx((i) => (i + 1 < filteredQuestions.length ? i + 1 : 0));
     setSelectedLabels([]);
     setUsedHint(false);
+    setIsStarred(false);
+    setIsGuessed(false);
     setReviewed(undefined);
     setSelectedErrorReasons([]);
     setLastFeedback(null);
@@ -355,6 +379,17 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
             錯題分析與補強
           </button>
           <button
+            id="btn-qbank-uncertain-review"
+            className={`btn btn-sm ${mode === 'uncertain_review' ? 'btn-primary' : ''}`}
+            onClick={() => {
+              setMode('uncertain_review');
+              setCurrentIdx(0);
+              setReviewed(undefined);
+            }}
+          >
+            答對但不確定 ({uncertainQuestionIds.size})
+          </button>
+          <button
             className={`btn btn-sm ${mode === 'analytics' ? 'btn-primary' : ''}`}
             onClick={() => setMode('analytics')}
           >
@@ -392,7 +427,7 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
 
       {/* Filters (Study / Wrong Review / Mock) */}
       {mode !== 'analytics' && mode !== 'moex_import' && (
-        <div onChangeCapture={()=>{setReviewed(undefined);setSelectedLabels([]);setConfidence(null);setUsedHint(false)}} className="card row" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <div onChangeCapture={()=>{setReviewed(undefined);setSelectedLabels([]);setConfidence(null);setUsedHint(false);setIsStarred(false);setIsGuessed(false)}} className="card row" style={{ flexWrap: 'wrap', gap: 8 }}>
           <select
             className="select"
             style={{ width: 140 }}
@@ -493,7 +528,7 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
       )}
 
       {/* Single Question Practice / Wrong Review */}
-      {(mode === 'study' || mode === 'wrong_review') && (
+      {(mode === 'study' || mode === 'wrong_review' || mode === 'uncertain_review') && (
         <section className="card stack-md">
           {!activeQuestion ? (
             <div className="notice-banner">
@@ -576,7 +611,23 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
                       </button>
                     ))}
                   </div>
-                  <div className="row">
+                  <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                    <button
+                      type="button"
+                      id="btn-qbank-star"
+                      className={`btn btn-sm ${isStarred ? 'btn-active' : ''}`}
+                      onClick={() => setIsStarred((s) => !s)}
+                    >
+                      {isStarred ? '★ 已打星號（待確認）' : '☆ 打星號'}
+                    </button>
+                    <button
+                      type="button"
+                      id="btn-qbank-guess"
+                      className={`btn btn-sm ${isGuessed ? 'btn-active' : ''}`}
+                      onClick={() => setIsGuessed((g) => !g)}
+                    >
+                      {isGuessed ? '？已標記猜答' : '標記猜答'}
+                    </button>
                     <button
                       className={`btn btn-sm ${usedHint ? 'btn-active' : ''}`}
                       onClick={() => setUsedHint(true)}

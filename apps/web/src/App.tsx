@@ -87,7 +87,11 @@ import {HostDefense,UnitEntry} from './components/HostDefense'
 import {UnitExam,useExamGuard} from './components/UnitExam'
 import {UnitReader} from './components/UnitReader'
 import {deck} from './engines/unitEvidence'
-type NavTab = 'path' | 'pul' | 'unit' | 'media' | 'home' | 'courses' | 'lab_center' | 'reader' | 'qbank' | 'labs' | 'sync';
+import './medatlas2.css'
+import { KnowledgeAtlas2 } from './components/KnowledgeAtlas2';
+import { MedicalArcade } from './components/MedicalArcade';
+import { StudyBuddyBanner } from './components/MedAtlasMascot';
+type NavTab = 'path' | 'pul' | 'unit' | 'media' | 'home' | 'atlas' | 'courses' | 'lab_center' | 'reader' | 'qbank' | 'labs' | 'arcade' | 'sync';
 type LabCenterSubTab = 'import_drive' | 'gallery' | 'ospe' | 'compare' | 'offline_pack';
 
 export default function App() {
@@ -118,7 +122,7 @@ export default function App() {
   const [specificSpecimen,toSpecimen]=useState<string>()
   const [route,toBank]=useState<{page:number;status?:string;material?:string;at?:number;video?:string;slide?:string;digest?:string;cardQuestion?:string}>()
   const [qbankInitialMode, setQbankInitialMode] = useState<
-    'study' | 'mock_exam' | 'wrong_review' | 'analytics'
+    'study' | 'mock_exam' | 'wrong_review' | 'uncertain_review' | 'analytics'
   >('study');
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -570,6 +574,13 @@ export default function App() {
             <Home size={16} /> 首頁
           </button>
           <button
+            id="nav-tab-atlas"
+            className={`nav-tab ${tab === 'atlas' ? 'active' : ''}`}
+            onClick={() => setTab('atlas')}
+          >
+            知識地圖
+          </button>
+          <button
             id="nav-tab-courses"
             className={`nav-tab ${tab === 'courses' ? 'active' : ''}`}
             onClick={() => {setAgendaSearch('');setTab('courses')}}
@@ -603,6 +614,13 @@ export default function App() {
             <Box size={16} /> 解剖與機轉
           </button>
           <button
+            id="nav-tab-arcade"
+            className={`nav-tab ${tab === 'arcade' ? 'active' : ''}`}
+            onClick={() => setTab('arcade')}
+          >
+            互動訓練
+          </button>
+          <button
             aria-label="同步與獨立啟用" id="nav-tab-sync"
             className={`nav-tab ${tab === 'sync' ? 'active' : ''}`}
             onClick={() => setTab('sync')}
@@ -613,6 +631,19 @@ export default function App() {
         </nav>
 
         <div className="topbar-controls">
+          <button
+            id="btn-toggle-ui-mode"
+            type="button"
+            className={`btn btn-sm ${(settings.uiMode ?? 'explore') === 'focus' ? 'btn-primary' : ''}`}
+            title="切換探索／專注模式（保留頁碼、未提交答案與計時）"
+            onClick={() =>
+              handleUpdateSettings({
+                uiMode: (settings.uiMode ?? 'explore') === 'explore' ? 'focus' : 'explore',
+              })
+            }
+          >
+            {(settings.uiMode ?? 'explore') === 'explore' ? '探索 Explore' : '專注 Focus'}
+          </button>
           <span className={`badge ${isOnline ? 'badge-ok' : 'badge-warn'}`}>
             {isOnline ? <Wifi size={12} /> : <WifiOff size={12} />}
             {isOnline ? '線上' : '離線'}
@@ -631,6 +662,24 @@ export default function App() {
           </button>
         </div>
       </div></header>
+
+      {/* MedAtlas 2.0: Original closable mascot helper (hidden in Focus Mode & qbank/exams) */}
+      {(settings.uiMode ?? 'explore') === 'explore' &&
+        (settings.studyBuddyEnabled ?? true) &&
+        tab !== 'qbank' &&
+        !lock.formal && (
+          <StudyBuddyBanner
+            mood={tab === 'atlas' || tab === 'arcade' ? 'happy' : 'idle'}
+            message={
+              srsStates.some((s) => new Date(s.dueAt).getTime() <= Date.now())
+                ? `有 ${srsStates.filter((s) => new Date(s.dueAt).getTime() <= Date.now()).length} 個到期知識點待回想，答對但不確定記得打星號排入確認佇列！`
+                : '點選「知識地圖」探索 13 大系統人體熱區，或到「互動訓練」體驗 7 種醫學遊戲。'
+            }
+            actionLabel={tab === 'home' ? '打開知識地圖' : undefined}
+            onAction={tab === 'home' ? () => setTab('atlas') : undefined}
+            onDismiss={() => handleUpdateSettings({ studyBuddyEnabled: false })}
+          />
+        )}
 
       <PageContainer>
         {!lock.formal&&!lock.error&&<StudioGate tab={tab} active={activeMaterialId} page={activePageNum} materials={materials} versions={versions} videos={videos} questions={questions} papers={examPapers}
@@ -704,6 +753,38 @@ export default function App() {
             }}
             onUpdateSettings={handleUpdateSettings}
           /></>
+        )}
+
+        {tab === 'atlas' && (
+          <KnowledgeAtlas2
+            knowledgePoints={knowledgePoints}
+            attempts={attempts}
+            srsStates={srsStates}
+            exploredNodeIds={settings.exploredNodeIds ?? []}
+            onMarkExplored={(nodeId) => {
+              const cur = new Set(settings.exploredNodeIds ?? []);
+              if (!cur.has(nodeId)) {
+                cur.add(nodeId);
+                handleUpdateSettings({ exploredNodeIds: [...cur] });
+              }
+            }}
+            onOpenCourses={() => setTab('courses')}
+            onOpenQbank={(mode = 'study') => {
+              toBank(undefined);
+              setQbankInitialMode(mode);
+              setTab('qbank');
+            }}
+            onOpen3D={() => setTab('labs')}
+            onOpenLabCenter={() => {
+              toSpecimen(undefined);
+              setTab('lab_center');
+            }}
+            onOpenArcade={() => setTab('arcade')}
+          />
+        )}
+
+        {tab === 'arcade' && (
+          <MedicalArcade onOpenAtlas={() => setTab('atlas')} />
         )}
 
         {tab === 'courses' && (
