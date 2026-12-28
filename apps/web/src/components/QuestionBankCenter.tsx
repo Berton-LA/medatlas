@@ -59,6 +59,7 @@ export interface Props {
   bookmarks: VideoBookmark[];
   deviceId: string;
   initialMode?: 'study' | 'mock_exam' | 'wrong_review' | 'uncertain_review' | 'analytics' | 'moex_import';
+  initialSubject?: 'ALL' | SubjectCode;
   onRecordAttempt: (attempt: AttemptRecord, nextSrs?: SrsState) => Promise<void>;
   onUpdateSrs: (state: SrsState) => Promise<void>;
   onAddRealExamRecord: (rec: RealExamRecord) => Promise<void>;
@@ -116,6 +117,7 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
   bookmarks,
   deviceId,
   initialMode = 'study',
+  initialSubject = 'ALL',
   onRecordAttempt,
   onUpdateSrs,
   onAddRealExamRecord,
@@ -126,7 +128,7 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
 }) => {
   const latestRocYear = useMemo(() => getCurrentTaipeiRocYear(), []);
   const [mode, setMode] = useState<'study' | 'mock_exam' | 'wrong_review' | 'uncertain_review' | 'analytics' | 'moex_import'>(initialMode);
-  const [subjectFilter, setSubjectFilter] = useState<'ALL' | SubjectCode>('ALL');
+  const [subjectFilter, setSubjectFilter] = useState<'ALL' | SubjectCode>(initialSubject);
   const [sourceFilter, setSourceFilter] = useState<'ALL' | QuestionSourceCategory>('ALL');
   const [yearFilter, setYearFilter] = useState<string>('ALL');
   const [sittingFilter, setSittingFilter] = useState<string>('ALL');
@@ -555,8 +557,25 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
             </div>
           )}
           {!activeQuestion ? (
-            <div className="notice-banner">
-              目前篩選條件下無題目（若剛切換錯題模式，請先練習作答幾題）。
+            <div className="notice-banner row-between" style={{ gap: 8, flexWrap: 'wrap' }} id="qbank-empty-state">
+              <span>
+                目前篩選條件（科目：{subjectFilter}）下無題目（若剛切換錯題／待確認模式，請先練習作答幾題）。
+              </span>
+              {subjectFilter !== 'ALL' && (
+                <button
+                  type="button"
+                  id="btn-qbank-view-all"
+                  className="btn btn-sm btn-primary"
+                  onClick={() => {
+                    setSubjectFilter('ALL');
+                    setKpFilter('ALL');
+                    setMode('study');
+                    setCurrentIdx(0);
+                  }}
+                >
+                  查看全部
+                </button>
+              )}
             </div>
           ) : (
             <>

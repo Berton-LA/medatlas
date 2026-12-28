@@ -14,6 +14,8 @@ export type LocalServiceStatus =
   | 'unconfigured'
   | 'unchecked'
   | 'reachable'
+  | 'model_found_untested'
+  | 'inference_ok'
   | 'ok'
   | 'model_missing'
   | 'capability_mismatch'
@@ -141,9 +143,9 @@ export async function probeSingleLocalService(
           id,
           label: def.label,
           endpoint,
-          status: 'ok',
-          detail: `服務可達且模型「${options.expectedModel}」已就緒。`,
-          nextStep: '可進行本機推論。',
+          status: 'model_found_untested',
+          detail: `已找到模型「${options.expectedModel}」，尚未執行推論測試。`,
+          nextStep: '請按「最小推論測試」確認實際生成正常，清單可見不代表推論可用。',
           checkedAt,
         };
       } catch {

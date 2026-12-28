@@ -13,7 +13,7 @@ import {
   ClipboardCheck,
   AlertTriangle,
 } from 'lucide-react';
-import type { AttemptRecord, KnowledgePoint, SrsState } from '../types/models';
+import type { AttemptRecord, KnowledgePoint, SrsState, SubjectCode } from '../types/models';
 import {
   KNOWLEDGE_ATLAS_SYSTEMS,
   CONFUSABLE_CONCEPT_PAIRS,
@@ -23,6 +23,13 @@ import {
 } from '../engines/knowledgeAtlas2Engine';
 import { PulsoAvatar } from './MedAtlasMascot';
 
+const SYSTEM_TO_SUBJECT: Partial<Record<string, SubjectCode>> = {
+  immune: 'IMMUNO_MICRO',
+  musculoskeletal: 'MUS',
+  integumentary: 'INT',
+  cell_mol: 'INT',
+};
+
 interface Props {
   knowledgePoints: KnowledgePoint[];
   attempts: AttemptRecord[];
@@ -30,7 +37,7 @@ interface Props {
   exploredNodeIds: string[];
   onMarkExplored: (nodeId: string) => void;
   onOpenCourses: () => void;
-  onOpenQbank: (mode?: 'study' | 'wrong_review') => void;
+  onOpenQbank: (mode?: 'study' | 'wrong_review' | 'uncertain_review', subject?: SubjectCode) => void;
   onOpen3D: () => void;
   onOpenLabCenter: () => void;
   onOpenArcade: () => void;
@@ -504,7 +511,7 @@ interface DetailProps {
   isExplored: boolean;
   onClear: () => void;
   onOpenCourses: () => void;
-  onOpenQbank: (mode?: 'study' | 'wrong_review') => void;
+  onOpenQbank: (mode?: 'study' | 'wrong_review' | 'uncertain_review', subject?: SubjectCode) => void;
   onOpen3D: () => void;
   onOpenLabCenter: () => void;
   onOpenArcade: () => void;
@@ -522,7 +529,9 @@ const SystemDetailCard: React.FC<DetailProps> = ({
   onOpen3D,
   onOpenLabCenter,
   onOpenArcade,
-}) => (
+}) => {
+  const mappedSubject = SYSTEM_TO_SUBJECT[sys.id];
+  return (
   <article className="card stack-md" id={`atlas-detail-${sys.id}`}>
     <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
       <div>
@@ -557,11 +566,27 @@ const SystemDetailCard: React.FC<DetailProps> = ({
       <button type="button" className="btn btn-sm btn-primary" onClick={onOpenCourses}>
         <BookOpen size={14} aria-hidden /> 教材與課程知識庫
       </button>
-      <button type="button" className="btn btn-sm" onClick={() => onOpenQbank('study')}>
-        <ClipboardCheck size={14} aria-hidden /> 題庫與考古／國考
+      <button
+        type="button"
+        id={`btn-atlas-qbank-${sys.id}`}
+        className="btn btn-sm"
+        onClick={() => onOpenQbank('study', mappedSubject)}
+      >
+        <ClipboardCheck size={14} aria-hidden /> 題庫與考古／國考{mappedSubject ? `（${mappedSubject}）` : ''}
       </button>
-      <button type="button" className="btn btn-sm" onClick={() => onOpenQbank('wrong_review')}>
+      <button
+        type="button"
+        className="btn btn-sm"
+        onClick={() => onOpenQbank('wrong_review', mappedSubject)}
+      >
         錯題本回查
+      </button>
+      <button
+        type="button"
+        className="btn btn-sm"
+        onClick={() => onOpenQbank('uncertain_review', mappedSubject)}
+      >
+        待確認變化題
       </button>
       <button type="button" className="btn btn-sm" onClick={onOpen3D}>
         <Box size={14} aria-hidden /> 3D 解剖圖譜
@@ -601,4 +626,5 @@ const SystemDetailCard: React.FC<DetailProps> = ({
       )}
     </div>
   </article>
-);
+  );
+};

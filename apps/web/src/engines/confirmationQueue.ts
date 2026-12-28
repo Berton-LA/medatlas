@@ -1,14 +1,14 @@
 /**
  * MedAtlas 2.1 — Section B: Event-Replayed Confirmation Queue & 24h Closure Engine
  *
- * - Strictly separates: pending (待確認), due (>=24h UTC), resolved (已解除), all (全部歷史).
- * - Uses UTC elapsed milliseconds (>= 86,400,000 ms), NEVER calendar-day shortcuts.
- * - Auto-closure requires:
- *   1. Elapsed UTC time >= 24h since task's latest uncertain event (t0)
- *   2. An approved VARIANT question (different questionId, linked via parentQuestionId / familyId)
- *   3. Earned correct, measured confidence >= 2, !usedHint, !isStarred, !isGuessed
- * - Re-doing seen_exact or unlinked chapter questions NEVER closes a confirmation task.
- * - Idempotent by eventId and resilient to out-of-order offline delivery.
+ * Fixes B02a–B02f:
+ * - B02a: Excludes seen_exact variants and quarantines future-dated events (evMs > nowMs).
+ * - B02b: Wrong answer on origin or its verified variant resets t0 to the wrong event time.
+ * - B02c: Explicit parentQuestionId strictly wins over familyId (never cascades to siblings).
+ *         If only familyId matches multiple pending tasks, treats as ambiguous and skips closure.
+ * - B02d: Uncertain correct on a verified variant resets its parent task's t0 (never opens detached duplicate).
+ * - B02e: ALWAYS requires non-empty overlapping knowledgePointIds between origin, variant, and attempt.
+ * - B02f: Requires measured confidence >= 2 (enforced by classifyAttempt).
  */
 
 import type { AttemptRecord, Question } from '../types/models';
@@ -17,30 +17,21 @@ import { classifyAttempt, type AttemptUncertaintyReason } from './attemptRules';
 export const CONFIRMATION_WAIT_MS = 24 * 60 * 60 * 1000;
 
 export interface ConfirmationTask {
-  /** Stable task key per original question ID */
   questionId: string;
   knowledgePointIds: string[];
   status: 'pending' | 'resolved';
-  /** Timestamp (ms UTC) when the current confirmation wait window started */
   t0Ms: number;
   t0Iso: string;
-  /** Earliest UTC timestamp eligible for auto-closure */
   dueAtMs: number;
   dueAtIso: string;
   isDue: boolean;
-  /** Latest merged uncertainty reasons */
   reasons: AttemptUncertaintyReason[];
-  /** Number of times this question entered or reset confirmation */
   cycleCount: number;
-  /** Source attempt eventId that started/reset the current cycle */
   triggerEventId: string;
-  /** Attempt eventId that closed this task (if resolved) */
   resolvedByEventId?: string;
   resolvedByQuestionId?: string;
   resolvedAtIso?: string;
-  /** Verified variant questions available to close this task */
   eligibleVariantIds: string[];
-  /** Complete audit trail of events affecting this task */
   historyEventIds: string[];
 }
 
@@ -52,9 +43,21 @@ export interface ConfirmationQueueSummary {
   quarantinedFutureEventIds: string[];
 }
 
+type ExtQuestion = Question & { parentQuestionId?: string; familyId?: string };
+
+function hasKpOverlap(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length === 0 || b.length === 0) return false;
+  return a.some((id) => b.includes(id));
+}
+
+function sameNormalizedStem(a: string, b: string): boolean {
+  const norm = (s: string) => s.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+  return norm(a) === norm(b);
+}
+
 /**
  * Determine whether `candidate` is a verified variant of `origin` question.
- * Simple shared tags, cross-KP unrelated familyIds, or identical stems with reordered options are NEVER enough.
+ * Explicit `parentQuestionId` strictly takes precedence over `familyId`.
  */
 export function isVerifiedVariantOf(
   origin: Question | undefined,
@@ -64,25 +67,69 @@ export function isVerifiedVariantOf(
   if (origin.id === candidate.id) return false;
   if (candidate.reviewStatus !== 'approved') return false;
   if (candidate.isTestFixture) return false;
+  if (sameNormalizedStem(origin.stem, candidate.stem)) return false;
 
-  // Reject identical normalized stems (e.g. duplicated IDs or shuffled options)
-  const normStem = (s: string) => s.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
-  if (normStem(origin.stem) === normStem(candidate.stem)) return false;
+  // B02e: ALWAYS require non-empty overlapping knowledgePointIds
+  if (!hasKpOverlap(origin.knowledgePointIds, candidate.knowledgePointIds)) return false;
 
-  // Require at least one overlapping knowledge point when both carry KP IDs
-  if (origin.knowledgePointIds.length > 0 && candidate.knowledgePointIds.length > 0) {
-    const overlap = candidate.knowledgePointIds.some((id) => origin.knowledgePointIds.includes(id));
-    if (!overlap) return false;
+  const o = origin as ExtQuestion;
+  const c = candidate as ExtQuestion;
+
+  // B02c: Explicit parentQuestionId ALWAYS wins over familyId
+  if (c.parentQuestionId) return c.parentQuestionId === origin.id;
+  if (o.parentQuestionId) return o.parentQuestionId === candidate.id;
+
+  return Boolean(o.familyId && c.familyId && o.familyId === c.familyId);
+}
+
+/**
+ * Resolve the single unambiguous pending task(s) targeted by `candidate`.
+ * - Explicit parentQuestionId matches ONLY that parent.
+ * - Family-only match resolves ONLY when exactly 1 pending task shares that familyId.
+ */
+function resolveTargetPendingTasks(
+  candidate: Question,
+  attemptKpIds: readonly string[],
+  pendingTasks: ConfirmationTask[],
+  qMap: Map<string, Question>
+): ConfirmationTask[] {
+  const c = candidate as ExtQuestion;
+  const cKps = attemptKpIds.length > 0 ? attemptKpIds : candidate.knowledgePointIds;
+
+  // B02e: Attempt itself must carry overlapping KP evidence
+  if (cKps.length === 0) return [];
+
+  // 1. Direct explicit parent link has highest priority (B02c)
+  if (c.parentQuestionId) {
+    return pendingTasks.filter((t) => {
+      if (t.questionId !== c.parentQuestionId) return false;
+      const origin = qMap.get(t.questionId);
+      return (
+        isVerifiedVariantOf(origin, candidate) &&
+        hasKpOverlap(origin?.knowledgePointIds ?? [], cKps)
+      );
+    });
   }
 
-  const originExt = origin as Question & { parentQuestionId?: string; familyId?: string };
-  const candExt = candidate as Question & { parentQuestionId?: string; familyId?: string };
+  // 2. Reverse explicit parent link
+  const reverseMatches = pendingTasks.filter((t) => {
+    const origin = qMap.get(t.questionId) as ExtQuestion | undefined;
+    if (!origin || origin.parentQuestionId !== candidate.id) return false;
+    return isVerifiedVariantOf(origin, candidate) && hasKpOverlap(origin.knowledgePointIds, cKps);
+  });
+  if (reverseMatches.length > 0) return reverseMatches;
 
-  // Explicit parent/child or shared familyId link required
-  if (candExt.parentQuestionId && candExt.parentQuestionId === origin.id) return true;
-  if (originExt.parentQuestionId && originExt.parentQuestionId === candidate.id) return true;
-  if (originExt.familyId && candExt.familyId && originExt.familyId === candExt.familyId) return true;
-  return false;
+  // 3. Family-only fallback — ONLY allowed when unambiguous (exact count === 1)
+  if (c.familyId) {
+    const famMatches = pendingTasks.filter((t) => {
+      const origin = qMap.get(t.questionId) as ExtQuestion | undefined;
+      if (!origin || origin.familyId !== c.familyId) return false;
+      return isVerifiedVariantOf(origin, candidate) && hasKpOverlap(origin.knowledgePointIds, cKps);
+    });
+    return famMatches.length === 1 ? famMatches : [];
+  }
+
+  return [];
 }
 
 /**
@@ -133,10 +180,33 @@ export function deriveConfirmationQueue(
     if (cls.isBonusAllCredit) continue;
 
     const q = qMap.get(att.questionId);
+    const pendingList = [...tasks.values()].filter((t) => t.status === 'pending');
 
-    // Case 1: Uncertain correct answer -> open OR reset confirmation task for THIS question
+    // Case 1: Uncertain correct answer (B02d: if it belongs to a pending parent task, reset parent t0!)
     if (cls.needsConfirmation) {
       const existing = tasks.get(att.questionId);
+      const hasExplicitParent = Boolean((q as ExtQuestion | undefined)?.parentQuestionId);
+      const targets =
+        !existing && q && hasExplicitParent
+          ? resolveTargetPendingTasks(q, att.knowledgePointIds, pendingList, qMap)
+          : [];
+
+      if (targets.length > 0) {
+        for (const target of targets) {
+          if (evMs >= target.t0Ms) {
+            target.t0Ms = evMs;
+            target.t0Iso = new Date(evMs).toISOString();
+            target.dueAtMs = evMs + CONFIRMATION_WAIT_MS;
+            target.dueAtIso = new Date(target.dueAtMs).toISOString();
+            target.isDue = nowMs >= target.dueAtMs;
+            target.reasons = [...new Set([...target.reasons, ...cls.reasons])];
+            target.triggerEventId = evId;
+          }
+          target.historyEventIds.push(evId);
+        }
+        continue;
+      }
+
       const dueMs = evMs + CONFIRMATION_WAIT_MS;
       if (!existing) {
         tasks.set(att.questionId, {
@@ -173,14 +243,14 @@ export function deriveConfirmationQueue(
       continue;
     }
 
-    // Case 2 (B02b): Incorrect answer on origin OR any verified variant resets t0 to this event time!
+    // Case 2 (B02b + B02c): Incorrect answer on origin OR its targeted verified variant resets t0!
     if (cls.isIncorrect && q) {
-      for (const task of tasks.values()) {
-        if (task.status !== 'pending') continue;
-        const origin = qMap.get(task.questionId);
-        const matchesOrigin = task.questionId === att.questionId;
-        const matchesVariant = isVerifiedVariantOf(origin, q);
-        if (!matchesOrigin && !matchesVariant) continue;
+      const originTask = tasks.get(att.questionId);
+      const targets = [
+        ...(originTask && originTask.status === 'pending' ? [originTask] : []),
+        ...resolveTargetPendingTasks(q, att.knowledgePointIds, pendingList, qMap),
+      ];
+      for (const task of new Set(targets)) {
         if (evMs > task.t0Ms) {
           task.t0Ms = evMs;
           task.t0Iso = new Date(evMs).toISOString();
@@ -194,20 +264,13 @@ export function deriveConfirmationQueue(
       continue;
     }
 
-    // Case 3: Independent confident correct answer -> check if it closes any pending VARIANT task >= 24h UTC
+    // Case 3: Independent confident correct answer -> resolve ONLY explicit/unambiguous targeted task >= 24h UTC
     if (cls.isIndependentConfidentCorrect && q) {
-      // B02a: seen_exact attempts (even on a variant) NEVER close a confirmation task
       if (att.exposureType === 'seen_exact') continue;
-
-      for (const task of tasks.values()) {
-        if (task.status !== 'pending') continue;
-        if (task.questionId === att.questionId) continue; // seen_exact NEVER closes!
-        if (evMs - task.t0Ms < CONFIRMATION_WAIT_MS) continue; // must be full 24h UTC!
-
-        const origin = qMap.get(task.questionId);
-        if (!isVerifiedVariantOf(origin, q)) continue;
-
-        // Verified closure!
+      const targets = resolveTargetPendingTasks(q, att.knowledgePointIds, pendingList, qMap);
+      for (const task of targets) {
+        if (task.questionId === att.questionId) continue;
+        if (evMs - task.t0Ms < CONFIRMATION_WAIT_MS) continue;
         task.status = 'resolved';
         task.isDue = false;
         task.resolvedByEventId = evId;
@@ -218,7 +281,6 @@ export function deriveConfirmationQueue(
     }
   }
 
-  // Recompute isDue against current nowMs
   const all = [...tasks.values()]
     .map((t) => ({
       ...t,

@@ -784,14 +784,25 @@ export const LabOspeSimulator: React.FC<Props> = ({
             diagMode,
             stationCount
           );
+          const distinctStructures = new Set(eligiblePool.map((x) => `${x.specimen.id}:${x.question.id}`)).size;
+          const uniqueBlocked = [...new Set(blockedReasons)];
+          const firstBlock =
+            eligiblePool.length === 0
+              ? uniqueBlocked[0] ?? diag.firstBlockingStage
+              : eligiblePool.length < stationCount
+                ? uniqueBlocked[0] ?? diag.firstBlockingStage
+                : null;
           return (
             <details id="ospe-zero-diagnosis" className="card-subtle small" style={{ marginTop: 8, width: '100%' }}>
               <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
-                為什麼沒有題目？（漏斗診斷：{diag.summaryText}）
+                為什麼沒有題目？（正式可抽 {eligiblePool.length} 站／需求 {stationCount} 站 · 原圖 {specimens.length} 張 · 相異構造 {distinctStructures} 個）
               </summary>
               <div className="stack-xs" style={{ marginTop: 6 }}>
-                {diag.firstBlockingStage && (
-                  <div className="badge badge-warn">第一個阻斷點：{diag.firstBlockingStage}</div>
+                {firstBlock && (
+                  <div className="badge badge-warn">第一個阻斷點：{firstBlock}</div>
+                )}
+                {uniqueBlocked.length > 0 && (
+                  <div className="muted">排除原因：{uniqueBlocked.slice(0, 6).join('；')}</div>
                 )}
                 <ul style={{ margin: 0, paddingLeft: 18 }}>
                   {diag.stages.map((st) => (

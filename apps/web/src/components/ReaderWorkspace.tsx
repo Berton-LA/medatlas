@@ -530,16 +530,26 @@ export const ReaderWorkspace: React.FC<Props> = ({
       const all = draft ? [...strokeList, draft] : strokeList;
 
       for (const stroke of all) {
-        if (stroke.points.length < 2) continue;
+        if (stroke.points.length === 0) continue;
         ctx.save();
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         ctx.strokeStyle = stroke.color;
+        ctx.fillStyle = stroke.color;
         ctx.globalAlpha = stroke.tool === 'highlighter' ? 0.32 : 0.96;
         ctx.globalCompositeOperation =
           stroke.tool === 'highlighter' ? 'multiply' : 'source-over';
 
         const baseW = Math.max(1.5, stroke.widthNorm * Math.min(canvas.width, canvas.height));
+        if (stroke.points.length === 1) {
+          const p0 = normalizedPdfToCanvas(stroke.points[0], viewport);
+          const radius = Math.max(1, (baseW * (0.65 + stroke.points[0].pressure * 0.7)) / 2);
+          ctx.beginPath();
+          ctx.arc(p0.x, p0.y, radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          continue;
+        }
         ctx.beginPath();
         const p0 = normalizedPdfToCanvas(stroke.points[0], viewport);
         ctx.moveTo(p0.x, p0.y);

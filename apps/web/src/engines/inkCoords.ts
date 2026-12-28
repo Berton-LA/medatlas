@@ -221,10 +221,23 @@ function drawStrokeOnPdfPage(
   pageWidth: number,
   pageHeight: number
 ) {
-  if (stroke.points.length < 2) return;
+  if (stroke.points.length === 0) return;
   const { r, g, b } = parseHexToRgb(stroke.color);
   const opacity = stroke.tool === 'highlighter' ? 0.32 : 0.95;
   const thickness = Math.max(1, stroke.widthNorm * pageWidth);
+
+  if (stroke.points.length === 1) {
+    const p0 = stroke.points[0];
+    const radius = Math.max(0.75, (thickness * (0.65 + p0.pressure * 0.7)) / 2);
+    page.drawCircle({
+      x: p0.u * pageWidth,
+      y: (1 - p0.v) * pageHeight,
+      size: radius,
+      color: rgb(r, g, b),
+      opacity,
+    });
+    return;
+  }
 
   for (let i = 1; i < stroke.points.length; i++) {
     const p0 = stroke.points[i - 1];

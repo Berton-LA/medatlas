@@ -37,13 +37,11 @@ export function classifyAttempt(
   const isEarnedCorrect = att.creditType === 'earned';
   const isIncorrect = att.creditType === 'incorrect';
 
-  // Preserve null as unmeasured; treat confidence === 1 as explicit low/guess
+  // B02f: Preserve null as unmeasured; if measured === false, never treat stored confidence as explicit user measurement
   const measuredConf =
-    att.confidence === null || att.confidence === undefined
+    att.measured === false || att.confidence === null || att.confidence === undefined
       ? null
-      : att.measured === false && att.confidence === 2
-        ? null
-        : att.confidence;
+      : att.confidence;
 
   const isLowConfidence = measuredConf === 1;
   const isStarred = Boolean(att.isStarred);

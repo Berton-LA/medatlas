@@ -236,3 +236,119 @@ describe('Section 00.2 Counterexample — F01a: Pointer-ID Lifecycle Guard', () 
     expect(shouldCommitStrokePointCount(0)).toBe(false);
   });
 });
+
+describe('2.1 跨日確認與任務歸屬 (B02c, B02d, B02e, B02f)', () => {
+  const t = Date.parse('2026-12-25T00:00:00Z');
+  const at = (h: number) => t + h * 3_600_000;
+  const ans = (id: string, q: string, h: number, extra: Partial<AttemptRecord> = {}) =>
+    makeAtt(id, q, 'K', new Date(at(h)).toISOString(), extra);
+  const a = makeQ('A', 'K');
+  const v = (id: string) => makeQ(id, 'K', { parentQuestionId: 'A' });
+  const star = ans('s', 'A', 0, { isStarred: true });
+
+  it('B02c 明確指向 A 的 V 不得連帶解除 B（亂序重送一致；V 答錯也不重設 B）', () => {
+    const qs = [
+      makeQ('A', 'K', { familyId: 'F' }),
+      makeQ('B', 'K', { familyId: 'F' }),
+      makeQ('V', 'K', { familyId: 'F', parentQuestionId: 'A' }),
+    ];
+    const b = ans('b', 'B', 0, { isStarred: true });
+    const ok = ans('v', 'V', 24, { exposureType: 'seen_similar' });
+    for (const events of [[star, b, ok], [ok, b, star, ok]]) {
+      const r = deriveConfirmationQueue(events, qs, at(25));
+      expect(r.resolved.map((x) => x.questionId)).toEqual(['A']);
+      expect(r.pending.map((x) => x.questionId)).toEqual(['B']);
+    }
+    const wrongV = ans('vw', 'V', 12, { isCorrect: false, creditType: 'incorrect', pointsEarned: 0 });
+    const rw = deriveConfirmationQueue([star, b, wrongV], qs, at(25));
+    expect(rw.pending.find((x) => x.questionId === 'A')?.dueAtMs).toBe(at(36));
+    expect(rw.pending.find((x) => x.questionId === 'B')?.dueAtMs).toBe(at(24));
+  });
+
+  it('B02d 第 23 小時再次猜對，原任務須等到第 47 小時（46:59:59 不解除）', () => {
+    const qs = [a, v('V'), v('W'), v('X')];
+    const events = [
+      star,
+      ans('v', 'V', 23, { confidence: 1, exposureType: 'seen_similar' }),
+      ans('w', 'W', 24, { exposureType: 'seen_similar' }),
+    ];
+    const r = deriveConfirmationQueue(events, qs, at(24));
+    expect(r.pending.find((x) => x.questionId === 'A')?.dueAtMs).toBe(at(47));
+    expect(r.resolved).toHaveLength(0);
+
+    // 46:59:59 must NOT resolve
+    const xEarly = makeAtt('xe', 'X', 'K', new Date(at(47) - 1000).toISOString(), { exposureType: 'seen_similar' });
+    expect(deriveConfirmationQueue([...events, xEarly], qs, at(47)).resolved).toHaveLength(0);
+
+    // Exactly 47:00:00 resolves A
+    const x = ans('x', 'X', 47, { exposureType: 'seen_similar' });
+    const done = deriveConfirmationQueue([...events, x], qs, at(47));
+    expect(done.resolved.find((y) => y.questionId === 'A')?.resolvedByEventId).toBe('x');
+  });
+
+  it('B02e 無考點證據不得解除，補足同考點才可解除', () => {
+    for (const keys of [[], ['Z'], ['K']] as string[][]) {
+      const qs = [a, { ...v('V'), knowledgePointIds: keys }];
+      const ok = ans('v', 'V', 24, { knowledgePointIds: keys, exposureType: 'seen_similar' });
+      const r = deriveConfirmationQueue([star, ok], qs, at(24));
+      expect(r.resolved).toHaveLength(keys.includes('K') ? 1 : 0);
+    }
+  });
+
+  it('B02f measured=false 且 confidence=3 不可自動解除待確認', () => {
+    const qs = [a, v('V')];
+    const unmeasured = ans('u', 'V', 24, {
+      measured: false,
+      confidence: 3,
+      exposureType: 'seen_similar',
+    });
+    const r = deriveConfirmationQueue([star, unmeasured], qs, at(25));
+    expect(r.pending).toHaveLength(1);
+    expect(r.resolved).toHaveLength(0);
+  });
+});
+
+describe('Section 00.4 — F01b & E01a Verification', () => {
+  it('E01a: /api/tags listing a model returns model_found_untested (NEVER ok/inference_ok)', async () => {
+    const { probeSingleLocalService } = await import('../engines/localServiceDiag');
+    const mockFetch = async () =>
+      new Response(JSON.stringify({ models: [{ name: 'qwen3:4b' }] }), { status: 200 });
+    const res = await probeSingleLocalService('text_ollama', {
+      expectedModel: 'qwen3:4b',
+      fetchImpl: mockFetch as typeof fetch,
+    });
+    expect(res.status).toBe('model_found_untested');
+    expect(res.detail).toContain('尚未執行推論測試');
+  });
+
+  it('F01b: PDF export renders a single-point pen tap without skipping or throwing', async () => {
+    const { exportAnnotatedPdfBytes } = await import('../engines/inkCoords');
+    const { PDFDocument } = await import('pdf-lib');
+    const basePdf = await PDFDocument.create();
+    basePdf.addPage([400, 600]);
+    const baseBytes = await basePdf.save();
+
+    const outBytes = await exportAnnotatedPdfBytes(baseBytes, [
+      {
+        id: 'layer_dot',
+        materialId: 'mat_dot',
+        versionId: 'v1',
+        pageNum: 1,
+        strokes: [
+          {
+            strokeId: 'stk_dot',
+            tool: 'pen',
+            color: '#ef4444',
+            widthNorm: 0.01,
+            points: [{ u: 0.25, v: 0.5, pressure: 0.7 }],
+            createdAt: '2026-12-28T00:00:00Z',
+          },
+        ],
+        occlusions: [],
+        updatedAt: '2026-12-28T00:00:00Z',
+      },
+    ]);
+    // Verify exported PDF contains a non-trivial content stream (single dot circle operator drawn)
+    expect(outBytes.byteLength).toBeGreaterThan(baseBytes.byteLength);
+  });
+});

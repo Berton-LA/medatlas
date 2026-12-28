@@ -124,6 +124,7 @@ export default function App() {
   const [qbankInitialMode, setQbankInitialMode] = useState<
     'study' | 'mock_exam' | 'wrong_review' | 'uncertain_review' | 'analytics'
   >('study');
+  const [qbankInitialSubject, setQbankInitialSubject] = useState<'ALL' | import('./types/models').SubjectCode>('ALL');
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -603,7 +604,7 @@ export default function App() {
           </button>
           <button
             className={`nav-tab ${tab === 'qbank' ? 'active' : ''}`}
-            onClick={() => {toBank(undefined);setQbankInitialMode('study');setTab('qbank')}}
+            onClick={() => {toBank(undefined);setQbankInitialMode('study');setQbankInitialSubject('ALL');setTab('qbank')}}
           >
             <ClipboardCheck size={16} /> 題庫與模考
           </button>
@@ -769,9 +770,10 @@ export default function App() {
               }
             }}
             onOpenCourses={() => setTab('courses')}
-            onOpenQbank={(mode = 'study') => {
+            onOpenQbank={(mode = 'study', subject) => {
               toBank(undefined);
               setQbankInitialMode(mode);
+              setQbankInitialSubject(subject ?? 'ALL');
               setTab('qbank');
             }}
             onOpen3D={() => setTab('labs')}
@@ -899,6 +901,7 @@ export default function App() {
             bookmarks={bookmarks}
             deviceId={settings.deviceId}
             initialMode={qbankInitialMode}
+            initialSubject={qbankInitialSubject}
             onRecordAttempt={handleRecordAttempt}
             onUpdateSrs={handleUpdateSrs}
             onAddRealExamRecord={handleAddRealExamRecord}
