@@ -20,23 +20,39 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 50
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm ci
         working-directory: apps/web
-      - name: Diagnose reproducible logic regressions with local Qwen
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: python -m pip install -r packages/win-worker/requirements.txt pillow
+      - name: Identify previous successful main run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy-pages.yml/runs?branch=main&status=success&per_page=10" --jq '.workflow_runs[].head_sha' | grep -vx "$GITHUB_SHA" | head -1 || true)
+          if [[ "$base" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$base" HEAD; then
+            echo "REPAIR_BASE=$base" >> "$GITHUB_ENV"
+          fi
+      - name: Test project and diagnose linked regressions with Qwen
         env:
           AI_DRILL: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[ai-drill]') }}
         run: |
           test -z "$(git status --porcelain)"
-          node --test scripts/cloud-logic.test.mjs
-          node scripts/cloud-logic.mjs
+          node --test scripts/cloud-*.test.mjs
+          node scripts/cloud-project.mjs
       - name: Apply safe UI fixes
         working-directory: apps/web
         shell: bash
@@ -49,8 +65,12 @@ jobs:
           git diff --check
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m 'fix: verified logic and UI corrections' -- src/components src/engines/{studyPlan,studyIndex,bookSprint}.ts
-      - run: node --test scripts/medatlas-gemini.test.mjs
+          cd ../..
+          node --input-type=module -e "import {eligible} from './scripts/cloud-project.mjs';import {execFileSync} from 'node:child_process';for(const p of execFileSync('git',['diff','--name-only'],{encoding:'utf8'}).trim().split('\n'))if(!eligible(p))throw Error('Unexpected file: '+p)"
+          git commit -am 'fix: verified cross-file and UI corrections'
+      - name: Verify final candidate across packages
+        run: |
+          for suite in node python sync; do bash scripts/cloud-check.sh "$suite"; done
       - name: Run release gate
         env:
           VITE_GOOGLE_CLIENT_ID: 1089656728422-sv7qr5g73kt7n2472j4cd5irte8m289t.apps.googleusercontent.com
