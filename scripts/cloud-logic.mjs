@@ -69,7 +69,7 @@ async function ask(choices,failures,sources){
   const prompt='Diagnose failing TypeScript tests. Pick the smallest repair using the numbered alternatives below. [old => new] marks one operator replacement. Return JSON with ids (one to three integers for a single file) and reason. Use [] if no fix. Never change correct logic.\n'+failures.join('\n').slice(0,850)+'\n'+(choices.length>3?sources.join('\n'):sources[0].split('export function parsePlan')[0])+'\n'+choices.map((c,i)=>i+': '+c.label.trim()).join('\n')
   const response=await fetch('http://127.0.0.1:11434/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(360000),body:JSON.stringify({
     model:'qwen2.5-coder:3b',prompt,stream:false,options:{temperature:0,num_ctx:8192,num_predict:200},
-    format:{type:'object',properties:{ids:{type:'array',items:{type:'integer'},maxItems:3},reason:{type:'string'}},required:['ids','reason']}
+    format:{type:'object',properties:{ids:{type:'array',items:{type:'integer',enum:choices.map((_,i)=>i)},maxItems:3},reason:{type:'string'}},required:['ids','reason']}
   })})
   if(!response.ok)throw Error('Local inference HTTP '+response.status)
   const answer=JSON.parse((await response.json()).response)
@@ -94,7 +94,10 @@ async function main(){
     let feedback=failures
     for(let attempt=1;attempt<=3 && choices.length;attempt++){
       const ids=await ask(choices,feedback,sources)
-      const {file,result}=apply(sources,choices,ids)
+      let edit
+      try { edit=apply(sources,choices,ids) }
+      catch { note('Invalid selection or abstention. Checking bounded alternatives.'); break }
+      const {file,result}=edit
       write(paths[file],result)
       const remaining=probe()
       if(remaining.length || (drill && result!==originals[file])){
@@ -104,9 +107,28 @@ async function main(){
         if(ids.length===1)choices=choices.filter((_,i)=>i!==ids[0])
         continue
       }
+      note('Model-selected repair passed targeted tests.')
       keep=!drill
       note(drill?'Qwen repaired the injected date error. No drill changes retained.':'Qwen candidate passed targeted tests: '+paths[file]+'; awaiting full gate.')
       return
+    }
+    // If the model abstains or fails, check a small remaining search space.
+    if(choices.length>0 && choices.length<=8){
+      const passing=[]
+      for(let i=0;i<choices.length;i++){
+        const edit=apply(sources,choices,[i])
+        write(paths[edit.file],edit.result)
+        if(!probe().length)passing.push(edit)
+        write(paths[edit.file],sources[edit.file])
+      }
+      if(passing.length===1){
+        const {file,result}=passing[0]
+        if(drill && result!==originals[file])throw Error('Drill mismatch')
+        write(paths[file],result)
+        keep=!drill
+        note('Unique test-guided fallback passed after AI diagnosis.'+(drill?' Drill restored.':' Full gate pending.'))
+        return
+      }
     }
     throw Error('No verified repair')
   }finally{
