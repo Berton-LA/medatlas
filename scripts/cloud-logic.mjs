@@ -54,15 +54,19 @@ function note(message){
   console.log(message)
   if(process.env.GITHUB_STEP_SUMMARY)appendFileSync(process.env.GITHUB_STEP_SUMMARY,message+'\n\n')
 }
+let started=false
 async function ask(choices,failures,sources){
-  const docker=(...args)=>{
-    const r=spawnSync('docker',args,{stdio:'inherit',timeout:300000})
-    if(r.status!==0)throw Error('Local model unavailable')
+  if(!started){
+    const docker=(...args)=>{
+      const r=spawnSync('docker',args,{stdio:'inherit',timeout:300000})
+      if(r.status!==0)throw Error('Local model unavailable')
+    }
+    docker('run','-d','--name','logic-ai','-p','127.0.0.1:11434:11434','ollama/ollama:0.6.8')
+    await new Promise(r=>setTimeout(r,4000))
+    docker('exec','logic-ai','ollama','pull','qwen2.5-coder:3b')
+    started=true
   }
-  docker('run','-d','--name','logic-ai','-p','127.0.0.1:11434:11434','ollama/ollama:0.6.8')
-  await new Promise(r=>setTimeout(r,4000))
-  docker('exec','logic-ai','ollama','pull','qwen2.5-coder:3b')
-  const prompt='Diagnose failing TypeScript tests. Pick the smallest repair using the numbered alternatives below. [old => new] marks one operator replacement. Return JSON with ids (one to three integers for a single file) and reason. Use [] if no fix. Never change correct logic.\n'+failures.join('\n').slice(0,850)+'\n'+(choices.length>3?sources.join('\n'):'')+'\n'+choices.map((c,i)=>i+': '+c.label.trim()).join('\n')
+  const prompt='Diagnose failing TypeScript tests. Pick the smallest repair using the numbered alternatives below. [old => new] marks one operator replacement. Return JSON with ids (one to three integers for a single file) and reason. Use [] if no fix. Never change correct logic.\n'+failures.join('\n').slice(0,850)+'\n'+(choices.length>3?sources.join('\n'):sources[0].split('export function parsePlan')[0])+'\n'+choices.map((c,i)=>i+': '+c.label.trim()).join('\n')
   const response=await fetch('http://127.0.0.1:11434/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(360000),body:JSON.stringify({
     model:'qwen2.5-coder:3b',prompt,stream:false,options:{temperature:0,num_ctx:8192,num_predict:200},
     format:{type:'object',properties:{ids:{type:'array',items:{type:'integer'},maxItems:3},reason:{type:'string'}},required:['ids','reason']}
@@ -86,13 +90,25 @@ async function main(){
     const failures=probe()
     if(!failures.length)throw Error('No reproducible failure')
     const sources=paths.map(p=>read(p,'utf8'))
-    const choices=options(sources).filter(c=>!drill||c.file===0&&c.label.startsWith('export const'))
-    const ids=await ask(choices,failures,sources)
-    const {file,result}=apply(sources,choices,ids)
-    write(paths[file],result)
-    if(probe().length || (drill && result!==originals[file]))throw Error('Candidate rejected')
-    keep=!drill
-    note(drill?'Qwen repaired the injected date error. No drill changes retained.':'Qwen candidate passed targeted tests: '+paths[file]+'; awaiting full gate.')
+    let choices=options(sources).filter(c=>!drill||c.file===0&&c.label.startsWith('export const'))
+    let feedback=failures
+    for(let attempt=1;attempt<=3 && choices.length;attempt++){
+      const ids=await ask(choices,feedback,sources)
+      const {file,result}=apply(sources,choices,ids)
+      write(paths[file],result)
+      const remaining=probe()
+      if(remaining.length || (drill && result!==originals[file])){
+        write(paths[file],sources[file])
+        note('Rejected candidate '+attempt+'. Restored original code before retry.')
+        feedback=['Previous rejected changes: '+ids.map(i=>choices[i].label).join('; '),...failures]
+        if(ids.length===1)choices=choices.filter((_,i)=>i!==ids[0])
+        continue
+      }
+      keep=!drill
+      note(drill?'Qwen repaired the injected date error. No drill changes retained.':'Qwen candidate passed targeted tests: '+paths[file]+'; awaiting full gate.')
+      return
+    }
+    throw Error('No verified repair')
   }finally{
     if(!keep)paths.forEach((p,i)=>write(p,originals[i]))
   }
