@@ -1,3 +1,4 @@
+import { wholeSeconds } from './wholeSeconds';
 /**
  * MedAtlas Stage 7 — Grant's Dissection Videos Index, Anatomy Structure Cards,
  * Cross-Material A-J Structure Hub & AI Source-Attribution Guard.
@@ -214,7 +215,7 @@ export async function importGrantsVideoEntries(
 }
 
 export function formatSecondsToTimeLabel(sec: number): string {
-  const safe = Math.max(0, Math.floor(sec));
+  const safe = wholeSeconds(sec);
   const m = Math.floor(safe / 60);
   const s = safe % 60;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;

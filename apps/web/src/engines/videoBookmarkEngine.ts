@@ -1,3 +1,4 @@
+import { wholeSeconds } from './wholeSeconds';
 import type {
   BookmarkTag,
   TranscriptSegment,
@@ -9,7 +10,7 @@ import { generateEventId } from './syncEngine';
  * Format seconds into HH:MM:SS (supports lectures exceeding 1 hour).
  */
 export function formatTimestamp(totalSeconds: number): string {
-  const safe = Math.max(0, Math.floor(totalSeconds));
+  const safe = wholeSeconds(totalSeconds);
   const hrs = Math.floor(safe / 3600);
   const mins = Math.floor((safe % 3600) / 60);
   const secs = safe % 60;
