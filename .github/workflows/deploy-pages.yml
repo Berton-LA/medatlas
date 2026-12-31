@@ -53,6 +53,14 @@ jobs:
           test -z "$(git status --porcelain)"
           node --test scripts/cloud-*.test.mjs
           node scripts/cloud-project.mjs
+      - name: Proactively generate edge tests and synthesize verified helpers
+        if: github.event_name != 'push' || contains(github.event.head_commit.message, '[discover]')
+        run: |
+          if git diff --quiet; then
+            node scripts/cloud-discover.mjs
+          else
+            echo 'Prioritize existing regressions. Discovery resumes next run.' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Apply safe UI fixes
         working-directory: apps/web
         shell: bash
@@ -61,12 +69,13 @@ jobs:
           git ls-files -z -- 'src/components/*.tsx' 'src/components/*.ts' |
             grep -zEv '(/(__tests__|tests|fixtures)/|[.](test|spec|d)[.])' |
             xargs -0 -r ./node_modules/.bin/oxlint --fix --
-          git diff --quiet && exit 0
-          git diff --check
+          git diff HEAD --quiet && exit 0
+          git diff HEAD --check
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           cd ../..
-          node --input-type=module -e "import {eligible} from './scripts/cloud-project.mjs';import {execFileSync} from 'node:child_process';for(const p of execFileSync('git',['diff','--name-only'],{encoding:'utf8'}).trim().split('\n'))if(!eligible(p))throw Error('Unexpected file: '+p)"
+          node --input-type=module -e "import {eligible} from './scripts/cloud-project.mjs';import {execFileSync} from 'node:child_process';for(const p of execFileSync('git',['diff','HEAD','--name-only'],{encoding:'utf8'}).trim().split('\n'))if(!eligible(p)&&!/^apps\/web\/src\/tests\/generated-(media|zoom|ink)(-[0-9-]{10})?[.]test[.]ts$/.test(p))throw Error('Unexpected file: '+p)"
+          git diff HEAD --name-only --diff-filter=MD -- apps/web/src/tests | grep . && exit 1
           git commit -am 'fix: verified cross-file and UI corrections'
       - name: Verify final candidate across packages
         run: |
