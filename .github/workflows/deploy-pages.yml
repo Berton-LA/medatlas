@@ -17,7 +17,7 @@ jobs:
   build:
     if: github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     permissions:
       contents: write
     steps:
@@ -30,12 +30,18 @@ jobs:
           node-version: 22
       - run: npm ci
         working-directory: apps/web
+      - name: Diagnose reproducible logic regressions with local Qwen
+        env:
+          AI_DRILL: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[ai-drill]') }}
+        run: |
+          test -z "$(git status --porcelain)"
+          node --test scripts/cloud-logic.test.mjs
+          node scripts/cloud-logic.mjs
       - name: Apply safe UI fixes
         working-directory: apps/web
         shell: bash
         run: |
           set -euo pipefail
-          test -z "$(git status --porcelain)"
           git ls-files -z -- 'src/components/*.tsx' 'src/components/*.ts' |
             grep -zEv '(/(__tests__|tests|fixtures)/|[.](test|spec|d)[.])' |
             xargs -0 -r ./node_modules/.bin/oxlint --fix --
@@ -43,7 +49,7 @@ jobs:
           git diff --check
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m 'fix: apply safe UI lint corrections' -- src/components
+          git commit -m 'fix: verified logic and UI corrections' -- src/components src/engines/{studyPlan,studyIndex,bookSprint}.ts
       - run: node --test scripts/medatlas-gemini.test.mjs
       - name: Run release gate
         env:
