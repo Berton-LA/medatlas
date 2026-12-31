@@ -20,6 +20,8 @@ jobs:
     steps:
       - name: Checkout (public frontend only, zero private materials)
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
