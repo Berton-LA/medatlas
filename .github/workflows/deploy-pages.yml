@@ -1,56 +1,81 @@
-name: Deploy MedAtlas v2 Static PWA to GitHub Pages (NT$0)
-
+name: MedAtlas daily repair, test and deploy
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: '0 1 * * *' # 09:00 Taipei
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public'
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
     steps:
-      - name: Checkout (public frontend only, zero private materials)
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 2
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - name: Install & Test
+      - run: npm ci
         working-directory: apps/web
-        env:
-          VITE_GOOGLE_CLIENT_ID: 1089656728422-sv7qr5g73kt7n2472j4cd5irte8m289t.apps.googleusercontent.com
+      - name: Apply safe UI fixes
+        working-directory: apps/web
+        shell: bash
         run: |
-          npm ci
-          npm run build
-      - name: Run Hardened Release Gate (35 cases bound to raw evidence)
+          set -euo pipefail
+          test -z "$(git status --porcelain)"
+          git ls-files -z -- 'src/components/*.tsx' 'src/components/*.ts' |
+            grep -zEv '(/(__tests__|tests|fixtures)/|[.](test|spec|d)[.])' |
+            xargs -0 -r ./node_modules/.bin/oxlint --fix --
+          git diff --quiet && exit 0
+          git diff --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'fix: apply safe UI lint corrections' -- src/components
+      - run: node --test scripts/medatlas-gemini.test.mjs
+      - name: Run release gate
         env:
           VITE_GOOGLE_CLIENT_ID: 1089656728422-sv7qr5g73kt7n2472j4cd5irte8m289t.apps.googleusercontent.com
         run: node scripts/run-release-gate.mjs --out-dir "${{ runner.temp }}/medatlas-gate"
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+      - name: Push verified changes only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -z "$(git status --porcelain)"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          if [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]; then
+            test "$(git rev-parse HEAD^)" = "$GITHUB_SHA"
+            git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/main
+          fi
+          echo "Verified commit: $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-pages-artifact@v3
         with:
           path: apps/web/dist
+          retention-days: 1
 
   deploy:
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     needs: build
     steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
+      - id: deployment
         uses: actions/deploy-pages@v4
