@@ -1,0 +1,46 @@
+{
+  "version": "2.1-audit-fix",
+  "requiredCases": {
+    "A01":  { "layer": "unit", "source": "vitest", "file": "vitest-results.json", "match": "medatlas21.test.ts" },
+    "A02":  { "layer": "unit", "source": "vitest", "file": "vitest-results.json", "match": "medatlas21.test.ts" },
+    "A02a": { "layer": "integration", "source": "vitest", "file": "vitest-results.json", "match": "A02a: selecting confidence=1" },
+    "A03":  { "layer": "unit", "source": "vitest", "file": "vitest-results.json", "match": "medatlas21.test.ts" },
+    "A03a": { "layer": "integration", "source": "vitest", "file": "vitest-results.json", "match": "A03a: seen_exact NEVER masks" },
+
+    "B01":  { "layer": "integration", "source": "vitest", "file": "vitest-results.json", "match": "B01a: resolving a starred question" },
+    "B01a": { "layer": "integration", "source": "vitest", "file": "vitest-results.json", "match": "B01a: resolving a starred question" },
+    "B02":  { "layer": "integration", "source": "vitest", "file": "vitest-results.json", "match": "B02 同卷一對一錯，互換題序均保留 A 到第 48 小時" },
+    "B02a": { "layer": "integration", "source": "vitest", "file": "vitest-results.json", "match": "B02a: rejects seen_exact variants" },
+    "B02b": { "layer": "integration", "source": "vitest", "file": "vitest-results.json", "match": "B02b: wrong answer on a related variant" },
+    "B02c": { "layer": "integration", "source": "vitest", "file": "vitest-results.json", "match": "B02c 明確指向 A 的 V 不得連帶解除 B" },
+    "B02d": { "layer": "integration", "source": "vitest", "file": "vitest-results.json", "match": "B02d 第 23 小時再次猜對" },
+    "B02e": { "layer": "integration", "source": "vitest", "file": "vitest-results.json", "match": "B02e 無考點證據不得解除" },
+    "B02f": { "layer": "integration", "source": "vitest", "file": "vitest-results.json", "match": "B02f measured=false 且 confidence=3" },
+    "B03":  { "layer": "integration", "source": "vitest", "file": "vitest-results.json", "match": "B02 子題 V 和 W 都待確認" },
+    "B03a": { "layer": "integration", "source": "vitest", "file": "vitest-results.json", "match": "B02 指定目標任務 V 時僅解除 V" },
+
+    "C01":  { "layer": "unit", "source": "vitest", "file": "vitest-results.json", "match": "medatlas2.test.ts" },
+    "C01a": { "layer": "unit", "source": "vitest", "file": "vitest-results.json", "match": "medatlas2.test.ts" },
+    "C02":  { "layer": "unit", "source": "vitest", "file": "vitest-results.json", "match": "medatlas2.test.ts" },
+    "C03":  { "layer": "unit", "source": "vitest", "file": "vitest-results.json", "match": "medatlas2.test.ts" },
+
+    "D01":  { "layer": "integration", "source": "vitest", "file": "vitest-results.json", "match": "D-rule: confirmation mask alone" },
+    "D01a": { "layer": "integration", "source": "vitest", "file": "vitest-results.json", "match": "D-rule: confirmation mask alone" },
+    "D02":  { "layer": "unit", "source": "vitest", "file": "vitest-results.json", "match": "medatlas21.test.ts" },
+
+    "E01":  { "layer": "integration", "source": "vitest", "file": "vitest-results.json", "match": "E01a: runMinimalInferenceTest" },
+    "E01a": { "layer": "integration", "source": "vitest", "file": "vitest-results.json", "match": "E01a: /api/tags listing a model" },
+    "E02":  { "layer": "integration", "source": "vitest", "file": "vitest-results.json", "match": "E01a: runMinimalInferenceTest" },
+
+    "F01":  { "layer": "integration", "source": "vitest", "file": "vitest-results.json", "match": "F01a: ignores secondary finger/palm" },
+    "F01a": { "layer": "integration", "source": "vitest", "file": "vitest-results.json", "match": "F01a: ignores secondary finger/palm" },
+    "F01b": { "layer": "integration", "source": "vitest", "file": "vitest-results.json", "match": "F01b landscape 800x400" },
+    "F02":  { "layer": "integration", "source": "vitest", "file": "vitest-results.json", "match": "F01b: PDF export renders a single-point" },
+
+    "G01":  { "layer": "integration", "source": "vitest", "file": "vitest-results.json", "match": "B02 不同 mockSessionId 即使時間相同" },
+    "G02":  { "layer": "build", "source": "build", "file": "build.json", "match": "exitCode===0" },
+    "G03":  { "layer": "lint", "source": "lint", "file": "lint.json", "match": "exitCode===0" },
+    "G04":  { "layer": "build", "source": "build", "file": "build.json", "match": "exitCode===0" },
+    "G05":  { "layer": "security", "source": "privacy", "file": "privacy.json", "match": "exitCode===0" }
+  }
+}

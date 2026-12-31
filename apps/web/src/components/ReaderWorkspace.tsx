@@ -65,6 +65,7 @@ import {
   migrateInkLayersToNewVersion,
   normalizedPdfToCanvas,
   type PageRotation,
+  computeStrokeDiameterPx,
 } from '../engines/inkCoords';
 import {
   computeBookmarkReplayStartSec,
@@ -540,10 +541,12 @@ export const ReaderWorkspace: React.FC<Props> = ({
         ctx.globalCompositeOperation =
           stroke.tool === 'highlighter' ? 'multiply' : 'source-over';
 
-        const baseW = Math.max(1.5, stroke.widthNorm * Math.min(canvas.width, canvas.height));
         if (stroke.points.length === 1) {
           const p0 = normalizedPdfToCanvas(stroke.points[0], viewport);
-          const radius = Math.max(1, (baseW * (0.65 + stroke.points[0].pressure * 0.7)) / 2);
+          const radius = Math.max(
+            0.75,
+            computeStrokeDiameterPx(stroke.widthNorm, canvas.width, canvas.height, stroke.points[0].pressure) / 2
+          );
           ctx.beginPath();
           ctx.arc(p0.x, p0.y, radius, 0, Math.PI * 2);
           ctx.fill();
@@ -555,7 +558,12 @@ export const ReaderWorkspace: React.FC<Props> = ({
         ctx.moveTo(p0.x, p0.y);
         for (let i = 1; i < stroke.points.length; i++) {
           const p = normalizedPdfToCanvas(stroke.points[i], viewport);
-          ctx.lineWidth = baseW * (0.65 + stroke.points[i].pressure * 0.7);
+          ctx.lineWidth = computeStrokeDiameterPx(
+            stroke.widthNorm,
+            canvas.width,
+            canvas.height,
+            stroke.points[i].pressure
+          );
           ctx.lineTo(p.x, p.y);
         }
         ctx.stroke();

@@ -5,6 +5,7 @@ import {catalogue} from '../engines/m125'
 import React, { useState } from 'react';
 import {
   probeAllLocalServices,
+  runMinimalInferenceTest,
   SAFE_WINDOWS_POWERSHELL_DIAG,
   type LocalServiceResult,
 } from '../engines/localServiceDiag';
@@ -758,6 +759,7 @@ export const SyncSettingsCenter: React.FC<Props> = ({
 const LocalServiceDiagCard: React.FC<{ expectedTextModel?: string }> = ({ expectedTextModel }) => {
   const [results, setResults] = useState<LocalServiceResult[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [inferringId, setInferringId] = useState<'text_ollama' | 'vision_ollama' | null>(null);
 
   const runCheck = async () => {
     setBusy(true);
@@ -769,6 +771,20 @@ const LocalServiceDiagCard: React.FC<{ expectedTextModel?: string }> = ({ expect
     }
   };
 
+  const runInference = async (id: 'text_ollama' | 'vision_ollama') => {
+    setInferringId(id);
+    try {
+      const res = await runMinimalInferenceTest(id, {
+        model: id === 'text_ollama' ? expectedTextModel || 'qwen3:4b' : undefined,
+      });
+      setResults((prev) =>
+        prev ? prev.map((item) => (item.id === id ? res : item)) : [res]
+      );
+    } finally {
+      setInferringId(null);
+    }
+  };
+
   return (
     <section className="card stack-sm" id="local-4service-diag-panel">
       <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
@@ -777,7 +793,7 @@ const LocalServiceDiagCard: React.FC<{ expectedTextModel?: string }> = ({ expect
             檢查本機環境（4 服務獨立診斷）
           </h2>
           <span className="small muted">
-            分別檢測 11434（文字 Ollama）、11435（視覺 Ollama）、11436（Windows 同步助手）、8765（Python 本機助手）。不會互相假冒在線。
+            分別檢測 11434（文字 Ollama）、11435（視覺 Ollama）、11436（Windows 同步助手）、8765（Python 本機助手）。服務探測不會自動送出推論。
           </span>
         </div>
         <button
@@ -800,17 +816,30 @@ const LocalServiceDiagCard: React.FC<{ expectedTextModel?: string }> = ({ expect
                 <div className="muted">{r.detail}</div>
                 <div className="muted">建議：{r.nextStep}</div>
               </div>
-              <span
-                className={`badge ${
-                  r.status === 'ok' || r.status === 'reachable'
-                    ? 'badge-ok'
-                    : r.status === 'busy' || r.status === 'model_missing'
-                      ? 'badge-warn'
-                      : 'badge-danger'
-                }`}
-              >
-                {r.status}
-              </span>
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                {(r.id === 'text_ollama' || r.id === 'vision_ollama') && (
+                  <button
+                    type="button"
+                    id={`btn-min-infer-${r.id}`}
+                    className="btn btn-sm"
+                    disabled={inferringId !== null}
+                    onClick={() => runInference(r.id as 'text_ollama' | 'vision_ollama')}
+                  >
+                    {inferringId === r.id ? '推論測試中…' : '最小推論測試'}
+                  </button>
+                )}
+                <span
+                  className={`badge ${
+                    r.status === 'inference_ok' || r.status === 'ok' || r.status === 'reachable'
+                      ? 'badge-ok'
+                      : r.status === 'model_found_untested' || r.status === 'busy' || r.status === 'model_missing'
+                        ? 'badge-warn'
+                        : 'badge-danger'
+                  }`}
+                >
+                  {r.status}
+                </span>
+              </div>
             </div>
           ))}
         </div>

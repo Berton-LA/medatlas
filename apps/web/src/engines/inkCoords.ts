@@ -215,6 +215,21 @@ export async function exportAnnotatedPdfBytes(
   return pdfDoc.save();
 }
 
+/**
+ * Shared stroke diameter calculation (Canvas & PDF export) using the page short side
+ * so portrait (400x600) and landscape (800x400) pages produce identical 1:1 stroke radii.
+ */
+export function computeStrokeDiameterPx(
+  widthNorm: number,
+  pageWidth: number,
+  pageHeight: number,
+  pressure: number = 0.5
+): number {
+  const shortSide = Math.min(pageWidth, pageHeight);
+  const baseW = Math.max(1.5, widthNorm * shortSide);
+  return baseW * (0.65 + pressure * 0.7);
+}
+
 function drawStrokeOnPdfPage(
   page: ReturnType<PDFDocument['getPages']>[number],
   stroke: InkStroke,
@@ -224,11 +239,10 @@ function drawStrokeOnPdfPage(
   if (stroke.points.length === 0) return;
   const { r, g, b } = parseHexToRgb(stroke.color);
   const opacity = stroke.tool === 'highlighter' ? 0.32 : 0.95;
-  const thickness = Math.max(1, stroke.widthNorm * pageWidth);
 
   if (stroke.points.length === 1) {
     const p0 = stroke.points[0];
-    const radius = Math.max(0.75, (thickness * (0.65 + p0.pressure * 0.7)) / 2);
+    const radius = Math.max(0.75, computeStrokeDiameterPx(stroke.widthNorm, pageWidth, pageHeight, p0.pressure) / 2);
     page.drawCircle({
       x: p0.u * pageWidth,
       y: (1 - p0.v) * pageHeight,
@@ -242,6 +256,7 @@ function drawStrokeOnPdfPage(
   for (let i = 1; i < stroke.points.length; i++) {
     const p0 = stroke.points[i - 1];
     const p1 = stroke.points[i];
+    const thickness = Math.max(1, computeStrokeDiameterPx(stroke.widthNorm, pageWidth, pageHeight, p1.pressure));
     // PDF origin is bottom-left, normalized v=0 is top
     page.drawLine({
       start: { x: p0.u * pageWidth, y: (1 - p0.v) * pageHeight },

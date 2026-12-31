@@ -32,8 +32,11 @@ jobs:
           VITE_GOOGLE_CLIENT_ID: 1089656728422-sv7qr5g73kt7n2472j4cd5irte8m289t.apps.googleusercontent.com
         run: |
           npm ci
-          npm run test
           npm run build
+      - name: Run Hardened Release Gate (35 cases bound to raw evidence)
+        env:
+          VITE_GOOGLE_CLIENT_ID: 1089656728422-sv7qr5g73kt7n2472j4cd5irte8m289t.apps.googleusercontent.com
+        run: node scripts/run-release-gate.mjs --out-dir "${{ runner.temp }}/medatlas-gate"
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:

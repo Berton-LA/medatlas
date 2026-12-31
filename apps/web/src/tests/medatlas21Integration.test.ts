@@ -351,4 +351,141 @@ describe('Section 00.4 — F01b & E01a Verification', () => {
     // Verify exported PDF contains a non-trivial content stream (single dot circle operator drawn)
     expect(outBytes.byteLength).toBeGreaterThan(baseBytes.byteLength);
   });
+
+  it('F01b landscape 800x400: Canvas and PDF stroke width helper match identically (no 2x mismatch)', async () => {
+    const { computeStrokeDiameterPx } = await import('../engines/inkCoords');
+    const pressure = 0.7;
+    const widthNorm = 0.01;
+    const portraitD = computeStrokeDiameterPx(widthNorm, 400, 600, pressure);
+    const landscapeD = computeStrokeDiameterPx(widthNorm, 800, 400, pressure);
+    // Both have short side = 400, so radius must be identical: (400 * 0.01 * (0.65 + 0.7 * 0.7)) / 2 = 2.28
+    expect(portraitD / 2).toBeCloseTo(2.28, 2);
+    expect(landscapeD / 2).toBeCloseTo(2.28, 2);
+  });
+});
+
+describe('B02 同一卷與一對多關聯', () => {
+  const start = Date.parse('2026-12-20T00:00:00Z');
+  const at = (h: number) => start + h * 3600000;
+  const questions = [
+    makeQ('A', 'K'),
+    makeQ('V', 'K', { parentQuestionId: 'A' }),
+    makeQ('W', 'K', { parentQuestionId: 'A' }),
+  ];
+  const mark = (q: string) =>
+    makeAtt('s-' + q, q, 'K', new Date(start).toISOString(), { isStarred: true });
+  const exam = (idx: number, q: string, extra: Partial<AttemptRecord> = {}) =>
+    makeAtt('answer-run-' + idx, q, 'K', new Date(at(24)).toISOString(), {
+      mode: 'mock_exam',
+      mockSessionId: 'run',
+      questionVersion: 'snapshot-run',
+      ...extra,
+    });
+
+  it('B02 同卷一對一錯，互換題序均保留 A 到第 48 小時', () => {
+    const wrong: Partial<AttemptRecord> = {
+      selectedLabels: ['B'],
+      creditType: 'incorrect',
+      isCorrect: false,
+      pointsEarned: 0,
+    };
+    for (const [i, j] of [
+      [0, 1],
+      [1, 0],
+    ]) {
+      const ok = exam(i, 'W');
+      const miss = exam(j, 'V', wrong);
+      for (const events of [
+        [mark('A'), ok, miss],
+        [miss, ok, mark('A'), miss],
+      ]) {
+        const r = deriveConfirmationQueue(events, questions, at(25));
+        expect(r.pending.map((x) => [x.questionId, x.dueAtMs])).toEqual([['A', at(48)]]);
+        expect(r.resolved).toHaveLength(0);
+      }
+    }
+  });
+
+  it('B02 子題 V 和 W 都待確認，無指定任務的父題 A 不得一次結案', () => {
+    const a = exam(0, 'A');
+    for (const events of [
+      [mark('V'), mark('W'), a],
+      [a, mark('W'), mark('V'), a],
+    ]) {
+      const r = deriveConfirmationQueue(events, questions, at(25));
+      expect(r.pending.map((x) => x.questionId).sort()).toEqual(['V', 'W']);
+      expect(r.resolved).toHaveLength(0);
+    }
+  });
+
+  it('B02 正對照，有唯一父題 A，合格的 V 可解除一次', () => {
+    const ok = exam(0, 'V');
+    const r = deriveConfirmationQueue([mark('A'), ok, ok], questions, at(25));
+    expect(r.pending).toHaveLength(0);
+    expect(r.resolved.map((x) => x.questionId)).toEqual(['A']);
+  });
+
+  it('B02 指定目標任務 V 時僅解除 V，保留 W 待確認', () => {
+    const targetedA = exam(0, 'A', {
+      targetConfirmationQuestionId: 'V',
+    } as Partial<AttemptRecord>);
+    const r = deriveConfirmationQueue([mark('V'), mark('W'), targetedA], questions, at(25));
+    expect(r.pending.map((x) => x.questionId)).toEqual(['W']);
+    expect(r.resolved.map((x) => x.questionId)).toEqual(['V']);
+    expect(r.ambiguousEventIds).toHaveLength(0);
+  });
+
+  it('B02 不同 mockSessionId 即使時間相同也不得合併', () => {
+    const wrong: Partial<AttemptRecord> = {
+      selectedLabels: ['B'],
+      creditType: 'incorrect',
+      isCorrect: false,
+      pointsEarned: 0,
+    };
+    // Session 's1' at hour 24: wrong on V; Session 's2' at hour 24: independent correct on W
+    const s1 = makeAtt('e-s1', 'V', 'K', new Date(at(24)).toISOString(), {
+      mode: 'mock_exam',
+      mockSessionId: 's1',
+      ...wrong,
+    });
+    const s2 = makeAtt('e-s2', 'W', 'K', new Date(at(24)).toISOString(), {
+      mode: 'mock_exam',
+      mockSessionId: 's2',
+    });
+    const r = deriveConfirmationQueue([mark('A'), s1, s2], questions, at(25));
+    // s1 precedes s2 by eventId -> s1 resets A to h24 (so s2 at h24 < h24+24h cannot resolve A)
+    expect(r.pending.map((x) => [x.questionId, x.dueAtMs])).toEqual([['A', at(48)]]);
+    expect(r.resolved).toHaveLength(0);
+  });
+
+  it('E01a: runMinimalInferenceTest returns inference_ok only on valid non-empty output', async () => {
+    const { runMinimalInferenceTest } = await import('../engines/localServiceDiag');
+    const okFetch = async () =>
+      new Response(JSON.stringify({ message: { content: 'pong' }, done: true }), { status: 200 });
+    const okRes = await runMinimalInferenceTest('text_ollama', {
+      model: 'qwen3:4b',
+      fetchImpl: okFetch as typeof fetch,
+    });
+    expect(okRes.status).toBe('inference_ok');
+
+    const emptyFetch = async () =>
+      new Response(JSON.stringify({ message: { content: '   ' }, done: true }), { status: 200 });
+    const emptyRes = await runMinimalInferenceTest('text_ollama', {
+      model: 'qwen3:4b',
+      fetchImpl: emptyFetch as typeof fetch,
+    });
+    expect(emptyRes.status).toBe('capability_mismatch');
+
+    const busyFetch = async () => new Response('busy', { status: 503 });
+    const busyRes = await runMinimalInferenceTest('vision_ollama', {
+      fetchImpl: busyFetch as typeof fetch,
+    });
+    expect(busyRes.status).toBe('busy');
+
+    const errFetch = async () => new Response('boom', { status: 500 });
+    const errRes = await runMinimalInferenceTest('text_ollama', {
+      fetchImpl: errFetch as typeof fetch,
+    });
+    expect(errRes.status).toBe('unreachable');
+  });
 });

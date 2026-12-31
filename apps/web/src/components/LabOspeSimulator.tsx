@@ -784,7 +784,17 @@ export const LabOspeSimulator: React.FC<Props> = ({
             diagMode,
             stationCount
           );
-          const distinctStructures = new Set(eligiblePool.map((x) => `${x.specimen.id}:${x.question.id}`)).size;
+          const distinctStructures = new Set(
+            eligiblePool.map((x) => {
+              const q = x.question as { id: string; structureId?: string; canonicalName?: string; acceptedNames?: string[]; prompt?: string };
+              return (
+                q.structureId?.trim().toLowerCase() ||
+                q.canonicalName?.trim().toLowerCase() ||
+                q.acceptedNames?.[0]?.trim().toLowerCase() ||
+                q.id
+              );
+            })
+          ).size;
           const uniqueBlocked = [...new Set(blockedReasons)];
           const firstBlock =
             eligiblePool.length === 0

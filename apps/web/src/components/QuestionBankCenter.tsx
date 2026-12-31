@@ -143,6 +143,8 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
   const [isStarred, setIsStarred] = useState(false);
   const [isGuessed, setIsGuessed] = useState(false);
   const [reviewed, setReviewed] = useState<Question>();
+  const [boundConfirmationTaskId, setBoundConfirmationTaskId] = useState<string | null>(null);
+  const [directQuestionId, setDirectQuestionId] = useState<string | null>(null);
   const submitted=!!reviewed;
   const [selectedErrorReasons, setSelectedErrorReasons] = useState<ErrorReason[]>([]);
   const [lastFeedback, setLastFeedback] = useState<string | null>(null);
@@ -173,6 +175,19 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
     () => filterRoutinePracticeQuestions(questions, examPapers),
     [questions, examPapers]
   );
+  const routineQuestionMap = useMemo(
+    () => new Map(routineQuestions.map((q) => [q.id, q])),
+    [routineQuestions]
+  );
+  const eligibleVariantIdSet = useMemo(() => {
+    const ids = new Set<string>();
+    for (const task of confirmationQueue.pending) {
+      for (const vid of task.eligibleVariantIds) {
+        if (routineQuestionMap.has(vid)) ids.add(vid);
+      }
+    }
+    return ids;
+  }, [confirmationQueue.pending, routineQuestionMap]);
 
   const filteredQuestions = useMemo(() => {
     const base = mode === 'mock_exam' ? questions : routineQuestions;
@@ -196,7 +211,11 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
         if (paper ? !matchPaperSitting : !matchLabel) return false;
       }
       if (mode === 'wrong_review' && !wrongQuestionIds.has(q.id)) return false;
-      if (mode === 'uncertain_review' && !uncertainQuestionIds.has(q.id)) return false;
+      if (mode === 'uncertain_review') {
+        const isPendingOrigin = uncertainQuestionIds.has(q.id);
+        const isEligibleVariant = eligibleVariantIdSet.has(q.id);
+        if (!isPendingOrigin && !isEligibleVariant) return false;
+      }
       if (unseenOnly && seenQuestionIds.has(q.id)) return false;
       return true;
     });
@@ -214,9 +233,14 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
     seenQuestionIds,
     wrongQuestionIds,
     uncertainQuestionIds,
+    eligibleVariantIdSet,
   ]);
 
-  const activeQuestion = reviewed ?? filteredQuestions[currentIdx] ?? filteredQuestions[0];
+  const activeQuestion =
+    reviewed ??
+    (directQuestionId ? routineQuestionMap.get(directQuestionId) : undefined) ??
+    filteredQuestions[currentIdx] ??
+    filteredQuestions[0];
   const clock=React.useRef({ms:0,opened:Date.now(),last:0})
   const updateTime=()=>{const t=clock.current,now=Date.now()
     if(t.last&&now-t.last<5000)t.ms+=Math.max(0,now-t.last)
@@ -295,7 +319,8 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
       questionVersion: 'v1',
       mode: mode === 'wrong_review' ? 'wrong_review' : 'study',
       createdAt: new Date().toISOString(),
-    };
+      ...(boundConfirmationTaskId ? { targetConfirmationQuestionId: boundConfirmationTaskId } : {}),
+    } as AttemptRecord;
 
     const primaryKpId = activeQuestion.knowledgePointIds[0];
     let nextSrs: SrsState | undefined;
@@ -542,18 +567,96 @@ const Classic: React.FC<Props&{launch:()=>void}> = ({
       {(mode === 'study' || mode === 'wrong_review' || mode === 'uncertain_review') && (
         <section className="card stack-md">
           {mode === 'uncertain_review' && (
-            <div className="card-subtle row-between small" id="qbank-confirmation-summary" style={{ gap: 8, flexWrap: 'wrap' }}>
-              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                <span className="badge badge-warn">待確認：{confirmationQueue.pending.length}</span>
-                <span className="badge badge-navy">其中已到期（≥24h UTC）：{confirmationQueue.due.length}</span>
-                <span className="badge badge-ok">已解除：{confirmationQueue.resolved.length}</span>
-                <span className="badge">全部歷史：{confirmationQueue.all.length}</span>
+            <div className="card-subtle stack-sm small" id="qbank-confirmation-summary">
+              <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+                <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                  <span className="badge badge-warn">待確認：{confirmationQueue.pending.length}</span>
+                  <span className="badge badge-navy">其中已到期（≥24h UTC）：{confirmationQueue.due.length}</span>
+                  <span className="badge badge-ok">已解除：{confirmationQueue.resolved.length}</span>
+                  <span className="badge">全部歷史：{confirmationQueue.all.length}</span>
+                  {confirmationQueue.ambiguousEventIds.length > 0 && (
+                    <span className="badge badge-danger">
+                      歸屬不明待核對：{confirmationQueue.ambiguousEventIds.length}
+                    </span>
+                  )}
+                </div>
+                <span className="muted">
+                  {confirmationQueue.pending.some((t) => t.eligibleVariantIds.length === 0)
+                    ? '部分任務尚無可驗證的變化題（可先回查原頁或建立待審題）'
+                    : '滿 24h UTC 後獨立答對核准變化題可自動解除'}
+                </span>
               </div>
-              <span className="muted">
-                {confirmationQueue.pending.some((t) => t.eligibleVariantIds.length === 0)
-                  ? '部分任務尚無可驗證的變化題（可先回查原頁或建立待審題）'
-                  : '滿 24h UTC 後獨立答對核准變化題可自動解除'}
-              </span>
+              {confirmationQueue.pending.length > 0 && (
+                <div className="stack-xs">
+                  {confirmationQueue.pending.map((task) => {
+                    const unseenVariants = task.eligibleVariantIds.filter(
+                      (vid) => routineQuestionMap.has(vid) && !seenQuestionIds.has(vid)
+                    );
+                    const isBound = boundConfirmationTaskId === task.questionId;
+                    return (
+                      <div
+                        key={task.questionId}
+                        className="row-between"
+                        style={{ gap: 6, flexWrap: 'wrap', padding: '4px 0', borderTop: '1px solid var(--border-subtle, #e2e8f0)' }}
+                      >
+                        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                          <span className={`badge ${task.isDue ? 'badge-warn' : ''}`}>
+                            {task.isDue ? '已到期 ≥24h' : '等待 24h 中'}
+                          </span>
+                          <strong>{task.questionId}</strong>
+                          <span className="muted">
+                            可用未見變化題：{unseenVariants.length} 題
+                            {isBound ? '（目前綁定此任務）' : ''}
+                          </span>
+                        </div>
+                        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                          {unseenVariants.slice(0, 2).map((vid) => (
+                            <button
+                              key={vid}
+                              type="button"
+                              id={`btn-start-variant-${task.questionId}-${vid}`}
+                              className="btn btn-sm btn-primary"
+                              onClick={() => {
+                                setBoundConfirmationTaskId(task.questionId);
+                                setDirectQuestionId(vid);
+                                setReviewed(undefined);
+                                setSelectedLabels([]);
+                                setConfidence(null);
+                                setUsedHint(false);
+                                setIsStarred(false);
+                                setIsGuessed(false);
+                                setLastFeedback(null);
+                                clock.current = { ms: 0, opened: Date.now(), last: document.hidden ? 0 : Date.now() };
+                              }}
+                            >
+                              開始變化題（{vid}）
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            id={`btn-retry-origin-${task.questionId}`}
+                            className="btn btn-sm"
+                            onClick={() => {
+                              setBoundConfirmationTaskId(null);
+                              setDirectQuestionId(task.questionId);
+                              setReviewed(undefined);
+                              setSelectedLabels([]);
+                              setConfidence(null);
+                              setUsedHint(false);
+                              setIsStarred(false);
+                              setIsGuessed(false);
+                              setLastFeedback(null);
+                              clock.current = { ms: 0, opened: Date.now(), last: document.hidden ? 0 : Date.now() };
+                            }}
+                          >
+                            重做原題（檢討）
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
           {!activeQuestion ? (

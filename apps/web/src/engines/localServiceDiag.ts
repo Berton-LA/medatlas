@@ -227,3 +227,118 @@ export async function probeAllLocalServices(options?: {
     }),
   ]);
 }
+
+/**
+ * Manual minimal inference probe for Ollama (11434 text / 11435 vision).
+ * Uses strictly non-sensitive synthetic input ("ping").
+ * Returns 'inference_ok' ONLY when HTTP 200 and non-empty assistant content is returned.
+ */
+export async function runMinimalInferenceTest(
+  id: 'text_ollama' | 'vision_ollama',
+  options?: {
+    model?: string;
+    baseUrl?: string;
+    timeoutMs?: number;
+    fetchImpl?: typeof fetch;
+  }
+): Promise<LocalServiceResult> {
+  const def = DEFAULT_LOCAL_ENDPOINTS[id];
+  const baseUrl =
+    options?.baseUrl ??
+    (id === 'text_ollama' ? 'http://127.0.0.1:11434' : 'http://127.0.0.1:11435');
+  const endpoint = `${baseUrl.replace(/\/+$/, '')}/api/chat`;
+  const model = options?.model || (id === 'text_ollama' ? 'qwen3:4b' : 'qwen2.5vl:7b');
+  const fetchFn = options?.fetchImpl ?? (typeof fetch !== 'undefined' ? fetch : undefined);
+  const checkedAt = new Date().toISOString();
+
+  if (!fetchFn) {
+    return {
+      id,
+      label: def.label,
+      endpoint,
+      status: 'unchecked',
+      detail: '此執行環境不支援 fetch 推論測試。',
+      nextStep: '請在 Windows 瀏覽器執行手動測試。',
+      checkedAt,
+    };
+  }
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), options?.timeoutMs ?? 8000);
+  try {
+    const res = await fetchFn(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: ctrl.signal,
+      body: JSON.stringify({
+        model,
+        stream: false,
+        messages: [{ role: 'user', content: 'ping' }],
+        options: { num_predict: 8 },
+      }),
+    });
+    if (res.status === 429 || res.status === 503) {
+      return {
+        id,
+        label: def.label,
+        endpoint,
+        status: 'busy',
+        detail: `模型目前忙碌中（HTTP ${res.status}）。`,
+        nextStep: '請稍候數秒再按「最小推論測試」。',
+        checkedAt,
+      };
+    }
+    if (!res.ok) {
+      return {
+        id,
+        label: def.label,
+        endpoint,
+        status: 'unreachable',
+        detail: `推論端點回應錯誤（HTTP ${res.status}）。`,
+        nextStep: '確認 Ollama 模型已載入且未發生 OOM 或服務錯誤。',
+        checkedAt,
+      };
+    }
+    const data = (await res.json()) as {
+      message?: { content?: string };
+      response?: string;
+      done?: boolean;
+    };
+    const text = (data.message?.content ?? data.response ?? '').trim();
+    if (!text) {
+      return {
+        id,
+        label: def.label,
+        endpoint,
+        status: 'capability_mismatch',
+        detail: `模型「${model}」已回應，但未輸出有效內容。`,
+        nextStep: '請檢查模型版本或改用相容的對話模型。',
+        checkedAt,
+      };
+    }
+    return {
+      id,
+      label: def.label,
+      endpoint,
+      status: 'inference_ok',
+      detail: `模型「${model}」最小推論測試成功（收到有效非空輸出）。`,
+      nextStep: '已可安全使用本機 AI 輔助功能（教材仍不外送雲端）。',
+      checkedAt,
+    };
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    return {
+      id,
+      label: def.label,
+      endpoint,
+      status: isAbort ? 'timeout' : 'cors_or_network_denied',
+      detail: isAbort
+        ? '最小推論測試逾時（冷啟動或資源不足）。'
+        : '推論連線被阻擋（CORS / 本機服務未啟動）。',
+      nextStep: '核心離線閱讀與複習仍正常；確認 Windows 本機服務與 CORS 設定後再試。',
+      checkedAt,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
