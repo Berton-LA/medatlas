@@ -28,6 +28,13 @@ mkdirSync(outDir, { recursive: true });
 console.log(`[gate-runner] SHA=${sha}`);
 console.log(`[gate-runner] Evidence dir=${outDir}`);
 
+// Windows npm/npx launchers are .cmd files. Keep paths as arguments, without a shell.
+function runPackageTool(tool, args, options) {
+  if (process.platform !== 'win32') return spawnSync(tool, args, options);
+  const cli = resolve(dirname(process.execPath), 'node_modules/npm/bin', tool + '-cli.js');
+  return spawnSync(process.execPath, [cli, ...args], { ...options, shell: false });
+}
+
 // 1. Metadata
 writeFileSync(
   resolve(outDir, 'evidence-meta.json'),
@@ -36,15 +43,15 @@ writeFileSync(
 
 // 2. Vitest (JSON output)
 const vitestOut = resolve(outDir, 'vitest-results.json');
-const vitestRes = spawnSync(
+const vitestRes = runPackageTool(
   'npx',
-  ['vitest', 'run', '--reporter=json', `--outputFile=${vitestOut}`],
+  ['vitest', 'run', ...(process.platform === 'win32' ? ['--maxWorkers=2'] : []), '--reporter=json', `--outputFile=${vitestOut}`],
   { cwd: webRoot, encoding: 'utf8', maxBuffer: 50 * 1024 * 1024 }
 );
 console.log(`[gate-runner] vitest exit=${vitestRes.status}`);
 
 // 3. Production build
-const buildRes = spawnSync('npm', ['run', 'build'], { cwd: webRoot, encoding: 'utf8', maxBuffer: 50 * 1024 * 1024 });
+const buildRes = runPackageTool('npm', ['run', 'build'], { cwd: webRoot, encoding: 'utf8', maxBuffer: 50 * 1024 * 1024 });
 writeFileSync(
   resolve(outDir, 'build.json'),
   JSON.stringify({
@@ -57,7 +64,7 @@ writeFileSync(
 console.log(`[gate-runner] build exit=${buildRes.status}`);
 
 // 4. Lint (oxlint)
-const lintRes = spawnSync('npx', ['oxlint', 'src'], { cwd: webRoot, encoding: 'utf8', maxBuffer: 50 * 1024 * 1024 });
+const lintRes = runPackageTool('npx', ['oxlint', 'src'], { cwd: webRoot, encoding: 'utf8', maxBuffer: 50 * 1024 * 1024 });
 writeFileSync(
   resolve(outDir, 'lint.json'),
   JSON.stringify({
