@@ -1,7 +1,8 @@
+import { boundedZoom } from './boundedZoom';
 export type View={x:number;y:number;z:number}
 export const overview:View={x:.5,y:.5,z:1}
 export function clampView({x,y,z}:View):View {
-  z=Math.max(1,Math.min(1024,z))
+  z=boundedZoom(z)
   const bound=(a:number)=>Math.max(.5/z,Math.min(1-.5/z,a))
   return {x:bound(x),y:bound(y),z}
 }
