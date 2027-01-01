@@ -23,3 +23,10 @@
 ## Evaluated Secondary Candidate (Not Yet Mixed)
 - **Z-Anatomy**: https://github.com/Z-Anatomy/Models-of-human-anatomy (`CC BY-SA 4.0`)
 - Currently listed ONLY as an evaluated candidate for missing peripheral nerves (`missing-structures.json`); NOT mixed into Stage 1 scenes until coordinate alignment and CC BY-SA share-alike licensing compatibility are verified structure-by-structure.
+
+## Google GNM Head, MedAtlas teaching edition
+
+- Google LLC, [GNM v4.0 OpenXR Head](https://huggingface.co/google/gnm-v4/tree/main/v4_0), Apache-2.0. [License distributed with the model](apps/web/public/anatomy/gnm/LICENSE.txt).
+- The converted GLB contains the template mesh, vertex colors added for teaching, recomputed normals and six grouped relative expression targets. The outer transparent eye shell was omitted for opaque rendering. No photographs or personal measurements are used. The expressions illustrate movement, not clinical deficits.
+- Rebuild with NumPy from the upstream gnm_openxr_head.npz using python packages/anatomy-pipeline/export_gnm.py gnm_openxr_head.npz apps/web/public/anatomy/gnm/head.glb. The script checks the upstream digest before conversion.
+- Clinical study views use the existing BodyParts3D assets above. External Step 2 textbook links point to independent, AI-written materials, not official answer keys.

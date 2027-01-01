@@ -13,8 +13,9 @@ import {
 import { RealAnatomy3DAtlas } from './RealAnatomy3DAtlas';
 import { MhcAnatomyUnit } from './MhcAnatomyUnit';
 
+const ClinicalLab=React.lazy(()=>import('./ClinicalLab'))
 interface Props {
-  initialTab?: 'mus' | 'int' | 'immuno';
+  initialTab?: 'clinical' | 'mus' | 'int' | 'immuno';
   onReturnToOrigin?: () => void;
   returnLabel?: string;
 }
@@ -91,7 +92,7 @@ export const InteractiveLabs: React.FC<Props> = ({
   onReturnToOrigin,
   returnLabel,
 }) => {
-  const [labTab, setLabTab] = useState<'mus' | 'int' | 'immuno' | 'stage13'>(initialTab);
+  const [labTab, setLabTab] = useState<'clinical' | 'mus' | 'int' | 'immuno' | 'stage13'>(initialTab);
   useEffect(() => {
     setLabTab(initialTab);
   }, [initialTab]);
@@ -123,6 +124,7 @@ export const InteractiveLabs: React.FC<Props> = ({
           >
             <Box size={15} /> 3D 解剖圖譜｜全身八區真實模型（BodyParts3D 4.0）
           </button>
+          <button className={labTab==='clinical'?'btn btn-sm btn-primary':'btn btn-sm'} onClick={()=>setLabTab('clinical')}>GNM 頭模 · 上肢 · 腦神經跑台</button>
           <button className={labTab==='stage13'?'btn btn-sm btn-primary':'btn btn-sm'} onClick={()=>setLabTab('stage13')}>全身跑台與神經損傷</button>
           <button
             className={`btn btn-sm ${labTab === 'int' ? 'btn-primary' : ''}`}
@@ -142,6 +144,7 @@ export const InteractiveLabs: React.FC<Props> = ({
 
       {/* ================= REAL 3D MUS LAB ================= */}
       {labTab === 'mus' && <RealAnatomy3DAtlas />}
+      {labTab==='clinical'&&<React.Suspense fallback={<p>載入區段教學…</p>}><ClinicalLab initial={new URLSearchParams(location.search).get('unit')==='BMUS'?'BMUS':new URLSearchParams(location.search).get('unit')==='ANAT_LAB'?'ANAT_LAB':'BNEU'}/></React.Suspense>}
       {labTab === 'stage13' && <Stage13 />}
 
       {/* ================= INT LAB ================= */}

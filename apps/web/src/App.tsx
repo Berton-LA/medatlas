@@ -96,7 +96,7 @@ type LabCenterSubTab = 'import_drive' | 'gallery' | 'ospe' | 'compare' | 'offlin
 
 export default function App() {
   useEffect(watchWindowsCatalog, []);
-  const [tab, setTab] = useState<NavTab>(new URLSearchParams(location.search).get('unit')==='BINF'?'unit':new URLSearchParams(location.search).get('unit')==='BPUL'?'pul':new URLSearchParams(location.search).get('unit')==='PATH'?'path':['HISTO-BONE','HISTO-ALL'].includes(new URLSearchParams(location.search).get('unit')||'')?'lab_center':'home')
+  const [tab, setTab] = useState<NavTab>(['BMUS','BNEU','ANAT_LAB'].includes(new URLSearchParams(location.search).get('unit')||'')?'labs':new URLSearchParams(location.search).get('unit')==='BINF'?'unit':new URLSearchParams(location.search).get('unit')==='BPUL'?'pul':new URLSearchParams(location.search).get('unit')==='PATH'?'path':['HISTO-BONE','HISTO-ALL'].includes(new URLSearchParams(location.search).get('unit')||'')?'lab_center':'home')
   const [pulMode,beginPul]=useState<'first'|'due'|'wrong'|'recent'>('recent')
   const resumePul=useRef<Session|undefined>(undefined)
   const enterPul=(mode:typeof pulMode)=>{resumePul.current=undefined;beginPul(mode);setTab('pul');fromUnit(false);focus('')}
@@ -114,7 +114,7 @@ export default function App() {
     window.scrollTo({top:y??0,behavior:'instant'})
     if(y!==undefined)requestAnimationFrame(()=>window.scrollTo({top:y,behavior:'instant'}))
   },[tab])
-  const [labInitialTab, setLabInitialTab] = useState<'mus' | 'int' | 'immuno'>('mus');
+  const [labInitialTab, setLabInitialTab] = useState<'mus' | 'int' | 'immuno' | 'clinical'>(tab==='labs'?'clinical':'mus');
   const [labReturnTab, setLabReturnTab] = useState<'home' | 'courses' | 'lab_center' | 'reader' | 'qbank' | null>(null);
   const [agendaCourse,setAgendaCourse]=useState<import('./types/labModels').LabCourseId|undefined>(tab==='lab_center'?'histology':undefined)
   const [agendaSearch,setAgendaSearch]=useState('')

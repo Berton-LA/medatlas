@@ -1,0 +1,29 @@
+.cl{border:1px solid #c9dcda;background:#f7fbfa;color:#193538;padding:clamp(12px,2vw,26px);border-radius:20px;line-height:1.65;min-width:0}
+.cl-heading,.cl-pills{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+.cl-heading{justify-content:space-between;margin-bottom:18px}
+.cl b{color:#13675f;font-size:14px;letter-spacing:.04em}
+.cl h2,.cl h3{color:#143536;margin:4px 0;font-weight:700}
+.cl h3{font-size:21px;margin:14px 0 4px}
+.cl small{display:block;color:#526668;font-size:13px}
+.cl-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(275px,1fr);gap:20px}
+.cl-grid>*{min-width:0}
+.cl-info,.cl-intro{background:white;border:1px solid #d8e4e2;border-radius:14px;padding:18px}
+.cl .cl-scene{background:radial-gradient(ellipse at 52% 35%,#304d5c,#10232e 85%);overflow:hidden;position:relative;border-radius:15px;color:white}
+.cl-host{height:clamp(335px,47vh,530px)}
+.cl-host canvas{display:block;touch-action:none}
+.cl-scene small,.cl-scene [role=status]{position:absolute;left:12px;bottom:10px;color:white;pointer-events:none;background:#10232ebd;padding:4px 9px;border-radius:7px}
+.cl-scene [role=status]{pointer-events:auto}
+.cl button{background:white;border:1px solid #c6d7d5;border-radius:10px;color:#224b50;padding:8px 12px;font:inherit;font-size:14px;min-height:40px;cursor:pointer}
+.cl button:hover:not(:disabled){border-color:#167369}
+.cl button[aria-pressed=true],.cl-intro>button{background:#11685f;border-color:#11685f;color:white}
+.cl button:disabled{cursor:default}
+.cl .cl-reset{position:absolute;right:10px;top:10px;background:#17323bc9;color:white;border-color:#ffffff50}
+.cl-nerves{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin:12px 0}
+.cl-pills{margin:10px 0}
+.cl .cl-read{display:block;border-left:3px solid #247a70;padding:10px 15px;background:#e7f4f1;color:#10574d;margin:15px 0;text-decoration:none}
+.cl summary{cursor:pointer}
+.cl .cl-opt{display:block;width:100%;margin:8px 0;text-align:left}
+.cl progress{display:block;width:100%;accent-color:#0d756d}
+.cl-credit{margin-top:18px;font-size:13px}
+.cl input[type=range]{width:45%;vertical-align:middle;accent-color:#126d61}
+@media(max-width:800px){.cl-grid{grid-template-columns:minmax(0,1fr);gap:10px}.cl button{padding:6px 9px}.cl-info{padding:13px}.cl-host{height:350px}}

@@ -16,6 +16,7 @@ export function useM125(custom:Plan|undefined,today:string,fail:(s:string)=>void
  const list=forGroup(rows,p.groups)
  const ui=<section className="guide145">
  <b>我的課表 · M125</b>
+ <div className="chooser">{catalogue.filter(c=>['BMUS','BNEU','ANAT_LAB'].includes(c.id)).map(c=><a key={c.id} className="btn btn-sm" href={'?unit='+c.id} target="_blank" rel="noreferrer">{c.id} · {c.id==='BMUS'?'左上肢':c.id==='BNEU'?'頭模與腦神經':'3D 跑台'} ↗</a>)}</div>
  <small>先選各科班別，未分班的共同課程會一併顯示。預設課表只在本機合併，重疊時保留個人項目。</small>
  <div className="chooser">{['微免','生理','體育'].map(g=><label key={g}>{g==='體育'?g:g+'實驗'} <select value={p.groups[g]||''} onChange={ev=>edit({groups:{...p.groups,[g]:ev.target.value as Group}})}>
  <option value="">兩班</option><option value="A">A 班</option><option value="B">B 班</option></select></label>)}</div>
