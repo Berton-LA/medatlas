@@ -1,3 +1,4 @@
+import { boundedPressure } from './boundedPressure';
 import { PDFDocument, rgb } from 'pdf-lib';
 import type { InkLayer, InkStroke, NormalizedPoint } from '../types/models';
 
@@ -51,7 +52,7 @@ export function canvasToNormalizedPdf(
   return {
     u: Math.round(u * 100000) / 100000,
     v: Math.round(v * 100000) / 100000,
-    pressure: Math.max(0.1, Math.min(1, pressure)),
+    pressure: boundedPressure(pressure),
   };
 }
 
